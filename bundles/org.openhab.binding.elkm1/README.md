@@ -10,9 +10,9 @@ The table below lists the Hayward OmniLogic binding thing types:
 
 | Things                       | Description                                                                     | Thing Type    |
 |------------------------------|---------------------------------------------------------------------------------|---------------|
-| Bridge 					   | Connection to ELKM1 M1XEP Module                                                | bridge        |
-| Area                         | Area                                                                            | area      	 |
-| Zone	                       | Zone                                                                            | zone          |
+| Bridge                       | Connection to ELKM1 M1XEP Module                                                | bridge        |
+| Area                         | Area                                                                            | area          |
+| Zone                         | Zone                                                                            | zone          |
 
 ## Discovery
 
@@ -25,11 +25,11 @@ ELKM1 Bridge Parameters:
 | Property             | Default                      | Required | Description                  |
 |----------------------|------------------------------|----------|------------------------------|
 | IP Address           | None                         | Yes      | IP Address of the M1XEP      |
-| Port                 | 2101                         | Yes      | Port of the M1XEP			|
+| Port                 | 2101                         | Yes      | Port of the M1XEP            |
 | User Code            | None                         | Yes      | ELKM1 User Code              |
-| Use Secure Port 	   | False                        | No       | Use Secure Port         		|
-| Username    		   | None                         | No       | Secure Port Username			|
-| Password    		   | None                         | No       | Secure Port Password			|
+| Use Secure Port      | False                        | No       | Use Secure Port              |
+| Username             | None                         | No       | Secure Port Username         |
+| Password             | None                         | No       | Secure Port Password         |
 
 ## Channels
 
@@ -37,20 +37,19 @@ ELKM1 Bridge Parameters:
 
 | Channel Type ID | Item Type          | Description                        | Read Write |
 |-----------------|--------------------|------------------------------------|:----------:|
-| State           | String             | The state of the area			    |      R     |
+| State           | String             | The state of the area              |      R     |
 | Armed           | String             | The armed state of the area        |     R/W    |
 | Armup           | String             | The armup state of the area        |      R     |
-| Command		  | String             | Send ELK Commands                  |     R/W    |
-
+| Command         | String             | Send ELK Commands                  |     R/W    |
 
 ### Zone Channels
 
-| Channel Type ID | Item Type          | Description                     								        | Read Write |
+| Channel Type ID | Item Type          | Description                                                            | Read Write |
 |-----------------|--------------------|------------------------------------------------------------------------|:----------:|
-| Area            | Number             | The area the zone is in.												|      R     |
-| Definition      | String 			   | The type of zone (i.e. Fire Alarm, Burglar Entry 1, etc.)  		    |      R     |
-| Status	      | String 			   | The current status of this zone (i.e. Normal, Violated, Trouble, etc.) |      R     |
-| Config	      | String 			   | The physical config set for this zone (i.e. EOL, Open, Short, etc.)    |      R     |
+| Area            | Number             | The area the zone is in.                                               |      R     |
+| Definition      | String             | The type of zone (i.e. Fire Alarm, Burglar Entry 1, etc.)              |      R     |
+| Status          | String             | The current status of this zone (i.e. Normal, Violated, Trouble, etc.) |      R     |
+| Config          | String             | The physical config set for this zone (i.e. EOL, Open, Short, etc.)    |      R     |
 
 ## Full Example
 
