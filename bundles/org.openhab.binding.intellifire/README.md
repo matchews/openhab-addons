@@ -1,8 +1,8 @@
 # Intellifire Binding
 
-This binding integrates the Intellifire IFT-ECM Electronic Control Module and IFT-ACM Auxilliary Control Module using the IFT-WFM Wi-Fi Module. 
+This binding integrates the Intellifire IFT-ECM Electronic Control Module and IFT-ACM Auxilliary Control Module using the IFT-WFM Wi-Fi Module.
 
-This Wi-Fi module is used in Majestic, Heat & Glo, Heatilator, Quadra-Fire, Vermont Castings, Monessen and SimpliFire fireplaces. 
+This Wi-Fi module is used in Majestic, Heat & Glo, Heatilator, Quadra-Fire, Vermont Castings, Monessen and SimpliFire fireplaces.
 The IFT-WFM Wi-Fi module will work along side of the IFT-RFM and corresponding IFT-RC400 touchscreen remote control.
 
 ## Supported Things

@@ -12,11 +12,11 @@
  */
 package org.openhab.binding.intellifire.internal.handlers;
 
-import java.net.CookieStore;
 import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Collection;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -26,14 +26,12 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-import javax.xml.bind.DatatypeConverter;
-
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.StringContentProvider;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.StringRequestContent;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpVersion;
@@ -74,7 +72,6 @@ public class IntellifireBridgeHandler extends BaseBridgeHandler {
     private @Nullable ScheduledFuture<?> initializeFuture;
     private @Nullable ScheduledFuture<?> pollTelemetryFuture;
     private @Nullable ScheduledFuture<?> sendCommandFuture;
-    private @Nullable CookieStore cs;
     public IntellifireAccount account = new IntellifireAccount();
     private IntellifireConfiguration config = new IntellifireConfiguration();
     private final LinkedBlockingQueue<IntellifireCommand> commandQueue = new LinkedBlockingQueue<>(20);
@@ -500,74 +497,72 @@ public class IntellifireBridgeHandler extends BaseBridgeHandler {
 
     private synchronized String httpResponseContent(String url, HttpMethod method, String contentType, String content,
             int timeout) throws InterruptedException {
+
         for (int attempt = 1; attempt <= 2; attempt++) {
             try {
-                // Initialize request to load cookies into
+                // Create one request for configuration and transmission
                 Request request = httpRequestBuilder(url, method, timeout, contentType);
 
-                cs = httpClient.getCookieStore();
-
-                // load any stored cookies into the request
-                if (cs != null) {
-                    cs.get(IntellifireBindingConstants.URI_COOKIE).forEach(cookie -> {
-                        request.cookie(cookie);
-                    });
+                // Attach request body when required
+                if (method == HttpMethod.POST) {
+                    request.body(new StringRequestContent(contentType, content));
                 }
-                ContentResponse httpResponse = httpRequestBuilder(url, method, timeout, contentType)
-                        .content(new StringContentProvider(content), contentType)
-                        .header(HttpHeader.CONTENT_LENGTH, Integer.toString(content.length())).send();
+
+                // Jetty manages cookies through the HttpClient cookie store
+                ContentResponse httpResponse = request.send();
 
                 int httpResponseStatusCode = httpResponse.getStatus();
 
-                // Remove credentials from login response content so they are not logged
+                // Avoid logging authentication credentials
+                String logContent = content;
                 if ("login".equals(getCallingMethod())) {
-                    content = "**credentials removed**";
+                    logContent = "**credentials removed**";
                 }
 
-                // Login returns 204, all others return 200
+                // Login returns 204, other successful requests return 200
                 if (httpResponseStatusCode != 200 && httpResponseStatusCode != 204) {
-                    logger.warn("{} http response: {} {}", getCallingMethod(), httpResponseStatusCode, content);
+                    logger.warn("{} http response: {} {}", getCallingMethod(), httpResponseStatusCode, logContent);
                 } else {
-                    logger.debug("{} http response: {} {}", getCallingMethod(), httpResponseStatusCode, content);
+                    logger.debug("{} http response: {} {}", getCallingMethod(), httpResponseStatusCode, logContent);
                 }
 
                 logger.trace("Headers:\n{}", request.getHeaders());
-                logger.trace("Cookies: {}", httpClient.getCookieStore().getCookies().toString());
-
-                if (!httpResponse.getContentAsString().isEmpty()) {
-                    logger.trace("{} http response: {} {}", getCallingMethod(), httpResponseStatusCode, content);
-                }
-
-                // store any received cookies
-                cs = httpClient.getCookieStore();
 
                 if (getCallingMethod().equals("login") || getCallingMethod().equals("sendCloudCommand")
                         || getCallingMethod().equals("sendLocalCommand")) {
+
                     return Integer.toString(httpResponseStatusCode);
+
                 } else {
                     return httpResponse.getContentAsString();
                 }
+
             } catch (ExecutionException | TimeoutException e) {
                 logger.info("Intellifire {} timeout. Attempt #{}", getCallingMethod(), attempt);
-                // Small delay before retry
+
                 if (attempt == 1) {
                     Thread.sleep(1000);
                 }
             }
         }
+
         return "";
     }
 
     private Request httpRequestBuilder(String url, HttpMethod method, int timeout, String contentType) {
-        Request request = httpClient.newRequest(url)
-                .header(HttpHeader.HOST, IntellifireBindingConstants.HTTP_HEADERS_HOST)
-                .header(HttpHeader.CONNECTION, IntellifireBindingConstants.HTTP_HEADERS_CONNECTION)
-                .header(HttpHeader.CONTENT_TYPE, contentType)
-                .agent("openHAB Intellifire Binding org.openhab.binding.intellifire").method(method)
-                .header(HttpHeader.ACCEPT, IntellifireBindingConstants.HTTP_HEADERS_ACCEPT)
-                .header(HttpHeader.ACCEPT_LANGUAGE, IntellifireBindingConstants.HTTP_HEADERS_LANGUAGE)
-                .header(HttpHeader.ACCEPT_ENCODING, IntellifireBindingConstants.HTTP_HEADERS_ACCEPTENCODING)
-                .version(HttpVersion.HTTP_1_1).timeout(timeout, TimeUnit.SECONDS);
+        Request request = httpClient.newRequest(url).method(method)
+                .agent("openHAB Intellifire Binding org.openhab.binding.intellifire").version(HttpVersion.HTTP_1_1)
+                .timeout(timeout, TimeUnit.SECONDS);
+
+        request.headers(headers -> {
+            headers.put(HttpHeader.HOST, IntellifireBindingConstants.HTTP_HEADERS_HOST);
+            headers.put(HttpHeader.CONNECTION, IntellifireBindingConstants.HTTP_HEADERS_CONNECTION);
+            headers.put(HttpHeader.CONTENT_TYPE, contentType);
+            headers.put(HttpHeader.ACCEPT, IntellifireBindingConstants.HTTP_HEADERS_ACCEPT);
+            headers.put(HttpHeader.ACCEPT_LANGUAGE, IntellifireBindingConstants.HTTP_HEADERS_LANGUAGE);
+            headers.put(HttpHeader.ACCEPT_ENCODING, IntellifireBindingConstants.HTTP_HEADERS_ACCEPTENCODING);
+        });
+
         return request;
     }
 
@@ -578,11 +573,11 @@ public class IntellifireBridgeHandler extends BaseBridgeHandler {
     }
 
     private String encodeHexString(byte[] bytes) {
-        return DatatypeConverter.printHexBinary(bytes);
+        return HexFormat.of().withUpperCase().formatHex(bytes);
     }
 
     private byte[] decodeHexString(String hexString) {
-        return DatatypeConverter.parseHexBinary(hexString);
+        return HexFormat.of().parseHex(hexString);
     }
 
     public String getApiKeyProperty(Map<String, String> properties) throws InterruptedException, IntellifireException {
