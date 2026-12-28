@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<thing:thing-descriptions bindingId="haywardomnilogiclocal"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xmlns:thing="https://openhab.org/schemas/thing-description/v1.0.0"
+	xsi:schemaLocation="https://openhab.org/schemas/thing-description/v1.0.0 https://openhab.org/schemas/thing-description-1.0.0.xsd">
+
+	<thing-type id="chlorinator" listed="false">
+		<supported-bridge-type-refs>
+			<bridge-type-ref id="bridge"/>
+		</supported-bridge-type-refs>
+
+		<label>Chlorinator</label>
+		<semantic-equipment-tag>Chlorinator</semantic-equipment-tag>
+		<channels>
+			<channel id="chlorStatus" typeId="chlorStatus"/>
+			<channel id="chlorSaltInstantLevel" typeId="chlorSaltInstantLevel"/>
+			<channel id="chlorSaltAvgLevel" typeId="chlorSaltAvgLevel"/>
+			<channel id="chlorAlert" typeId="chlorAlert"/>
+			<channel id="chlorError" typeId="chlorError"/>
+			<channel id="chlorScMode" typeId="chlorScMode"/>
+			<channel id="chlorOperatingState" typeId="chlorOperatingState"/>
+			<channel id="chlorTimedPercent" typeId="chlorTimedPercent"/>
+			<channel id="chlorOperatingMode" typeId="chlorOperatingMode"/>
+			<channel id="chlorEnable" typeId="system.power"/>
+			<channel id="chlorScEnable" typeId="chlorScEnable"/>
+			<channel id="chlorScDuration" typeId="chlorScDuration"/>
+			<channel id="chlorScRemaining" typeId="chlorScRemaining"/>
+		</channels>
+
+		<representation-property>System ID</representation-property>
+	</thing-type>
+
+	<channel-type id="chlorStatus">
+		<item-type>String</item-type>
+		<label>Status</label>
+		<tags>
+			<tag>Status</tag>
+		</tags>
+		<state readOnly="true"/>
+	</channel-type>
+
+	<channel-type id="chlorSaltInstantLevel">
+		<item-type unitHint="ppm">Number:Dimensionless</item-type>
+		<label>Salt Level: Instant</label>
+		<tags>
+			<tag>Measurement</tag>
+		</tags>
+		<state readOnly="true"/>
+	</channel-type>
+
+	<channel-type id="chlorSaltAvgLevel">
+		<item-type unitHint="ppm">Number:Dimensionless</item-type>
+		<label>Salt Level: Average</label>
+		<tags>
+			<tag>Measurement</tag>
+		</tags>
+		<state readOnly="true"/>
+	</channel-type>
+
+	<channel-type id="chlorAlert">
+		<item-type>String</item-type>
+		<label>Chlorinator Alert</label>
+		<tags>
+			<tag>Status</tag>
+		</tags>
+		<state pattern="%s" readOnly="true">
+		</state>
+	</channel-type>
+
+	<channel-type id="chlorError">
+		<item-type>String</item-type>
+		<label>Chlorinator Error</label>
+		<tags>
+			<tag>Status</tag>
+			<tag>Alarm</tag>
+		</tags>
+		<state pattern="%s" readOnly="true"/>
+	</channel-type>
+
+	<channel-type id="chlorScMode">
+		<item-type>String</item-type>
+		<label>SC Mode</label>
+		<tags>
+			<tag>Status</tag>
+		</tags>
+		<state readOnly="false">
+			<options>
+				<option value="0">Off</option>
+				<option value="1">Super Chlorinating</option>
+			</options>
+		</state>
+	</channel-type>
+
+	<channel-type id="chlorOperatingState">
+		<item-type>String</item-type>
+		<label>Operating State</label>
+		<tags>
+			<tag>Status</tag>
+		</tags>
+		<state readOnly="true">
+			<options>
+				<option value="0">Unconfigured</option>
+				<option value="1">Paused</option>
+				<option value="2">Running</option>
+				<option value="3">Halt</option>
+			</options>
+		</state>
+	</channel-type>
+
+	<channel-type id="chlorTimedPercent">
+		<item-type unitHint="%">Number:Dimensionless</item-type>
+		<label>Timed Percent</label>
+		<tags>
+			<tag>Control</tag>
+		</tags>
+		<state min="0" max="100" step="1.0" pattern="%d %%" readOnly="false"/>
+	</channel-type>
+
+	<channel-type id="chlorOperatingMode">
+		<item-type>String</item-type>
+		<label>Operating Mode</label>
+		<tags>
+			<tag>Status</tag>
+		</tags>
+		<state readOnly="true">
+			<options>
+				<option value="0">Disabled</option>
+				<option value="1">Timed Percent</option>
+				<option value="2">ORP Autosense</option>
+				<option value="3">ORP Timed RW</option>
+			</options>
+		</state>
+	</channel-type>
+
+	<channel-type id="chlorScEnable">
+		<item-type>Switch</item-type>
+		<label>SC Enable</label>
+		<tags>
+			<tag>Control</tag>
+		</tags>
+		<state readOnly="false">
+			<options>
+				<option value="0">Off</option>
+				<option value="1">Super Chlorinating</option>
+			</options>
+		</state>
+	</channel-type>
+
+	<channel-type id="chlorScDuration">
+		<item-type unitHint="h">Number:Time</item-type>
+		<label>SC Duration</label>
+		<tags>
+			<tag>Setpoint</tag>
+		</tags>
+		<state min="0" max="96" step="1.0" pattern="%d %%" readOnly="false"/>
+	</channel-type>
+
+	<channel-type id="chlorScRemaining">
+		<item-type unitHint="h">Number:Time</item-type>
+		<label>SC Time Remaining</label>
+		<tags>
+			<tag>Status</tag>
+		</tags>
+		<state pattern="%s" readOnly="true"/>
+
+	</channel-type>
+
+</thing:thing-descriptions>

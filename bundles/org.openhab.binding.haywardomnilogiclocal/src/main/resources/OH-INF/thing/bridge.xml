@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<thing:thing-descriptions bindingId="haywardomnilogiclocal"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xmlns:thing="https://openhab.org/schemas/thing-description/v1.0.0"
+	xsi:schemaLocation="https://openhab.org/schemas/thing-description/v1.0.0 https://openhab.org/schemas/thing-description-1.0.0.xsd">
+
+	<!-- The bridge to communicate with Hayward's server -->
+	<bridge-type id="bridge" listed="true">
+		<label>Hayward OmniLogix Connection</label>
+		<description>Connection to Hayward controller</description>
+		<semantic-equipment-tag>WebService</semantic-equipment-tag>
+		<config-description>
+			<parameter name="host" type="text" required="true">
+				<context>network-address</context>
+				<label>Network Address</label>
+				<description>The local address or hostname of the Omnilogic controller</description>
+			</parameter>
+			<parameter name="telemetryPollTime" type="integer" min="5" max="60" unit="s" required="true">
+				<label>Telemetry Poll Delay</label>
+				<default>10</default>
+				<description>How often to request telemetry data from Hayward Controller</description>
+			</parameter>
+			<parameter name="alarmPollTime" type="integer" min="0" max="120" unit="s" required="true">
+				<label>Alarm Poll Delay</label>
+				<default>10</default>
+				<description>How often to request alarm data from Hayward Controller. Enter 0 to disable.</description>
+			</parameter>
+		</config-description>
+	</bridge-type>
+</thing:thing-descriptions>

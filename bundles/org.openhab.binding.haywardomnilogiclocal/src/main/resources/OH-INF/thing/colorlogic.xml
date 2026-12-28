@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<thing:thing-descriptions bindingId="haywardomnilogiclocal"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xmlns:thing="https://openhab.org/schemas/thing-description/v1.0.0"
+	xsi:schemaLocation="https://openhab.org/schemas/thing-description/v1.0.0 https://openhab.org/schemas/thing-description-1.0.0.xsd">
+
+	<thing-type id="colorlogic" listed="false">
+		<supported-bridge-type-refs>
+			<bridge-type-ref id="bridge"/>
+		</supported-bridge-type-refs>
+
+		<label>ColorLogic</label>
+		<channels>
+			<channel id="enable" typeId="system.power"/>
+			<channel id="lightState" typeId="lightState"/>
+			<channel id="currentShow" typeId="currentShow"/>
+		</channels>
+
+		<representation-property>System ID</representation-property>
+	</thing-type>
+
+	<channel-type id="lightState">
+		<item-type>String</item-type>
+		<label>State</label>
+		<tags>
+			<tag>Status</tag>
+			<tag>Light</tag>
+		</tags>
+		<state readOnly="false">
+			<options>
+				<option value="0">Off</option>
+				<option value="1">Powering Off</option>
+				<option value="2">Resetting</option>
+				<option value="3">Changing Show</option>
+				<option value="4">Fifteen Seconds of White Light</option>
+				<option value="5">Setting Mode</option>
+				<option value="6">Active</option>
+				<option value="7">Cooldown</option>
+			</options>
+		</state>
+	</channel-type>
+
+	<channel-type id="currentShow">
+		<item-type>String</item-type>
+		<label>Show</label>
+		<tags>
+			<tag>Control</tag>
+			<tag>Color</tag>
+		</tags>
+		<state readOnly="false"/>
+	</channel-type>
+
+	<channel-type id="speed">
+		<item-type>String</item-type>
+		<label>Speed</label>
+		<tags>
+			<tag>Control</tag>
+			<tag>Speed</tag>
+		</tags>
+		<state readOnly="false">
+			<options>
+				<option value="0">1/16x</option>
+				<option value="1">1/8x</option>
+				<option value="2">1/4x</option>
+				<option value="3">1/2x</option>
+				<option value="4">1x</option>
+				<option value="5">2x</option>
+				<option value="6">4x</option>
+				<option value="7">8x</option>
+				<option value="8">16x</option>
+			</options>
+		</state>
+	</channel-type>
+
+	<channel-type id="brightness">
+		<item-type>String</item-type>
+		<label>Brightness</label>
+		<tags>
+			<tag>Control</tag>
+			<tag>Brightness</tag>
+		</tags>
+		<state readOnly="false">
+			<options>
+				<option value="0">20%</option>
+				<option value="1">40%</option>
+				<option value="2">60%</option>
+				<option value="3">80%</option>
+				<option value="4">100%</option>
+			</options>
+		</state>
+	</channel-type>
+
+	<channel-type id="specialEffect">
+		<item-type>String</item-type>
+		<label>Special Effect</label>
+		<tags>
+			<tag>Control</tag>
+		</tags>
+		<state readOnly="false">
+			<options>
+				<option value="0">Off</option>
+				<option value="1">Flicker</option>
+			</options>
+		</state>
+	</channel-type>
+
+</thing:thing-descriptions>

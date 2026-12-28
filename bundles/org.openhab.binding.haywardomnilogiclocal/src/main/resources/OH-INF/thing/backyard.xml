@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<thing:thing-descriptions bindingId="haywardomnilogiclocal"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xmlns:thing="https://openhab.org/schemas/thing-description/v1.0.0"
+	xsi:schemaLocation="https://openhab.org/schemas/thing-description/v1.0.0 https://openhab.org/schemas/thing-description-1.0.0.xsd">
+
+	<thing-type id="backyard" listed="false">
+		<supported-bridge-type-refs>
+			<bridge-type-ref id="bridge"/>
+		</supported-bridge-type-refs>
+		<label>Backyard</label>
+		<channels>
+			<channel id="backyardAirTemp" typeId="backyardAirTemp"/>
+			<channel id="backyardState" typeId="backyardState"/>
+			<channel id="backyardConfigChksum" typeId="backyardConfigChksum"/>
+			<channel id="backyardMspVersion" typeId="backyardMspVersion"/>
+		</channels>
+
+		<representation-property>System ID</representation-property>
+	</thing-type>
+
+	<channel-type id="backyardAirTemp">
+		<item-type>Number:Temperature</item-type>
+		<label>Air Temp</label>
+		<tags>
+			<tag>Temperature</tag>
+		</tags>
+		<state readOnly="true"/>
+	</channel-type>
+
+	<channel-type id="backyardState">
+		<item-type>String</item-type>
+		<label>MSP State</label>
+		<tags>
+			<tag>Status</tag>
+		</tags>
+		<state readOnly="true">
+			<options>
+				<option value="0">Off</option>
+				<option value="1">On</option>
+				<option value="2">Service Mode</option>
+				<option value="3">Config Mode</option>
+				<option value="4">Timed Service Mode</option>
+			</options>
+		</state>
+	</channel-type>
+
+	<channel-type id="backyardConfigChksum">
+		<item-type>String</item-type>
+		<label>Checksum</label>
+		<state readOnly="true"/>
+	</channel-type>
+
+	<channel-type id="backyardMspVersion">
+		<item-type>String</item-type>
+		<label>MSP Version</label>
+		<state readOnly="true"/>
+	</channel-type>
+
+</thing:thing-descriptions>
