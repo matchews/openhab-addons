@@ -26,6 +26,10 @@
 		<item-type>Switch</item-type>
 		<label>Generic Switch</label>
 		<description>Generic switch channel</description>
+		<tags>
+			<point>Switch</point>
+			<property>Power</property>
+		</tags>
 		<state readOnly="false"></state>
 		<config-description>
 			<parameter name="resourceId" type="integer" required="true">
@@ -75,6 +79,9 @@
 		<item-type>Number</item-type>
 		<label>Generic Number</label>
 		<description>Generic number channel</description>
+		<tags>
+			<point>Control</point>
+		</tags>
 		<state readOnly="false"></state>
 		<config-description>
 			<parameter name="resourceId" type="integer" required="true">
@@ -104,6 +111,10 @@
 		<item-type>Dimmer</item-type>
 		<label>Generic Dimmer</label>
 		<description>Generic dimmer channel</description>
+		<tags>
+			<point>Control</point>
+			<property>Brightness</property>
+		</tags>
 		<state readOnly="false"></state>
 		<config-description>
 			<parameter name="resourceId" type="integer" required="true">
@@ -167,6 +178,10 @@
 		<item-type>String</item-type>
 		<label>Generic String</label>
 		<description>Generic string channel</description>
+		<tags>
+			<point>Status</point>
+			<property>Info</property>
+		</tags>
 		<state readOnly="false"></state>
 		<config-description>
 			<parameter name="resourceId" type="integer" required="true">
@@ -196,6 +211,10 @@
 		<item-type>Rollershutter</item-type>
 		<label>Generic Roller Shutter</label>
 		<description>Generic roller shutter channel</description>
+		<tags>
+			<point>Control</point>
+			<property>OpenLevel</property>
+		</tags>
 		<state readOnly="false"></state>
 		<config-description>
 			<parameter name="resourceId" type="integer" required="true">
@@ -227,6 +246,10 @@
 		<label>RF Device Low Battery Warning</label>
 		<description>RF device low battery warning.</description>
 		<category>Battery</category>
+		<tags>
+			<point>Alarm</point>
+			<property>LowBattery</property>
+		</tags>
 		<state readOnly="true"></state>
 		<config-description>
 			<parameter name="serialNumber" type="integer" required="true">
@@ -240,6 +263,10 @@
 		<label>RF Device Signal Strength</label>
 		<description>RF device signal strength.</description>
 		<category>QualityOfService</category>
+		<tags>
+			<point>Measurement</point>
+			<property>SignalStrength</property>
+		</tags>
 		<state readOnly="true" min="0" max="4">
 			<options>
 				<option value="0">No signal</option>

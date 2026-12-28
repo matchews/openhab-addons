@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -18,10 +18,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -99,7 +97,7 @@ public class BoschIndegoHandler extends BaseThingHandler implements Authorizatio
     private @Nullable ScheduledFuture<?> statePollFuture;
     private @Nullable ScheduledFuture<?> cuttingTimePollFuture;
     private @Nullable ScheduledFuture<?> cuttingTimeFuture;
-    private Optional<Integer> previousStateCode = Optional.empty();
+    private @Nullable Integer previousStateCode;
     private @Nullable RawType cachedMap;
     private Instant cachedMapTimestamp = Instant.MIN;
     private Instant operatingDataTimestamp = Instant.MIN;
@@ -125,8 +123,7 @@ public class BoschIndegoHandler extends BaseThingHandler implements Authorizatio
 
         Bridge bridge = getBridge();
         if (bridge == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR,
-                    "@text/offline.conf-error.missing-bridge");
+            logger.debug("Bridge unavailable while initializing Thing: {}", thing.getUID());
             return;
         }
 
@@ -134,8 +131,7 @@ public class BoschIndegoHandler extends BaseThingHandler implements Authorizatio
             authorizationProvider = accountHandler.getAuthorizationProvider();
             accountHandler.registerAuthorizationListener(this);
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR,
-                    "@text/offline.conf-error.missing-bridge");
+            updateStatus(ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR, "@text/offline.conf-error.missing-bridge");
             return;
         }
 
@@ -145,7 +141,7 @@ public class BoschIndegoHandler extends BaseThingHandler implements Authorizatio
         controller = new IndegoDeviceController(httpClient, authorizationProvider, config.serialNumber);
 
         updateStatus(ThingStatus.UNKNOWN);
-        previousStateCode = Optional.empty();
+        previousStateCode = null;
         rescheduleStatePoll(0, stateInactiveRefreshIntervalSeconds, false);
         this.cuttingTimePollFuture = scheduler.scheduleWithFixedDelay(this::refreshCuttingTimesWithExceptionHandling, 0,
                 config.cuttingTimeRefresh, TimeUnit.MINUTES);
@@ -157,7 +153,7 @@ public class BoschIndegoHandler extends BaseThingHandler implements Authorizatio
                 && getThing().getStatusInfo().getStatus() == ThingStatus.OFFLINE) {
             updateStatus(ThingStatus.UNKNOWN);
         } else if (bridgeStatusInfo.getStatus() == ThingStatus.OFFLINE) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE);
+            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE);
         }
     }
 
@@ -235,8 +231,8 @@ public class BoschIndegoHandler extends BaseThingHandler implements Authorizatio
         } catch (IndegoAuthenticationException e) {
             // Ignore, will be handled by bridge
         } catch (IndegoTimeoutException e) {
-            updateStatus(lastOperatingDataStatus = ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                    "@text/offline.comm-error.unreachable");
+            lastOperatingDataStatus = ThingStatus.OFFLINE;
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/offline.comm-error.unreachable");
         } catch (IndegoInvalidCommandException e) {
             logger.warn("Invalid command: {}", e.getMessage());
             if (e.hasErrorCode()) {
@@ -320,10 +316,10 @@ public class BoschIndegoHandler extends BaseThingHandler implements Authorizatio
         } catch (IndegoAuthenticationException e) {
             // Ignore, will be handled by bridge
         } catch (IndegoTimeoutException e) {
-            updateStatus(lastOperatingDataStatus = ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                    "@text/offline.comm-error.unreachable");
+            lastOperatingDataStatus = ThingStatus.OFFLINE;
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/offline.comm-error.unreachable");
         } catch (IndegoException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
         }
     }
 
@@ -347,8 +343,9 @@ public class BoschIndegoHandler extends BaseThingHandler implements Authorizatio
 
         int previousState;
         DeviceStatus previousDeviceStatus;
-        if (previousStateCode.isPresent()) {
-            previousState = previousStateCode.get();
+        Integer previousStateCode = this.previousStateCode;
+        if (previousStateCode != null) {
+            previousState = previousStateCode;
             previousDeviceStatus = DeviceStatus.fromCode(previousState);
             if (state.state != previousState
                     && ((!previousDeviceStatus.isDocked() && deviceStatus.isDocked()) || deviceStatus.isCompleted())) {
@@ -361,7 +358,7 @@ public class BoschIndegoHandler extends BaseThingHandler implements Authorizatio
             previousState = state.state;
             previousDeviceStatus = DeviceStatus.fromCode(previousState);
         }
-        previousStateCode = Optional.of(state.state);
+        this.previousStateCode = state.state;
 
         refreshOperatingDataConditionally(
                 previousDeviceStatus.isCharging() || deviceStatus.isCharging() || deviceStatus.isActive());
@@ -371,8 +368,7 @@ public class BoschIndegoHandler extends BaseThingHandler implements Authorizatio
             updateStatus(ThingStatus.ONLINE);
         } else if (lastOperatingDataStatus == ThingStatus.OFFLINE) {
             // Update description to reflect why thing is still offline.
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                    "@text/offline.comm-error.unreachable");
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/offline.comm-error.unreachable");
         }
 
         rescheduleStatePollAccordingToState(deviceStatus);
@@ -441,19 +437,14 @@ public class BoschIndegoHandler extends BaseThingHandler implements Authorizatio
         } catch (IndegoAuthenticationException e) {
             // Ignore, will be handled by bridge
         } catch (IndegoException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
         }
     }
 
     private void refreshLastCuttingTime() throws IndegoAuthenticationException, IndegoException {
         if (isLinked(LAST_CUTTING)) {
             Instant lastCutting = controller.getPredictiveLastCutting();
-            if (lastCutting != null) {
-                updateState(LAST_CUTTING,
-                        new DateTimeType(ZonedDateTime.ofInstant(lastCutting, timeZoneProvider.getTimeZone())));
-            } else {
-                updateState(LAST_CUTTING, UnDefType.UNDEF);
-            }
+            updateState(LAST_CUTTING, lastCutting == null ? UnDefType.UNDEF : new DateTimeType(lastCutting));
         }
     }
 
@@ -463,7 +454,7 @@ public class BoschIndegoHandler extends BaseThingHandler implements Authorizatio
         } catch (IndegoAuthenticationException e) {
             // Ignore, will be handled by bridge
         } catch (IndegoException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
         }
     }
 
@@ -472,8 +463,7 @@ public class BoschIndegoHandler extends BaseThingHandler implements Authorizatio
         if (isLinked(NEXT_CUTTING)) {
             Instant nextCutting = controller.getPredictiveNextCutting();
             if (nextCutting != null) {
-                updateState(NEXT_CUTTING,
-                        new DateTimeType(ZonedDateTime.ofInstant(nextCutting, timeZoneProvider.getTimeZone())));
+                updateState(NEXT_CUTTING, new DateTimeType(nextCutting));
                 scheduleCuttingTimesRefresh(nextCutting);
             } else {
                 updateState(NEXT_CUTTING, UnDefType.UNDEF);

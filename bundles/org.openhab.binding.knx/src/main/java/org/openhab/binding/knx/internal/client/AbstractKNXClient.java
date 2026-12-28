@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -15,7 +15,6 @@ package org.openhab.binding.knx.internal.client;
 import static org.openhab.binding.knx.internal.dpt.DPTUtil.NORMALIZED_DPT;
 
 import java.time.Duration;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CopyOnWriteArraySet;
@@ -24,11 +23,13 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.knx.internal.dpt.ValueEncoder;
 import org.openhab.binding.knx.internal.handler.GroupAddressListener;
+import org.openhab.binding.knx.internal.handler.KNXBridgeBaseThingHandler;
 import org.openhab.binding.knx.internal.handler.KNXBridgeBaseThingHandler.CommandExtensionData;
 import org.openhab.binding.knx.internal.i18n.KNXTranslationProvider;
 import org.openhab.core.thing.ThingStatus;
@@ -38,34 +39,38 @@ import org.openhab.core.types.Type;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import tuwien.auto.calimero.CloseEvent;
-import tuwien.auto.calimero.DetachEvent;
-import tuwien.auto.calimero.FrameEvent;
-import tuwien.auto.calimero.GroupAddress;
-import tuwien.auto.calimero.IndividualAddress;
-import tuwien.auto.calimero.KNXException;
-import tuwien.auto.calimero.KNXIllegalArgumentException;
-import tuwien.auto.calimero.datapoint.CommandDP;
-import tuwien.auto.calimero.datapoint.Datapoint;
-import tuwien.auto.calimero.device.ProcessCommunicationResponder;
-import tuwien.auto.calimero.link.KNXNetworkLink;
-import tuwien.auto.calimero.link.NetworkLinkListener;
-import tuwien.auto.calimero.mgmt.Destination;
-import tuwien.auto.calimero.mgmt.ManagementClient;
-import tuwien.auto.calimero.mgmt.ManagementClientImpl;
-import tuwien.auto.calimero.mgmt.ManagementProcedures;
-import tuwien.auto.calimero.mgmt.ManagementProceduresImpl;
-import tuwien.auto.calimero.process.ProcessCommunication;
-import tuwien.auto.calimero.process.ProcessCommunicator;
-import tuwien.auto.calimero.process.ProcessCommunicatorImpl;
-import tuwien.auto.calimero.process.ProcessEvent;
-import tuwien.auto.calimero.process.ProcessListener;
-import tuwien.auto.calimero.secure.KnxSecureException;
-import tuwien.auto.calimero.secure.SecureApplicationLayer;
-import tuwien.auto.calimero.secure.Security;
+import io.calimero.CloseEvent;
+import io.calimero.DataUnitBuilder;
+import io.calimero.DetachEvent;
+import io.calimero.FrameEvent;
+import io.calimero.GroupAddress;
+import io.calimero.IndividualAddress;
+import io.calimero.KNXAddress;
+import io.calimero.KNXException;
+import io.calimero.KNXIllegalArgumentException;
+import io.calimero.cemi.CEMILData;
+import io.calimero.cemi.CemiTData;
+import io.calimero.datapoint.CommandDP;
+import io.calimero.datapoint.Datapoint;
+import io.calimero.device.ProcessCommunicationResponder;
+import io.calimero.link.KNXLinkClosedException;
+import io.calimero.link.KNXNetworkLink;
+import io.calimero.link.NetworkLinkListener;
+import io.calimero.mgmt.Destination;
+import io.calimero.mgmt.ManagementClient;
+import io.calimero.mgmt.ManagementProcedures;
+import io.calimero.mgmt.TransportLayerImpl;
+import io.calimero.process.ProcessCommunication;
+import io.calimero.process.ProcessCommunicator;
+import io.calimero.process.ProcessCommunicatorImpl;
+import io.calimero.process.ProcessEvent;
+import io.calimero.process.ProcessListener;
+import io.calimero.secure.KnxSecureException;
+import io.calimero.secure.SecureApplicationLayer;
+import io.calimero.secure.Security;
 
 /**
- * KNX Client which encapsulates the communication with the KNX bus via the calimero libary.
+ * KNX Client which encapsulates the communication with the KNX bus via the calimero library.
  *
  * @author Simon Kaufmann - initial contribution and API.
  *
@@ -88,11 +93,17 @@ public abstract class AbstractKNXClient implements NetworkLinkListener, KNXClien
     private final ThingUID thingUID;
     private final int responseTimeout;
     private final int readingPause;
+
+    /** Minimum pause between the end of a reachability check and the start of the next one. */
+    private static final long REACHABILITY_CHECK_PAUSE_NS = TimeUnit.MILLISECONDS.toNanos(50);
+    private boolean reachabilityChecked;
+    private long lastReachabilityCheck;
     private final int autoReconnectPeriod;
     private final int readRetriesLimit;
     private final StatusUpdateCallback statusUpdateCallback;
     private final ScheduledExecutorService knxScheduler;
     private final CommandExtensionData commandExtensionData;
+    protected final Security openhabSecurity;
 
     private @Nullable ProcessCommunicator processCommunicator;
     private @Nullable ProcessCommunicationResponder responseCommunicator;
@@ -140,7 +151,7 @@ public abstract class AbstractKNXClient implements NetworkLinkListener, KNXClien
 
     public AbstractKNXClient(int autoReconnectPeriod, ThingUID thingUID, int responseTimeout, int readingPause,
             int readRetriesLimit, ScheduledExecutorService knxScheduler, CommandExtensionData commandExtensionData,
-            StatusUpdateCallback statusUpdateCallback) {
+            Security openhabSecurity, StatusUpdateCallback statusUpdateCallback) {
         this.autoReconnectPeriod = autoReconnectPeriod;
         this.thingUID = thingUID;
         this.responseTimeout = responseTimeout;
@@ -149,6 +160,7 @@ public abstract class AbstractKNXClient implements NetworkLinkListener, KNXClien
         this.knxScheduler = knxScheduler;
         this.statusUpdateCallback = statusUpdateCallback;
         this.commandExtensionData = commandExtensionData;
+        this.openhabSecurity = openhabSecurity;
     }
 
     public void initialize() {
@@ -207,38 +219,46 @@ public abstract class AbstractKNXClient implements NetworkLinkListener, KNXClien
             KNXNetworkLink link = establishConnection();
             this.link = link;
 
-            // ManagementProcedures provided by Calimero: allow managing other KNX devices, e.g. check if an address is
-            // reachable.
-            // Note for KNX Secure: ManagmentProcedueresImpl currently does not provide a ctor with external SAL,
-            // it internally creates an instance of ManagementClientImpl, which uses
-            // Security.defaultInstallation().deviceToolKeys()
-            // Protected ctor using given ManagementClientImpl is avalable (custom class to be inherited)
-            managementProcedures = new ManagementProceduresImpl(link);
+            // one transport layer implementation, to be shared by all following classes
+            TransportLayerImpl tl = new TransportLayerImpl(link);
+
+            // new SecureManagement / SecureApplicationLayer, based on the keyring (if any)
+            // SecureManagement does not offer a public ctor which can use a given TL.
+            // Protected ctor using given TransportLayerImpl is available (custom class to be inherited)
+            // which also copies the relevant content of the supplied SAL to a new SAL instance created
+            // by SecureManagement ctor.
+            CustomSecureManagement sal = new CustomSecureManagement(tl, openhabSecurity);
+
+            logger.debug("GAs: {}  Send: {}, S={}", sal.security().groupKeys().size(),
+                    sal.security().groupSenders().size(),
+                    KNXBridgeBaseThingHandler.secHelperGetSecureGroupAddresses(sal.security()));
 
             // ManagementClient provided by Calimero: allow reading device info, etc.
-            // Note for KNX Secure: ManagementClientImpl does not provide a ctor with external SAL in Calimero 2.5,
-            // is uses global Security.defaultInstalltion().deviceToolKeys()
-            // Current main branch includes a protected ctor (custom class to be inherited)
-            // TODO Calimero>2.5: check if there is a new way to provide security info, there is a new protected ctor
-            // TODO check if we can avoid creating another ManagementClient and re-use this from ManagemntProcedures
-            ManagementClient managementClient = new ManagementClientImpl(link);
+            // Note for KNX Secure: ManagementClientImpl does not provide a ctor with external SAL in Calimero 2.5.
+            // Protected ctor using given ManagementClientImpl is available in >2.5 (custom class to be inherited)
+            ManagementClient managementClient = new CustomManagementClientImpl(link, sal);
             managementClient.responseTimeout(Duration.ofSeconds(responseTimeout));
             this.managementClient = managementClient;
 
-            // OH helper for reading device info, based on managementClient above
+            // ManagementProcedures provided by Calimero: allow managing other KNX devices, e.g. check if an address is
+            // reachable.
+            // Note for KNX Secure: ManagementProceduresImpl currently does not provide a public ctor with external SAL.
+            // Protected ctor using given ManagementClientImpl is available (custom class to be inherited)
+            managementProcedures = new CustomManagementProceduresImpl(managementClient, tl);
+
+            // OpenHab helper for reading device info, based on managementClient above
             deviceInfoClient = new DeviceInfoClientImpl(managementClient);
 
             // ProcessCommunicator provides main KNX communication (Calimero).
-            // Note for KNX Secure: SAL to be provided
-            ProcessCommunicator processCommunicator = new ProcessCommunicatorImpl(link);
+            final boolean useGoDiagnostics = true;
+            ProcessCommunicator processCommunicator = new ProcessCommunicatorImpl(link, sal, useGoDiagnostics);
             processCommunicator.responseTimeout(Duration.ofSeconds(responseTimeout));
             processCommunicator.addProcessListener(processListener);
             this.processCommunicator = processCommunicator;
 
             // ProcessCommunicationResponder provides responses to requests from KNX bus (Calimero).
-            // Note for KNX Secure: SAL to be provided
-            this.responseCommunicator = new ProcessCommunicationResponder(link,
-                    new SecureApplicationLayer(link, Security.defaultInstallation()));
+            ProcessCommunicationResponder responseCommunicator = new ProcessCommunicationResponder(link, sal);
+            this.responseCommunicator = responseCommunicator;
 
             // register this class, callbacks will be triggered
             link.addLinkListener(this);
@@ -273,19 +293,25 @@ public abstract class AbstractKNXClient implements NetworkLinkListener, KNXClien
             return false;
         } catch (KNXIllegalArgumentException e) {
             logger.debug("Bridge {} cannot connect: {}", thingUID, e.getMessage());
-            disconnect(e, Optional.of(ThingStatusDetail.CONFIGURATION_ERROR));
+            disconnect(e, ThingStatusDetail.CONFIGURATION_ERROR);
+            return false;
+        } catch (RuntimeException e) {
+            // must not escape: the scheduled connect job would swallow it and connectJob would never be reset
+            logger.warn("Bridge {} cannot connect", thingUID, e);
+            disconnect(e);
+            scheduleReconnectJob();
             return false;
         }
     }
 
-    private void disconnect(@Nullable Exception e) {
-        disconnect(e, Optional.empty());
+    private synchronized void disconnect(@Nullable Exception e) {
+        disconnect(e, null);
     }
 
-    private synchronized void disconnect(@Nullable Exception e, Optional<ThingStatusDetail> detail) {
+    private synchronized void disconnect(@Nullable Exception e, @Nullable ThingStatusDetail detail) {
         releaseConnection();
         if (e != null) {
-            statusUpdateCallback.updateStatus(ThingStatus.OFFLINE, detail.orElse(ThingStatusDetail.COMMUNICATION_ERROR),
+            statusUpdateCallback.updateStatus(detail != null ? detail : ThingStatusDetail.COMMUNICATION_ERROR,
                     KNXTranslationProvider.I18N.getLocalizedException(e));
         } else {
             statusUpdateCallback.updateStatus(ThingStatus.OFFLINE);
@@ -294,23 +320,23 @@ public abstract class AbstractKNXClient implements NetworkLinkListener, KNXClien
 
     protected void releaseConnection() {
         logger.debug("Bridge {} is disconnecting from KNX bus", thingUID);
-        var tmplink = link;
-        if (tmplink != null) {
-            tmplink.removeLinkListener(this);
+        var tmpLink = link;
+        if (tmpLink != null) {
+            tmpLink.removeLinkListener(this);
         }
-        busJob = nullify(busJob, j -> j.cancel(true));
         readDatapoints.clear();
-        responseCommunicator = nullify(responseCommunicator, rc -> {
-            rc.removeProcessListener(processListener);
-            rc.detach();
-        });
+        busJob = nullify(busJob, j -> j.cancel(true));
+        deviceInfoClient = null;
+        managementProcedures = nullify(managementProcedures, ManagementProcedures::detach);
+        managementClient = nullify(managementClient, ManagementClient::detach);
         processCommunicator = nullify(processCommunicator, pc -> {
             pc.removeProcessListener(processListener);
             pc.detach();
         });
-        deviceInfoClient = null;
-        managementClient = nullify(managementClient, ManagementClient::detach);
-        managementProcedures = nullify(managementProcedures, ManagementProcedures::detach);
+        responseCommunicator = nullify(responseCommunicator, rc -> {
+            rc.removeProcessListener(processListener);
+            rc.detach();
+        });
         link = nullify(link, KNXNetworkLink::close);
         logger.trace("Bridge {} disconnected from KNX bus", thingUID);
     }
@@ -339,12 +365,13 @@ public abstract class AbstractKNXClient implements NetworkLinkListener, KNXClien
         if (!isHandled) {
             logger.trace("Address '{}' is not configured in openHAB", destination);
             final String type = switch (event.getServiceCode()) {
-                case 0x80 -> " GROUP_WRITE(";
-                case 0x40 -> " GROUP_RESPONSE(";
-                case 0x00 -> " GROUP_READ(";
-                default -> " ?(";
+                case 0x80 -> "GROUP_WRITE";
+                case 0x40 -> "GROUP_RESPONSE";
+                case 0x00 -> "GROUP_READ";
+                default -> "?";
             };
-            final String key = destination.toString() + type + event.getASDU().length + ")";
+            final String key = String.format("%2d/%1d/%3d  %s(%02d)", destination.getMainGroup(),
+                    destination.getMiddleGroup(), destination.getSubGroup8(), type, event.getASDU().length);
             commandExtensionData.unknownGA().compute(key, (k, v) -> v == null ? 1 : v + 1);
         }
     }
@@ -361,13 +388,20 @@ public abstract class AbstractKNXClient implements NetworkLinkListener, KNXClien
         }
         ReadDatapoint datapoint = readDatapoints.poll();
         if (datapoint != null) {
+            // TODO #8872: allow write access, currently only listening mode
+            if (openhabSecurity.groupKeys().containsKey(datapoint.getDatapoint().getMainAddress())) {
+                logger.debug("outgoing secure communication not implemented, explicit read from GA '{}' skipped",
+                        datapoint.getDatapoint().getMainAddress());
+                return;
+            }
+
             datapoint.incrementRetries();
             try {
                 logger.trace("Sending a Group Read Request telegram for {}", datapoint.getDatapoint().getMainAddress());
                 processCommunicator.read(datapoint.getDatapoint());
             } catch (KNXException e) {
                 // Note: KnxException does not cover KnxRuntimeException and subclasses KnxSecureException,
-                // KnxIllegArgumentException
+                // KnxIllegalArgumentException
                 if (datapoint.getRetries() < datapoint.getLimit()) {
                     readDatapoints.add(datapoint);
                     logger.debug("Could not read value for datapoint {}: {}. Going to retry.",
@@ -403,7 +437,7 @@ public abstract class AbstractKNXClient implements NetworkLinkListener, KNXClien
         }
         if (!link.isOpen() && CloseEvent.USER_REQUEST != closeEvent.getInitiator()) {
             final String reason = closeEvent.getReason();
-            statusUpdateCallback.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
+            statusUpdateCallback.updateStatus(ThingStatusDetail.COMMUNICATION_ERROR,
                     KNXTranslationProvider.I18N.get(reason));
             logger.debug("KNX link has been lost (reason: {} on object {})", closeEvent.getReason(),
                     closeEvent.getSource().toString());
@@ -413,7 +447,38 @@ public abstract class AbstractKNXClient implements NetworkLinkListener, KNXClien
 
     @Override
     public void indication(@Nullable FrameEvent e) {
-        // no-op
+        // NetworkLinkListener indication. This implementation is triggered whenever a frame is received.
+        // It is not necessary for OH, as we process incoming group writes via different triggers.
+        // However, this indication also covers encrypted data secure frames, which would typically
+        // be dropped silently by the Calimero library (a log message is only visible when log level for Calimero
+        // is set manually).
+
+        // Implementation searches for incoming data secure frames which cannot be decoded due to missing key
+        if (e != null) {
+            final var cemi = e.getFrame();
+            if (!(cemi instanceof CemiTData)) {
+                final CEMILData f = (CEMILData) cemi;
+                final int ctrl = f.getPayload()[0] & 0xfc;
+                if (ctrl == 0) {
+                    final KNXAddress dst = f.getDestination();
+                    if (dst instanceof GroupAddress ga) {
+                        if (dst.getRawAddress() != 0) {
+                            final byte[] payload = f.getPayload();
+                            final int service = DataUnitBuilder.getAPDUService(payload);
+                            if (service == SecureApplicationLayer.SecureService) {
+                                if (!openhabSecurity.groupKeys().containsKey(dst)) {
+                                    logger.trace("Address '{}' cannot be decrypted, group key missing", dst);
+                                    final String key = String.format(
+                                            "%2d/%1d/%3d  secure: missing group key, cannot decrypt", ga.getMainGroup(),
+                                            ga.getMiddleGroup(), ga.getSubGroup8());
+                                    commandExtensionData.unknownGA().compute(key, (k, v) -> v == null ? 1 : v + 1);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @Override
@@ -428,9 +493,20 @@ public abstract class AbstractKNXClient implements NetworkLinkListener, KNXClien
             return false;
         }
         try {
+            // Some KNX/IP interfaces do not answer a connection to a device that is opened right after the
+            // previous one was closed, so that device would be reported as unreachable. Leave a short pause.
+            if (reachabilityChecked) {
+                long pause = REACHABILITY_CHECK_PAUSE_NS - (System.nanoTime() - lastReachabilityCheck);
+                if (pause > 0) {
+                    TimeUnit.NANOSECONDS.sleep(pause);
+                }
+            }
             return managementProcedures.isAddressOccupied(address);
         } catch (InterruptedException e) {
             logger.debug("Interrupted pinging KNX device '{}'", address);
+        } finally {
+            lastReachabilityCheck = System.nanoTime();
+            reachabilityChecked = true;
         }
         return false;
     }
@@ -493,42 +569,41 @@ public abstract class AbstractKNXClient implements NetworkLinkListener, KNXClien
 
     @Override
     public void writeToKNX(OutboundSpec commandSpec) throws KNXException {
-        ProcessCommunicator processCommunicator = this.processCommunicator;
-        KNXNetworkLink link = this.link;
-        if (processCommunicator == null || link == null) {
-            logger.debug("Cannot write to KNX bus (processCommunicator: {}, link: {})",
-                    processCommunicator == null ? "Not OK" : "OK",
-                    link == null ? "Not OK" : (link.isOpen() ? "Open" : "Closed"));
-            return;
-        }
         GroupAddress groupAddress = commandSpec.getGroupAddress();
 
         logger.trace("writeToKNX groupAddress '{}', commandSpec '{}:{} {}'", groupAddress, groupAddress,
                 commandSpec.getDPT(), commandSpec.getValue());
 
-        sendToKNX(processCommunicator, groupAddress, commandSpec.getDPT(), commandSpec.getValue());
+        sendToKNX(() -> this.processCommunicator, groupAddress, commandSpec.getDPT(), commandSpec.getValue());
     }
 
     @Override
     public void respondToKNX(OutboundSpec responseSpec) throws KNXException {
-        ProcessCommunicationResponder responseCommunicator = this.responseCommunicator;
-        KNXNetworkLink link = this.link;
-        if (responseCommunicator == null || link == null) {
-            logger.debug("Cannot write to KNX bus (responseCommunicator: {}, link: {})",
-                    responseCommunicator == null ? "Not OK" : "OK",
-                    link == null ? "Not OK" : (link.isOpen() ? "Open" : "Closed"));
-            return;
-        }
         GroupAddress groupAddress = responseSpec.getGroupAddress();
 
         logger.trace("respondToKNX groupAddress '{}', responseSpec '{}'", groupAddress, responseSpec);
 
-        sendToKNX(responseCommunicator, groupAddress, responseSpec.getDPT(), responseSpec.getValue());
+        sendToKNX(() -> this.responseCommunicator, groupAddress, responseSpec.getDPT(), responseSpec.getValue());
     }
 
-    private void sendToKNX(ProcessCommunication communicator, GroupAddress groupAddress, String dpt, Type type)
-            throws KNXException {
-        if (!connectIfNotAutomatic()) {
+    private void sendToKNX(Supplier<@Nullable ProcessCommunication> current, GroupAddress groupAddress, String dpt,
+            Type type) throws KNXException {
+        ProcessCommunication communicator;
+        KNXNetworkLink link;
+        // under the lock a running reconnect finishes first, it replaces the communicator
+        synchronized (this) {
+            communicator = current.get() == null || !connectIfNotAutomatic() ? null : current.get();
+            link = this.link;
+        }
+        if (communicator == null) {
+            logger.debug("Cannot write to KNX bus (communicator: Not OK, link: {})",
+                    link == null ? "Not OK" : (link.isOpen() ? "Open" : "Closed"));
+            return;
+        }
+
+        // TODO #8872: allow write access, currently only listening mode
+        if (openhabSecurity.groupKeys().containsKey(groupAddress)) {
+            logger.debug("outgoing secure communication not implemented, write to GA '{}' skipped", groupAddress);
             return;
         }
 
@@ -556,6 +631,16 @@ public abstract class AbstractKNXClient implements NetworkLinkListener, KNXClien
                             type, datapoint, e.getLocalizedMessage());
                     throw e;
                 }
+            } catch (IllegalStateException e) {
+                // a teardown on another thread detached it after it was taken above, the lock waits for its end
+                synchronized (this) {
+                    if (isConnected() && communicator.equals(current.get())) {
+                        throw e;
+                    }
+                }
+                logger.warn("Value '{}' could not be sent to KNX bus using datapoint '{}': connection lost.", type,
+                        datapoint);
+                throw new KNXLinkClosedException("connection lost while sending to " + groupAddress, e);
             }
         }
     }

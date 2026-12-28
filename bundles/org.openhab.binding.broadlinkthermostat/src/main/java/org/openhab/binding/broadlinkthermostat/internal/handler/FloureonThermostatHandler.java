@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -16,6 +16,7 @@ import static org.openhab.binding.broadlinkthermostat.internal.BroadlinkBindingC
 
 import java.io.IOException;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -84,12 +85,11 @@ public class FloureonThermostatHandler extends BroadlinkBaseHandler {
                 this.floureonDevice = (FloureonDevice) blDevice;
                 updateStatus(ThingStatus.ONLINE);
             } catch (IOException e) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                        "Could not find broadlink device at host " + host + " with MAC " + macAddress + ": "
-                                + e.getMessage());
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Could not find broadlink device at host " + host
+                        + " with MAC " + macAddress + ": " + e.getMessage());
             }
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "Missing device configuration");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Missing device configuration");
         }
     }
 
@@ -212,7 +212,7 @@ public class FloureonThermostatHandler extends BroadlinkBaseHandler {
 
     private void handleSetTimeCommand(ChannelUID channelUID, Command command) {
         if (command instanceof DateTimeType dateTimeCommand) {
-            ZonedDateTime zonedDateTime = dateTimeCommand.getZonedDateTime();
+            ZonedDateTime zonedDateTime = dateTimeCommand.getZonedDateTime(ZoneId.systemDefault());
             try {
                 new SetTimeCommand(tob(zonedDateTime.getHour()), tob(zonedDateTime.getMinute()),
                         tob(zonedDateTime.getSecond()), tob(zonedDateTime.getDayOfWeek().getValue()))
@@ -241,12 +241,12 @@ public class FloureonThermostatHandler extends BroadlinkBaseHandler {
                     advancedStatusInfo = floureonDevice.getAdvancedStatus();
                 }
                 if (advancedStatusInfo == null) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "Device not responding.");
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Device not responding.");
                     return null;
                 }
                 return advancedStatusInfo;
             } catch (Exception e) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR,
                         "Error while retrieving data for " + thing.getUID() + ":  " + e.getMessage());
             }
         }

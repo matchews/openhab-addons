@@ -80,10 +80,10 @@
 		<description>The preferred Eco temperature level set on the heater or in the binding</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Setpoint</tag>
-			<tag>Temperature</tag>
+			<point>Setpoint</point>
+			<property>Temperature</property>
 		</tags>
-		<state min="7" max="30" step="1" pattern="%d °C" readOnly="false"/>
+		<state min="7" max="30" step="1" pattern="%d %unit%" readOnly="false"/>
 	</channel-type>
 
 	<channel-type id="comfort-temperature-channel-type">
@@ -92,10 +92,10 @@
 		<description>The preferred Comfort temperature level set on the heater or in the binding</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Setpoint</tag>
-			<tag>Temperature</tag>
+			<point>Setpoint</point>
+			<property>Temperature</property>
 		</tags>
-		<state min="7" max="30" step="1" pattern="%d °C" readOnly="false"/>
+		<state min="7" max="30" step="1" pattern="%d %unit%" readOnly="false"/>
 	</channel-type>
 
 	<channel-type id="temperature-channel-type">
@@ -104,10 +104,10 @@
 		<description>The current temperature from a device that supports reporting temperatures</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Temperature</tag>
+			<point>Measurement</point>
+			<property>Temperature</property>
 		</tags>
-		<state pattern="%.3f °C" readOnly="true"/>
+		<state pattern="%.3f %unit%" readOnly="true"/>
 	</channel-type>
 
 	<channel-type id="activeWeekProfileName-channel-type">

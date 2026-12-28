@@ -8,6 +8,7 @@
 	<bridge-type id="api_bridge">
 		<label>Home Connect API</label>
 		<description>This bridge represents the gateway to the Home Connect API.</description>
+		<semantic-equipment-tag>WebService</semantic-equipment-tag>
 		<config-description>
 			<parameter name="clientId" type="text" required="true">
 				<label>Client Id</label>
@@ -34,6 +35,7 @@
 		</supported-bridge-type-refs>
 		<label>Dishwasher</label>
 		<description>Home Connect connected dishwasher (e.g. Bosch or Siemens).</description>
+		<semantic-equipment-tag>Dishwasher</semantic-equipment-tag>
 		<channels>
 			<channel id="power_state" typeId="system.power"/>
 			<channel id="door_state" typeId="door_state"/>
@@ -66,6 +68,7 @@
 		</supported-bridge-type-refs>
 		<label>Oven</label>
 		<description>Home Connect connected oven (e.g. Bosch or Siemens).</description>
+		<semantic-equipment-tag>Oven</semantic-equipment-tag>
 		<channels>
 			<channel id="power_state" typeId="system.power"/>
 			<channel id="door_state" typeId="door_state"/>
@@ -98,7 +101,9 @@
 		</supported-bridge-type-refs>
 		<label>Washer</label>
 		<description>Home Connect connected washing machine (e.g. Bosch or Siemens).</description>
+		<semantic-equipment-tag>WashingMachine</semantic-equipment-tag>
 		<channels>
+			<channel id="power_state" typeId="system.power"/>
 			<channel id="door_state" typeId="door_state"/>
 			<channel id="operation_state" typeId="operation_state"/>
 			<channel id="remote_start_allowance_state" typeId="remote_start_allowance_state"/>
@@ -125,6 +130,9 @@
 			<channel id="remaining_program_time_state" typeId="remaining_program_time_state"/>
 			<channel id="program_progress_state" typeId="program_progress_state"/>
 		</channels>
+		<properties>
+			<property name="thingTypeVersion">1</property>
+		</properties>
 		<representation-property>haId</representation-property>
 		<config-description>
 			<parameter name="haId" type="text" required="true">
@@ -141,7 +149,9 @@
 		</supported-bridge-type-refs>
 		<label>Washer Dryer Combination</label>
 		<description>Home Connect connected combined washer dryer appliance.</description>
+		<semantic-equipment-tag>WashingMachine</semantic-equipment-tag>
 		<channels>
+			<channel id="power_state" typeId="system.power"/>
 			<channel id="door_state" typeId="door_state"/>
 			<channel id="operation_state" typeId="operation_state"/>
 			<channel id="remote_start_allowance_state" typeId="remote_start_allowance_state"/>
@@ -165,6 +175,9 @@
 			<channel id="remaining_program_time_state" typeId="remaining_program_time_state"/>
 			<channel id="program_progress_state" typeId="program_progress_state"/>
 		</channels>
+		<properties>
+			<property name="thingTypeVersion">1</property>
+		</properties>
 		<representation-property>haId</representation-property>
 		<config-description>
 			<parameter name="haId" type="text" required="true">
@@ -181,6 +194,7 @@
 		</supported-bridge-type-refs>
 		<label>Dryer</label>
 		<description>Home Connect connected dryer (e.g. Bosch or Siemens).</description>
+		<semantic-equipment-tag>Dryer</semantic-equipment-tag>
 		<channels>
 			<channel id="door_state" typeId="door_state"/>
 			<channel id="operation_state" typeId="operation_state"/>
@@ -210,6 +224,7 @@
 		</supported-bridge-type-refs>
 		<label>Refrigerator / Freezer</label>
 		<description>Home Connect connected refrigerator/freezer (e.g. Bosch or Siemens).</description>
+		<semantic-equipment-tag>Refrigerator</semantic-equipment-tag>
 		<channels>
 			<channel id="door_state" typeId="door_state"/>
 			<channel id="setpoint_temperature_refrigerator" typeId="setpoint_temperature_refrigerator"/>
@@ -233,6 +248,7 @@
 		</supported-bridge-type-refs>
 		<label>Coffee Machine</label>
 		<description>Home Connect connected coffee machine (e.g. Bosch or Siemens).</description>
+		<semantic-equipment-tag>CoffeeMaker</semantic-equipment-tag>
 		<channels>
 			<channel id="power_state" typeId="system.power"/>
 			<channel id="operation_state" typeId="operation_state"/>
@@ -262,6 +278,7 @@
 		</supported-bridge-type-refs>
 		<label>Hood</label>
 		<description>Home Connect connected kitchen hood.</description>
+		<semantic-equipment-tag>KitchenHood</semantic-equipment-tag>
 		<channels>
 			<channel id="power_state" typeId="system.power"/>
 			<channel id="operation_state" typeId="operation_state"/>
@@ -295,6 +312,7 @@
 		</supported-bridge-type-refs>
 		<label>Cooktop</label>
 		<description>Home Connect connected kitchen cooktop (hob).</description>
+		<semantic-equipment-tag>Cooktop</semantic-equipment-tag>
 		<channels>
 			<channel id="power_state" typeId="system.power"/>
 			<channel id="operation_state" typeId="operation_state"/>
@@ -312,10 +330,48 @@
 		</config-description>
 	</thing-type>
 
+	<!-- Cleaning Robot -->
+	<thing-type id="cleaningrobot">
+		<supported-bridge-type-refs>
+			<bridge-type-ref id="api_bridge"/>
+		</supported-bridge-type-refs>
+		<label>Cleaning Robot</label>
+		<description>Home Connect connected cleaning robot.</description>
+		<semantic-equipment-tag>CleaningRobot</semantic-equipment-tag>
+		<channels>
+			<channel id="power_state" typeId="system.power"/>
+			<channel id="operation_state" typeId="operation_state"/>
+			<channel id="active_program_state" typeId="active_program_state"/>
+			<channel id="selected_program_state" typeId="selected_program_state"/>
+			<channel id="basic_actions_state" typeId="cleaning_robot_actions_state"/>
+			<channel id="cleaning_mode_state" typeId="cleaning_mode_state"/>
+			<channel id="suction_power_state" typeId="suction_power_state"/>
+			<channel id="water_flow_rate_state" typeId="water_flow_rate_state"/>
+			<channel id="cleaning_passes_state" typeId="cleaning_passes_state"/>
+			<channel id="carpet_boost" typeId="carpet_boost"/>
+			<channel id="cleaning_speed_state" typeId="cleaning_speed_state"/>
+			<channel id="mop_extension" typeId="mop_extension"/>
+			<channel id="program_progress_state" typeId="program_progress_state"/>
+			<channel id="current_map" typeId="current_map"/>
+			<channel id="battery_level" typeId="battery_level"/>
+		</channels>
+		<representation-property>haId</representation-property>
+		<config-description>
+			<parameter name="haId" type="text" required="true">
+				<label>haId</label>
+				<description>Unique identifier representing a specific home appliance.</description>
+			</parameter>
+		</config-description>
+	</thing-type>
+
 	<!-- Channel types -->
 	<channel-type id="basic_actions_state">
 		<item-type>String</item-type>
 		<label>Program Actions</label>
+		<tags>
+			<point>Control</point>
+			<property>Mode</property>
+		</tags>
 		<state>
 			<options>
 				<option value="start">Start program</option>
@@ -328,24 +384,40 @@
 		<label>Local Control State</label>
 		<description>This status indicates whether the home appliance is currently manually controlled by the user operating
 			the home appliance, e.g. opening the door or pressing a button.</description>
+		<tags>
+			<point>Status</point>
+			<property>Mode</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="coffeemaker_drip_tray_full_state">
 		<item-type>Switch</item-type>
 		<label>Drip Tray Full</label>
 		<description>Is coffee maker drip tray full?</description>
+		<tags>
+			<point>Alarm</point>
+			<property>Level</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="coffeemaker_water_tank_empty_state">
 		<item-type>Switch</item-type>
 		<label>Water Tank Empty</label>
 		<description>Is coffee maker water tank empty?</description>
+		<tags>
+			<point>Alarm</point>
+			<property>Level</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="coffeemaker_bean_container_empty_state">
 		<item-type>Switch</item-type>
 		<label>Bean Container Empty</label>
 		<description>Is coffee maker bean container is empty?</description>
+		<tags>
+			<point>Alarm</point>
+			<property>Level</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="door_state">
@@ -354,12 +426,20 @@
 		<description>This status describes the door state of a home appliance. A status change is either triggered by the user
 			operating the home appliance locally (i.e. opening/closing door) or automatically by the home appliance (i.e. locking
 			the door).</description>
+		<tags>
+			<point>Status</point>
+			<property>OpenState</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="operation_state">
 		<item-type>String</item-type>
 		<label>Operation State</label>
 		<description>This status describes the operation state of the home appliance.</description>
+		<tags>
+			<point>Status</point>
+			<property>Mode</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="remote_start_allowance_state">
@@ -368,66 +448,109 @@
 		<description>This status indicates whether the remote program start is enabled. This can happen due to a programmatic
 			change (only disabling), or manually by the user changing the flag locally on the home appliance, or automatically
 			after a certain duration - usually 24 hours.</description>
+		<tags>
+			<point>Status</point>
+			<property>Mode</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="remote_control_active_state">
 		<item-type>Switch</item-type>
 		<label>Remote Control Activation State</label>
 		<description>This status indicates whether the allowance for remote controlling is enabled.</description>
+		<tags>
+			<point>Status</point>
+			<property>Mode</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="active_program_state">
 		<item-type>String</item-type>
 		<label>Active Program</label>
 		<description>This status describes the active program of the home appliance.</description>
+		<tags>
+			<point>Status</point>
+			<property>Mode</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="selected_program_state">
 		<item-type>String</item-type>
 		<label>Selected Program</label>
 		<description>This state describes the selected program of the home appliance.</description>
+		<tags>
+			<point>Status</point>
+			<property>Mode</property>
+		</tags>
 		<autoUpdatePolicy>veto</autoUpdatePolicy>
 	</channel-type>
 	<channel-type id="remaining_program_time_state">
 		<item-type>Number:Time</item-type>
 		<label>Remaining Program Time</label>
 		<description>This status indicates the remaining program time of the home appliance.</description>
+		<tags>
+			<point>Status</point>
+			<property>Duration</property>
+		</tags>
 		<state pattern="%d %unit%" readOnly="true"/>
 	</channel-type>
 	<channel-type id="program_progress_state">
 		<item-type>Number:Dimensionless</item-type>
 		<label>Progress State</label>
 		<description>This status describes the program progress of the home appliance.</description>
+		<tags>
+			<point>Status</point>
+		</tags>
 		<state readOnly="true" min="0" max="100" pattern="%d %unit%"/>
 	</channel-type>
 	<channel-type id="oven_current_cavity_temperature">
 		<item-type>Number:Temperature</item-type>
 		<label>Cavity Temperature</label>
 		<description>This status describes the oven cavity temperature of the home appliance.</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Temperature</property>
+		</tags>
 		<state readOnly="true" pattern="%.0f %unit%"/>
 	</channel-type>
 	<channel-type id="elapsed_program_time">
 		<item-type>Number:Time</item-type>
 		<label>Elapsed Program Time</label>
 		<description>This status describes the elapsed program time of the home appliance.</description>
+		<tags>
+			<point>Status</point>
+			<property>Duration</property>
+		</tags>
 		<state pattern="%d %unit%" readOnly="true"/>
 	</channel-type>
 	<channel-type id="setpoint_temperature">
 		<item-type>Number:Temperature</item-type>
 		<label>Setpoint Temperature</label>
 		<description>This status describes the intended cooking compartment temperature of the home appliance.</description>
+		<tags>
+			<point>Setpoint</point>
+			<property>Temperature</property>
+		</tags>
 		<state pattern="%.0f %unit%" step="1"/>
 	</channel-type>
 	<channel-type id="duration">
 		<item-type>Number:Time</item-type>
 		<label>Selected Duration</label>
 		<description>This status describes the duration of the program of the home appliance.</description>
+		<tags>
+			<point>Control</point>
+			<property>Duration</property>
+		</tags>
 		<state pattern="%d %unit%" step="60" min="60"/>
 	</channel-type>
 	<channel-type id="laundry_care_washer_temperature">
 		<item-type>String</item-type>
 		<label>Washing Program Temperature</label>
 		<description>This status describes the temperature of the washing program of the home appliance.</description>
+		<tags>
+			<point>Status</point>
+			<property>Temperature</property>
+		</tags>
 		<state>
 			<options>
 				<option value="LaundryCare.Washer.EnumType.Temperature.Cold">Cold water</option>
@@ -452,6 +575,10 @@
 		<item-type>String</item-type>
 		<label>Spin Speed</label>
 		<description>This status defines the spin speed of a washer program of the home appliance.</description>
+		<tags>
+			<point>Status</point>
+			<property>Speed</property>
+		</tags>
 		<state>
 			<options>
 				<option value="LaundryCare.Washer.EnumType.SpinSpeed.Off">No spinning</option>
@@ -476,6 +603,10 @@
 		<label>i-Dos 1 Dosing Level</label>
 		<description>This status defines the i-Dos dosing level of a washer program of the home appliance. (If appliance
 			supports i-Dos)</description>
+		<tags>
+			<point>Status</point>
+			<property>Level</property>
+		</tags>
 		<state>
 			<options>
 				<option value="LaundryCare.Washer.EnumType.IDosingLevel.Off">Off</option>
@@ -491,6 +622,10 @@
 		<label>i-Dos 2 Dosing Level</label>
 		<description>This status defines the i-Dos dosing level of a washer program of the home appliance. (If appliance
 			supports i-Dos)</description>
+		<tags>
+			<point>Status</point>
+			<property>Level</property>
+		</tags>
 		<state>
 			<options>
 				<option value="LaundryCare.Washer.EnumType.IDosingLevel.Off">Off</option>
@@ -506,6 +641,10 @@
 		<label>i-Dos 1</label>
 		<description>This status indicates whether i-Dos 1 is activated for a washer program of the home appliance. (If
 			appliance supports i-Dos)</description>
+		<tags>
+			<point>Status</point>
+			<property>Mode</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="laundry_care_washer_idos2" advanced="true">
@@ -513,12 +652,20 @@
 		<label>i-Dos 2</label>
 		<description>This status indicates whether i-Dos 2 is activated for a washer program of the home appliance. (If
 			appliance supports i-Dos)</description>
+		<tags>
+			<point>Status</point>
+			<property>Mode</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="laundry_care_washer_vario_perfect" advanced="true">
 		<item-type>String</item-type>
 		<label>Vario Perfect</label>
 		<description>This status defines the vario perfect mode of a washer program of the home appliance.</description>
+		<tags>
+			<point>Status</point>
+			<property>Mode</property>
+		</tags>
 		<state readOnly="true">
 			<options>
 				<option value="LaundryCare.Common.EnumType.VarioPerfect.Off">Off</option>
@@ -530,18 +677,30 @@
 		<item-type>Switch</item-type>
 		<label>Less Ironing</label>
 		<description>This status indicates whether less ironing is activated for a washer program of the home appliance.</description>
+		<tags>
+			<point>Status</point>
+			<property>Mode</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="laundry_care_washer_pre_wash" advanced="true">
 		<item-type>Switch</item-type>
 		<label>Pre-Wash</label>
 		<description>This status indicates whether the pre-wash is activated for a washer program of the home appliance.</description>
+		<tags>
+			<point>Status</point>
+			<property>Mode</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="laundry_care_washer_rinse_plus" advanced="true">
 		<item-type>String</item-type>
 		<label>Rinse Plus</label>
 		<description>This status defines the number of additional rinses of a washer program of the home appliance.</description>
+		<tags>
+			<point>Status</point>
+			<property>Mode</property>
+		</tags>
 		<state readOnly="true">
 			<options>
 				<option value="LaundryCare.Washer.EnumType.RinsePlus.Off">None</option>
@@ -556,42 +715,69 @@
 		<label>Rinse Hold</label>
 		<description>This status indicates whether the spin function is deactivated for a washer program of the home appliance
 			(washing will remain in the water after the last rinse cycle).</description>
+		<tags>
+			<point>Status</point>
+			<property>Mode</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="laundry_care_washer_soak" advanced="true">
 		<item-type>Switch</item-type>
 		<label>Soaking</label>
 		<description>This status indicates whether the soaking is activated for a washer program of the home appliance.</description>
+		<tags>
+			<point>Status</point>
+			<property>Mode</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="laundry_care_washer_load_recommendation" advanced="true">
 		<item-type>Number:Mass</item-type>
 		<label>Load Recommendation</label>
 		<description>This channel indicates the maximum laundry load recommended for a program of the home appliance.</description>
+		<tags>
+			<point>Status</point>
+		</tags>
 		<state readOnly="true" min="0" pattern="%.1f %unit%"/>
 	</channel-type>
 	<channel-type id="program_energy" advanced="true">
 		<item-type>Number:Dimensionless</item-type>
 		<label>Program Energy</label>
 		<description>This channel provides the estimated energy required in percentage for a program of the home appliance.</description>
+		<tags>
+			<point>Status</point>
+			<property>Energy</property>
+		</tags>
 		<state readOnly="true" min="0" max="100" pattern="%d %unit%"/>
 	</channel-type>
 	<channel-type id="program_water" advanced="true">
 		<item-type>Number:Dimensionless</item-type>
 		<label>Program Water</label>
 		<description>This channel provides the estimated water required in percentage for a program of the home appliance.</description>
+		<tags>
+			<point>Status</point>
+			<property>Water</property>
+		</tags>
 		<state readOnly="true" min="0" max="100" pattern="%d %unit%"/>
 	</channel-type>
 	<channel-type id="setpoint_temperature_refrigerator">
 		<item-type>Number:Temperature</item-type>
 		<label>Refrigerator Temperature</label>
 		<description>Target temperature of the refrigerator compartment (Range depends on appliance - common range 2 to 8°C).</description>
+		<tags>
+			<point>Setpoint</point>
+			<property>Temperature</property>
+		</tags>
 		<state step="1" pattern="%.0f %unit%"/>
 	</channel-type>
 	<channel-type id="setpoint_temperature_freezer">
 		<item-type>Number:Temperature</item-type>
 		<label>Freezer temperature</label>
 		<description>Target temperature of the freezer compartment (Range depends on appliance - common range -16 to -24°C).</description>
+		<tags>
+			<point>Setpoint</point>
+			<property>Temperature</property>
+		</tags>
 		<state step="1" pattern="%.0f %unit%"/>
 	</channel-type>
 	<channel-type id="super_mode_refrigerator">
@@ -599,6 +785,10 @@
 		<label>Refrigerator Super Mode</label>
 		<description>The setting has no impact on setpoint temperatures but will make the fridge compartment cool to the
 			lowest possible temperature until it is disabled manually by the customer or by the HA because of a timeout.</description>
+		<tags>
+			<point>Control</point>
+			<property>Mode</property>
+		</tags>
 		<state readOnly="false"/>
 	</channel-type>
 	<channel-type id="super_mode_freezer">
@@ -607,12 +797,20 @@
 		<description>This setting has no impact on setpoint temperatures but will make the freezer compartment cool to the
 			lowest possible temperature until it is disabled manually by the customer or by the home appliance because of a
 			timeout.</description>
+		<tags>
+			<point>Switch</point>
+			<property>Mode</property>
+		</tags>
 		<state readOnly="false"/>
 	</channel-type>
 	<channel-type id="dryer_drying_target">
 		<item-type>String</item-type>
 		<label>Drying Target</label>
 		<description>Specifies the desired dryness setting.</description>
+		<tags>
+			<point>Setpoint</point>
+			<property>Moisture</property>
+		</tags>
 		<state readOnly="false"/>
 		<autoUpdatePolicy>veto</autoUpdatePolicy>
 	</channel-type>
@@ -620,33 +818,55 @@
 		<item-type>String</item-type>
 		<label>Venting Level</label>
 		<description>Current venting level of the hood.</description>
+		<tags>
+			<point>Status</point>
+			<property>Speed</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="hood_intensive_level">
 		<item-type>String</item-type>
 		<label>Intensive level</label>
 		<description>Current venting intensive level of the hood.</description>
+		<tags>
+			<point>Status</point>
+			<property>Speed</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="hood_program_state">
 		<item-type>String</item-type>
 		<label>Program Actions</label>
 		<description>Start hood program.</description>
+		<tags>
+			<point>Control</point>
+			<property>Speed</property>
+		</tags>
 	</channel-type>
 	<channel-type id="functional_light_state">
 		<item-type>Switch</item-type>
 		<label>Functional Light State</label>
 		<description>This setting describes the current functional light state of the home appliance.</description>
+		<tags>
+			<point>Status</point>
+		</tags>
 	</channel-type>
 	<channel-type id="ambient_light_state">
 		<item-type>Switch</item-type>
 		<label>Ambient Light State</label>
 		<description>This setting describes the current ambient light state of the home appliance.</description>
+		<tags>
+			<point>Status</point>
+		</tags>
 	</channel-type>
 	<channel-type id="ambient_light_color_state">
 		<item-type>String</item-type>
 		<label>Ambient Light Color</label>
 		<description>This setting describes the color state of the ambient light.</description>
+		<tags>
+			<point>Status</point>
+			<property>Color</property>
+		</tags>
 		<state readOnly="false">
 			<options>
 				<option value="BSH.Common.EnumType.AmbientLightColor.CustomColor">Custom Color</option>
@@ -758,9 +978,151 @@
 		<description>This setting describes the custom color state of the ambient light.</description>
 		<category>Colorpicker</category>
 		<tags>
-			<tag>Control</tag>
-			<tag>Light</tag>
+			<point>Control</point>
+			<property>Color</property>
 		</tags>
 		<state readOnly="false"/>
+	</channel-type>
+	<channel-type id="battery_level">
+		<item-type>Number:Dimensionless</item-type>
+		<label>Battery Level</label>
+		<description>This status describes the battery level of the home appliance.</description>
+		<tags>
+			<point>Status</point>
+			<property>Energy</property>
+		</tags>
+		<state readOnly="true" min="0" max="100" pattern="%d %unit%"/>
+	</channel-type>
+	<channel-type id="cleaning_robot_actions_state">
+		<item-type>String</item-type>
+		<label>Program Actions</label>
+		<tags>
+			<point>Control</point>
+			<property>Mode</property>
+		</tags>
+		<state>
+			<options>
+				<option value="start">Start program</option>
+				<option value="stop">Stop program</option>
+				<option value="pause">Pause program</option>
+				<option value="resume">Resume program</option>
+				<option value="gohome">Go Home</option>
+			</options>
+		</state>
+	</channel-type>
+	<channel-type id="cleaning_mode_state">
+		<item-type>String</item-type>
+		<label>Cleaning Mode</label>
+		<description>The cleaning mode of the cleaning robot.</description>
+		<tags>
+			<point>Control</point>
+			<property>Mode</property>
+		</tags>
+		<state>
+			<options>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.CleaningMode.Silent">Silent</option>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.CleaningMode.Standard">Standard</option>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.CleaningMode.Power">Power</option>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.CleaningMode.IntelligentMode">Intelligent Mode</option>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.CleaningMode.VacuumOnly">Vacuum Only</option>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.CleaningMode.MopOnly">Mop Only</option>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.CleaningMode.VacuumAndMop">Vacuum and Mop</option>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.CleaningMode.MopAfterVacuum">Mop after Vacuum</option>
+			</options>
+		</state>
+	</channel-type>
+	<channel-type id="suction_power_state">
+		<item-type>String</item-type>
+		<label>Suction Power</label>
+		<description>The suction power of the cleaning robot (Spotless series only).</description>
+		<tags>
+			<point>Control</point>
+			<property>Mode</property>
+		</tags>
+		<state>
+			<options>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.SuctionPower.Silent">Silent</option>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.SuctionPower.Standard">Standard</option>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.SuctionPower.Max">Max</option>
+			</options>
+		</state>
+	</channel-type>
+	<channel-type id="water_flow_rate_state">
+		<item-type>String</item-type>
+		<label>Water Flow Rate</label>
+		<description>The water flow rate of the cleaning robot (Spotless series only).</description>
+		<tags>
+			<point>Status</point>
+		</tags>
+		<state readOnly="true">
+			<options>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.WaterFlowRate.Low">Low</option>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.WaterFlowRate.Medium">Medium</option>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.WaterFlowRate.High">High</option>
+			</options>
+		</state>
+	</channel-type>
+	<channel-type id="cleaning_passes_state">
+		<item-type>String</item-type>
+		<label>Cleaning Passes</label>
+		<description>The number of cleaning passes of the cleaning robot (Spotless series only).</description>
+		<tags>
+			<point>Status</point>
+		</tags>
+		<state readOnly="true">
+			<options>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.CleaningPasses.Once">Once</option>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.CleaningPasses.Twice">Twice</option>
+			</options>
+		</state>
+	</channel-type>
+	<channel-type id="carpet_boost">
+		<item-type>Switch</item-type>
+		<label>Carpet Boost</label>
+		<description>Indicates whether the carpet boost mode of the cleaning robot is enabled (Spotless series only).</description>
+		<tags>
+			<point>Status</point>
+		</tags>
+		<state readOnly="true"/>
+	</channel-type>
+	<channel-type id="cleaning_speed_state">
+		<item-type>String</item-type>
+		<label>Cleaning Speed</label>
+		<description>The cleaning speed of the cleaning robot (Spotless series only).</description>
+		<tags>
+			<point>Status</point>
+		</tags>
+		<state readOnly="true">
+			<options>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.CleanSpeed.Quick">Quick</option>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.CleanSpeed.Default">Default</option>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.CleanSpeed.Intensive">Intensive</option>
+			</options>
+		</state>
+	</channel-type>
+	<channel-type id="mop_extension">
+		<item-type>Switch</item-type>
+		<label>Mop Extension</label>
+		<description>Indicates whether the mop extension of the cleaning robot is enabled (Spotless series only).</description>
+		<tags>
+			<point>Status</point>
+		</tags>
+		<state readOnly="true"/>
+	</channel-type>
+	<channel-type id="current_map">
+		<item-type>String</item-type>
+		<label>Current Map</label>
+		<description>The current map of the cleaning robot.</description>
+		<tags>
+			<point>Control</point>
+		</tags>
+		<state>
+			<options>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.AvailableMaps.TempMap">Temporary map</option>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.AvailableMaps.Map1">User-defined map 1</option>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.AvailableMaps.Map2">User-defined map 2</option>
+				<option value="ConsumerProducts.CleaningRobot.EnumType.AvailableMaps.Map3">User-defined map 3</option>
+			</options>
+		</state>
 	</channel-type>
 </thing:thing-descriptions>

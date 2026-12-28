@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -109,10 +109,9 @@ public class SensiboSkyHandler extends SensiboBaseThingHandler implements Channe
     }
 
     private String getMacAddress() {
-        if (config.isPresent()) {
-            return config.get().macAddress;
-        }
-        throw new IllegalArgumentException("No configuration present");
+        return config.flatMap(config -> Optional.ofNullable(config.macAddress))
+                .map(macAddress -> macAddress.replaceAll("[^0-9A-Fa-f]", "").toUpperCase())
+                .orElseThrow(() -> new IllegalArgumentException("No configuration present"));
     }
 
     @Override
@@ -176,8 +175,7 @@ public class SensiboSkyHandler extends SensiboBaseThingHandler implements Channe
                         logger.debug("Received command on unknown channel {}, ignoring", channelUID.getId());
                 }
             } else {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                        "Unreachable by Sensibo servers");
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Unreachable by Sensibo servers");
             }
         });
     }
@@ -297,16 +295,20 @@ public class SensiboSkyHandler extends SensiboBaseThingHandler implements Channe
     public void initialize() {
         config = Optional.ofNullable(getConfigAs(SensiboSkyConfiguration.class));
         logger.debug("Initializing SensiboSky using config {}", config);
-        getSensiboModel().findSensiboSkyByMacAddress(getMacAddress()).ifPresent(pod -> {
+        Optional<SensiboSky> optionalDevice = getSensiboModel().findSensiboSkyByMacAddress(getMacAddress());
 
+        if (optionalDevice.isPresent()) {
+            SensiboSky pod = optionalDevice.get();
             if (pod.isAlive()) {
                 addDynamicChannelsAndProperties(pod);
                 updateStatus(ThingStatus.ONLINE);
             } else {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                        "Unreachable by Sensibo servers");
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Unreachable by Sensibo servers");
             }
-        });
+        } else {
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
+                    String.format("Device with mac address %s not found", getMacAddress()));
+        }
     }
 
     private boolean isDynamicChannel(final ChannelTypeUID uid) {

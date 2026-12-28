@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -33,7 +33,7 @@ public class SinopeDataWriteAnswer extends SinopeDataAnswer {
      * @throws IOException Signals that an I/O exception has occurred.
      */
     public SinopeDataWriteAnswer(InputStream r, SinopeAppData appData) throws IOException {
-        super(r, appData);
+        super(r, appData, false);
     }
 
     /**

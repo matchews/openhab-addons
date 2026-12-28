@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -13,6 +13,7 @@
 package org.openhab.binding.plex.internal.handler;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Base64;
@@ -25,15 +26,15 @@ import java.util.concurrent.TimeoutException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
+import org.eclipse.jetty.client.Request;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.websocket.api.Session;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketClose;
-import org.eclipse.jetty.websocket.api.annotations.OnWebSocketConnect;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketError;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketMessage;
+import org.eclipse.jetty.websocket.api.annotations.OnWebSocketOpen;
 import org.eclipse.jetty.websocket.api.annotations.WebSocket;
 import org.eclipse.jetty.websocket.client.ClientUpgradeRequest;
 import org.eclipse.jetty.websocket.client.WebSocketClient;
@@ -45,6 +46,7 @@ import org.openhab.binding.plex.internal.dto.NotificationContainer;
 import org.openhab.binding.plex.internal.dto.User;
 import org.openhab.core.i18n.ConfigurationException;
 import org.openhab.core.io.net.http.HttpUtil;
+import org.openhab.core.io.net.http.WebSocketFactory;
 import org.openhab.core.library.types.NextPreviousType;
 import org.openhab.core.library.types.PlayPauseType;
 import org.openhab.core.types.Command;
@@ -134,7 +136,7 @@ public class PlexApiConnector {
     public @Nullable MediaContainer getSessionData() {
         try {
             String url = "https://" + host + ":" + port + "/status/sessions" + "?X-Plex-Token=" + token;
-            logger.debug("Getting session data '{}'", url);
+            logger.debug("Polling session data '{}'", url);
             return getFromXml(doHttpRequest("GET", url, getClientHeaders(), false), MediaContainer.class);
         } catch (IOException | InterruptedException | TimeoutException | ExecutionException e) {
             logger.debug("An exception occurred while polling the PLEX Server: '{}'", e.getMessage());
@@ -184,12 +186,16 @@ public class PlexApiConnector {
         try {
             MediaContainer api = getFromXml(doHttpRequest("GET", API_URL, getClientHeaders(), true),
                     MediaContainer.class);
-            logger.debug("MediaContainer {}", api.getSize());
+            logger.trace("MediaContainer {}", api.getSize());
             if (api.getDevice() != null) {
+                InetAddress hostAddress = InetAddress.getByName(host);
                 for (Device tmpDevice : api.getDevice()) {
+                    logger.trace("== Device {}", tmpDevice.getName());
                     if (tmpDevice.getConnection() != null) {
                         for (Connection tmpConn : tmpDevice.getConnection()) {
-                            if (host.equals(tmpConn.getAddress())) {
+                            InetAddress tmpAddress = InetAddress.getByName(tmpConn.getAddress());
+                            logger.trace("== Connection {}", tmpConn.getAddress());
+                            if (hostAddress.equals(tmpAddress)) {
                                 scheme = tmpConn.getProtocol();
                                 logger.debug(
                                         "PLEX Api fetched. Found configured PLEX server in Api request, applied. Protocol used : {}",
@@ -234,13 +240,14 @@ public class PlexApiConnector {
                 if (httpHeaderKey.equalsIgnoreCase(HttpHeader.USER_AGENT.toString())) {
                     request.agent(headers.getProperty(httpHeaderKey));
                 } else {
-                    request.header(httpHeaderKey, headers.getProperty(httpHeaderKey));
+                    final String headerKey = httpHeaderKey;
+                    request.headers(h -> h.add(headerKey, headers.getProperty(headerKey)));
                 }
             }
             final ContentResponse res = request.send();
             response = res.getContentAsString();
         }
-        logger.debug("HTTP response: {}", response);
+        logger.trace("HTTP response: {}", response);
         return response;
     }
 
@@ -319,11 +326,13 @@ public class PlexApiConnector {
             return;
         }
         wsClient.setConnectTimeout(2000);
+        wsClient.setIdleTimeout(WebSocketFactory.DEFAULT_IDLE_TIMEOUT);
         ClientUpgradeRequest request = new ClientUpgradeRequest();
         try {
             isShutDown = false;
             wsClient.start();
             wsClient.connect(plexSocket, uri, request);
+            logger.debug("Connected to webSocket URI {}", uri);
         } catch (Exception e) {
             logger.debug("Could not connect webSocket URI {} message {}", uri, e.getMessage(), e);
         }
@@ -332,7 +341,7 @@ public class PlexApiConnector {
     /**
      * PlexSocket class to handle the websocket connection to the PLEX server
      */
-    @WebSocket(maxIdleTime = 360000) // WEBSOCKET_IDLE_TIMEOUT_MS)
+    @WebSocket
     public class PlexSocket {
         @OnWebSocketClose
         public void onClose(int statusCode, String reason) {
@@ -343,9 +352,9 @@ public class PlexApiConnector {
             }
         }
 
-        @OnWebSocketConnect
+        @OnWebSocketOpen
         public void onConnect(Session session) {
-            logger.debug("PLEX Socket connected to {}", session.getRemoteAddress().getAddress());
+            logger.debug("PLEX Socket connected to {}", session.getRemoteSocketAddress());
         }
 
         @OnWebSocketMessage
@@ -390,6 +399,8 @@ public class PlexApiConnector {
      * @param playerID The ID of the PLEX player
      */
     public void controlPlayer(Command command, String playerID) {
+        logger.debug("Controlling player '{}' with command '{}'", playerID, command);
+
         String commandPath = null;
         if (command instanceof PlayPauseType) {
             if (command.equals(PlayPauseType.PLAY)) {
@@ -415,6 +426,7 @@ public class PlexApiConnector {
                 Properties headers = getClientHeaders();
                 headers.put("X-Plex-Target-Client-Identifier", playerID);
                 doHttpRequest("GET", url, headers, false);
+                logger.debug("Command '{}' sent to player '{}' with url {}", commandPath, playerID, url);
             } catch (IOException | InterruptedException | TimeoutException | ExecutionException e) {
                 logger.debug("An exception occurred trying to send command '{}' to the player: {}", commandPath,
                         e.getMessage());

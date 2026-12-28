@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -31,12 +31,14 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.binding.digiplex.internal.DigiplexBindingConstants;
 import org.openhab.binding.digiplex.internal.DigiplexBridgeConfiguration;
 import org.openhab.binding.digiplex.internal.communication.CommunicationStatus;
 import org.openhab.binding.digiplex.internal.communication.DigiplexMessageHandler;
 import org.openhab.binding.digiplex.internal.communication.DigiplexRequest;
 import org.openhab.binding.digiplex.internal.communication.DigiplexResponse;
 import org.openhab.binding.digiplex.internal.communication.DigiplexResponseResolver;
+import org.openhab.binding.digiplex.internal.communication.ErroneousResponse;
 import org.openhab.binding.digiplex.internal.communication.events.AbstractEvent;
 import org.openhab.binding.digiplex.internal.communication.events.TroubleEvent;
 import org.openhab.binding.digiplex.internal.communication.events.TroubleStatus;
@@ -101,15 +103,14 @@ public class DigiplexBridgeHandler extends BaseBridgeHandler implements SerialPo
     @Override
     public void initialize() {
         config = getConfigAs(DigiplexBridgeConfiguration.class);
-        if (config.port == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR, "Port must be set!");
+        if (config.port.isBlank()) {
+            updateStatus(ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR, "Port must be set!");
             return;
         }
 
         SerialPortIdentifier portId = serialPortManager.getIdentifier(config.port);
         if (portId == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR,
-                    "No such port: " + config.port);
+            updateStatus(ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR, "No such port: " + config.port);
             return;
         }
 
@@ -120,8 +121,7 @@ public class DigiplexBridgeHandler extends BaseBridgeHandler implements SerialPo
             OutputStream outputStream = serialPort.getOutputStream();
 
             if (inputStream == null || outputStream == null) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
-                        "Input/Output stream null");
+                updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, "Input/Output stream null");
                 return;
             }
 
@@ -139,11 +139,9 @@ public class DigiplexBridgeHandler extends BaseBridgeHandler implements SerialPo
 
             updateStatus(ThingStatus.ONLINE);
         } catch (PortInUseException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
-                    "Port in use: " + config.port);
+            updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, "Port in use: " + config.port);
         } catch (Exception e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
-                    "Communication error: " + e.getMessage());
+            updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, "Communication error: " + e.getMessage());
         }
     }
 
@@ -251,7 +249,7 @@ public class DigiplexBridgeHandler extends BaseBridgeHandler implements SerialPo
     }
 
     public void handleCommunicationError() {
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR);
+        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR);
         if (reinitializeTask == null) {
             reinitializeTask = scheduler.schedule(() -> {
                 logger.info("Reconnecting to PRT3 device...");
@@ -282,7 +280,7 @@ public class DigiplexBridgeHandler extends BaseBridgeHandler implements SerialPo
             if (response.success) {
                 updateStatus(ThingStatus.ONLINE);
             } else {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR);
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR);
             }
         }
 
@@ -294,6 +292,12 @@ public class DigiplexBridgeHandler extends BaseBridgeHandler implements SerialPo
                 updateState(channel, state);
             }
         }
+
+        @Override
+        public void handleErroneousResponse(ErroneousResponse response) {
+            logger.debug("Erroneous response: {}", response.message);
+            handleCommunicationError();
+        }
     }
 
     private class DigiplexReceiverThread extends Thread {
@@ -303,13 +307,13 @@ public class DigiplexBridgeHandler extends BaseBridgeHandler implements SerialPo
         private final InputStream stream;
 
         DigiplexReceiverThread(InputStream stream) {
-            super("DigiplexReceiveThread");
+            super(String.format("OH-binding-%s-%s", DigiplexBindingConstants.BINDING_ID, "Receiver"));
             this.stream = stream;
         }
 
         @Override
         public void run() {
-            logger.debug("Receiver thread started");
+            logger.debug("Starting receiver thread");
             while (!interrupted()) {
                 try {
                     Optional<String> message = readLineBlocking();
@@ -360,7 +364,7 @@ public class DigiplexBridgeHandler extends BaseBridgeHandler implements SerialPo
 
         @Override
         public void run() {
-            logger.debug("Sender thread started");
+            logger.debug("Starting sender thread");
             while (!interrupted()) {
                 try {
                     DigiplexRequest request = sendQueue.take();

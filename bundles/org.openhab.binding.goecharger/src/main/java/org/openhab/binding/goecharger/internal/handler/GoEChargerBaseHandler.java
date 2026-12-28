@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -20,6 +20,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -33,6 +34,7 @@ import org.openhab.core.library.unit.Units;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingStatus;
+import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.binding.BaseThingHandler;
 import org.openhab.core.types.Command;
 import org.openhab.core.types.State;
@@ -55,15 +57,13 @@ public abstract class GoEChargerBaseHandler extends BaseThingHandler {
 
     private final Logger logger = LoggerFactory.getLogger(GoEChargerBaseHandler.class);
 
-    protected @Nullable GoEChargerConfiguration config;
-
+    protected final Gson gson = new Gson();
+    protected final HttpClient httpClient;
+    protected GoEChargerConfiguration config = new GoEChargerConfiguration();
     protected List<String> allChannels = new ArrayList<>();
 
-    protected final Gson gson = new Gson();
-
     private @Nullable ScheduledFuture<?> refreshJob;
-
-    protected final HttpClient httpClient;
+    private final AtomicInteger refreshGeneration = new AtomicInteger();
 
     public GoEChargerBaseHandler(Thing thing, HttpClient httpClient) {
         super(thing);
@@ -105,51 +105,80 @@ public abstract class GoEChargerBaseHandler extends BaseThingHandler {
 
         updateStatus(ThingStatus.UNKNOWN);
 
+        GoEChargerConfiguration config = this.config;
+
+        if (config.ip == null && (config.serial == null || config.token == null)) {
+            updateStatus(ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR, "either ip or token+serial must be configured");
+            return;
+        }
+
         startAutomaticRefresh();
-        logger.debug("Finished initializing!");
     }
 
-    @Nullable
-    protected GoEStatusResponseBaseDTO getGoEData()
-            throws InterruptedException, TimeoutException, ExecutionException, JsonSyntaxException {
+    protected @Nullable GoEStatusResponseBaseDTO getGoEData() throws InterruptedException, TimeoutException,
+            ExecutionException, JsonSyntaxException, IllegalArgumentException {
         return null;
     }
 
     protected void updateChannelsAndStatus(@Nullable GoEStatusResponseBaseDTO goeResponse, @Nullable String message) {
     }
 
-    private void refresh() {
-        synchronized (this) {
-            // Request new GoE data
-            try {
+    private void refresh(int generation) {
+        // Request new GoE data and update channels/status
+        try {
+            synchronized (this) {
                 GoEStatusResponseBaseDTO goeResponse = getGoEData();
-                updateChannelsAndStatus(goeResponse, null);
-            } catch (InterruptedException ie) {
-                Thread.currentThread().interrupt();
-                updateChannelsAndStatus(null, ie.getMessage());
-            } catch (TimeoutException | ExecutionException | JsonSyntaxException e) {
+                if (isCurrent(generation)) {
+                    updateChannelsAndStatus(goeResponse, null);
+                }
+            }
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+        } catch (TimeoutException | ExecutionException | JsonSyntaxException e) {
+            if (isCurrent(generation)) {
+                logger.warn("Error fetching GoE data: {}", e.getMessage(), e);
                 updateChannelsAndStatus(null, e.getMessage());
+            }
+        } catch (IllegalArgumentException e) {
+            if (isCurrent(generation)) {
+                logger.debug("Invalid configuration getting data: {}", e.toString());
+                updateStatus(ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR, e.getMessage());
+            }
+        } catch (RuntimeException e) {
+            // scheduleWithFixedDelay silently stops the periodic execution once an exception escapes the task.
+            // An unexpected value in a single response must not kill the refresh job for good.
+            if (isCurrent(generation)) {
+                logger.warn("Unexpected error while refreshing go-e Charger data", e);
+                updateChannelsAndStatus(null, e.toString());
             }
         }
     }
 
+    // A refresh that was started before dispose() must not publish into a re-initialized handler.
+    private boolean isCurrent(int generation) {
+        return generation == refreshGeneration.get();
+    }
+
     private void startAutomaticRefresh() {
-        synchronized (this) {
-            if (refreshJob == null || refreshJob.isCancelled()) {
-                GoEChargerConfiguration config = getConfigAs(GoEChargerConfiguration.class);
-                int delay = config.refreshInterval.intValue();
-                logger.debug("Running refresh job with delay {} s", delay);
-                refreshJob = scheduler.scheduleWithFixedDelay(this::refresh, 0, delay, TimeUnit.SECONDS);
-            }
+        ScheduledFuture<?> refreshJob = this.refreshJob;
+        if (refreshJob != null && !refreshJob.isDone()) {
+            logger.debug("Refresh job is already running, not starting a new one.");
+            return;
         }
+
+        int delay = config.refreshInterval.intValue();
+        logger.debug("Running refresh job with delay {} s", delay);
+        int generation = refreshGeneration.get();
+        this.refreshJob = scheduler.scheduleWithFixedDelay(() -> refresh(generation), 0, delay, TimeUnit.SECONDS);
     }
 
     @Override
     public void dispose() {
         logger.debug("Disposing the Go-eCharger handler.");
 
+        refreshGeneration.incrementAndGet();
         final ScheduledFuture<?> refreshJob = this.refreshJob;
-        if (refreshJob != null && !refreshJob.isCancelled()) {
+        if (refreshJob != null) {
             refreshJob.cancel(true);
             this.refreshJob = null;
         }

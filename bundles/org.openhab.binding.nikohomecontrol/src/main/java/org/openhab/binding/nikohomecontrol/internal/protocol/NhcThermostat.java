@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -21,15 +21,15 @@ import java.util.Arrays;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.openhab.binding.nikohomecontrol.internal.protocol.nhc1.NhcThermostat1;
-import org.openhab.binding.nikohomecontrol.internal.protocol.nhc2.NhcThermostat2;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * The {@link NhcThermostat} class represents the thermostat Niko Home Control communication object. It contains all
  * fields representing a Niko Home Control thermostat and has methods to set the thermostat in Niko Home Control and
- * receive thermostat updates. Specific implementation are {@link NhcThermostat1} and {@link NhcThermostat2}.
+ * receive thermostat updates. Specific implementation are
+ * {@link org.openhab.binding.nikohomecontrol.internal.protocol.nhc1.NhcThermostat1} and
+ * {@link org.openhab.binding.nikohomecontrol.internal.protocol.nhc2.NhcThermostat2}.
  *
  * @author Mark Herwege - Initial Contribution
  */
@@ -40,14 +40,15 @@ public abstract class NhcThermostat {
 
     protected NikoHomeControlCommunication nhcComm;
 
-    protected String id;
+    protected final String id;
     protected String name;
     protected @Nullable String location;
-    protected volatile int measured;
-    protected volatile int setpoint;
+
+    protected volatile long measured;
+    protected volatile long setpoint;
     protected volatile int mode;
-    protected volatile int overrule;
-    protected volatile int overruletime;
+    protected volatile long overrule;
+    protected volatile long overruletime;
     protected volatile int ecosave;
     protected volatile int demand;
 
@@ -75,7 +76,7 @@ public abstract class NhcThermostat {
      * @param ecosave
      * @param demand 0 if no demand, > 0 if heating, &lt; 0 if cooling
      */
-    public void updateState(int measured, int setpoint, int mode, int overrule, int overruletime, int ecosave,
+    public void setState(long measured, long setpoint, int mode, long overrule, long overruletime, int ecosave,
             int demand) {
         setMeasured(measured);
         setSetpoint(setpoint);
@@ -85,7 +86,7 @@ public abstract class NhcThermostat {
         setEcosave(ecosave);
         setDemand(demand);
 
-        updateChannels();
+        updateState();
     }
 
     /**
@@ -95,12 +96,12 @@ public abstract class NhcThermostat {
         logger.debug("action removed {}, {}", id, name);
         NhcThermostatEvent eventHandler = this.eventHandler;
         if (eventHandler != null) {
-            eventHandler.thermostatRemoved();
+            eventHandler.deviceRemoved();
             unsetEventHandler();
         }
     }
 
-    private void updateChannels() {
+    protected void updateState() {
         NhcThermostatEvent handler = eventHandler;
         if (handler != null) {
             logger.debug("update channels for {}", id);
@@ -178,22 +179,22 @@ public abstract class NhcThermostat {
      *
      * @return measured temperature in 0.1°C multiples
      */
-    public int getMeasured() {
+    public long getMeasured() {
         return measured;
     }
 
-    private void setMeasured(int measured) {
+    private void setMeasured(long measured) {
         this.measured = measured;
     }
 
     /**
      * @return the setpoint temperature in 0.1°C multiples
      */
-    public int getSetpoint() {
+    public long getSetpoint() {
         return setpoint;
     }
 
-    private void setSetpoint(int setpoint) {
+    private void setSetpoint(long setpoint) {
         this.setpoint = setpoint;
     }
 
@@ -216,7 +217,7 @@ public abstract class NhcThermostat {
      *
      * @return the overrule temperature in 0.1°C multiples
      */
-    public int getOverrule() {
+    public long getOverrule() {
         if (overrule > 0) {
             return overrule;
         } else {
@@ -224,7 +225,7 @@ public abstract class NhcThermostat {
         }
     }
 
-    private void setOverrule(int overrule) {
+    private void setOverrule(long overrule) {
         this.overrule = overrule;
         if (overrule <= 0) {
             stopOverrule();
@@ -236,7 +237,7 @@ public abstract class NhcThermostat {
      *
      * @return the overruletime in minutes
      */
-    public int getOverruletime() {
+    public long getOverruletime() {
         return overruletime;
     }
 
@@ -245,7 +246,7 @@ public abstract class NhcThermostat {
      *
      * @param overruletime the overruletime in minutes
      */
-    private void setOverruletime(int overruletime) {
+    private void setOverruletime(long overruletime) {
         if (overruletime != this.overruletime) {
             if (overruletime <= 0) {
                 stopOverrule();
@@ -285,8 +286,9 @@ public abstract class NhcThermostat {
     }
 
     /**
-     * Sends thermostat mode to Niko Home Control. This method is implemented in {@link NhcThermostat1} and
-     * {@link NhcThermostat2}.
+     * Sends thermostat mode to Niko Home Control. This method is implemented in
+     * {@link org.openhab.binding.nikohomecontrol.internal.protocol.nhc1.NhcThermostat1} and
+     * {@link org.openhab.binding.nikohomecontrol.internal.protocol.nhc2.NhcThermostat2}.
      *
      * @param mode
      */
@@ -307,23 +309,23 @@ public abstract class NhcThermostat {
     }
 
     /**
-     * Sends thermostat setpoint to Niko Home Control. This method is implemented in {@link NhcThermostat1} and
-     * {@link NhcThermostat2}.
+     * Sends thermostat setpoint to Niko Home Control. This method is implemented in
+     * {@link org.openhab.binding.nikohomecontrol.internal.protocol.nhc1.NhcThermostat1} and
+     * {@link org.openhab.binding.nikohomecontrol.internal.protocol.nhc2.NhcThermostat2}.
      *
      * @param overrule temperature to overrule the setpoint in 0.1°C multiples
      * @param overruletime time duration in min for overrule
      */
-    public abstract void executeOverrule(int overrule, int overruletime);
+    public abstract void executeOverrule(long overrule, long overruletime);
 
     /**
      * @return remaining overrule time in minutes, 0 or positive
      */
-    public int getRemainingOverruletime() {
-        int remainingTime = 0;
+    public long getRemainingOverruletime() {
+        long remainingTime = 0;
         if (overruleStart != null) {
-            // overruletime time max 23h59min, therefore can safely cast to int
-            remainingTime = Math.max(0, overruletime - (int) ChronoUnit.MINUTES.between(overruleStart,
-                    LocalDateTime.now().atZone(nhcComm.getTimeZone())));
+            remainingTime = Math.max(0, overruletime
+                    - ChronoUnit.MINUTES.between(overruleStart, LocalDateTime.now().atZone(nhcComm.getTimeZone())));
         }
         logger.trace("Getting remaining overrule time, remaining: {}", remainingTime);
         return remainingTime;

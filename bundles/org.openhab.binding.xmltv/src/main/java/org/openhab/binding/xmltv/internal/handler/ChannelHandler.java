@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -16,8 +16,6 @@ import static org.openhab.binding.xmltv.internal.XmlTVBindingConstants.*;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -65,11 +63,9 @@ public class ChannelHandler extends BaseThingHandler {
     private State mediaIcon = UnDefType.UNDEF;
 
     public final List<Programme> programmes = new ArrayList<>();
-    private final ZoneId zoneId;
 
-    public ChannelHandler(Thing thing, ZoneId zoneId) {
+    public ChannelHandler(Thing thing) {
         super(thing);
-        this.zoneId = zoneId;
     }
 
     @Override
@@ -85,7 +81,7 @@ public class ChannelHandler extends BaseThingHandler {
                     refreshProgramList();
                 }
                 if (programmes.isEmpty()) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.NONE, "@text/no-more-programs");
+                    updateStatus(ThingStatus.OFFLINE, "@text/no-more-programs");
                 } else if (Instant.now().isAfter(programmes.get(0).getProgrammeStop())) {
                     programmes.remove(0);
                 }
@@ -119,12 +115,12 @@ public class ChannelHandler extends BaseThingHandler {
                             .forEach(p -> programmes.add(p));
 
                     updateStatus(ThingStatus.ONLINE);
-                }, () -> updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.NONE, "@text/no-file-available"));
+                }, () -> updateStatus(ThingStatus.OFFLINE, "@text/no-file-available"));
             } else {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE);
+                updateStatus(ThingStatusDetail.BRIDGE_OFFLINE);
             }
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE);
+            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE);
         }
     }
 
@@ -224,8 +220,7 @@ public class ChannelHandler extends BaseThingHandler {
     }
 
     private void updateDateTimeChannel(ChannelUID channelUID, Instant instant) {
-        ZonedDateTime zds = ZonedDateTime.ofInstant(instant, zoneId);
-        updateState(channelUID, new DateTimeType(zds));
+        updateState(channelUID, new DateTimeType(instant));
     }
 
     private QuantityType<?> getDurationInSeconds(Instant from, Instant to) {

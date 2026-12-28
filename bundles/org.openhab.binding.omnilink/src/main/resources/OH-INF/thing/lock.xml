@@ -29,6 +29,10 @@
 		<label>Lock/Unlock</label>
 		<description>Lock or unlock this lock.</description>
 		<category>Switch</category>
+		<tags>
+			<point>Switch</point>
+			<property>LockState</property>
+		</tags>
 	</channel-type>
 
 </thing:thing-descriptions>

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -37,12 +37,10 @@ import org.openhab.binding.openweathermap.internal.dto.onecall.Hourly;
 import org.openhab.binding.openweathermap.internal.dto.onecall.Precipitation;
 import org.openhab.core.i18n.CommunicationException;
 import org.openhab.core.i18n.ConfigurationException;
-import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.thing.Channel;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
-import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.binding.builder.ThingBuilder;
 import org.openhab.core.types.State;
@@ -90,8 +88,8 @@ public class OpenWeatherMapOneCallHandler extends AbstractOpenWeatherMapHandler 
     private int forecastDays = 8;
     private int numberOfAlerts = 0;
 
-    public OpenWeatherMapOneCallHandler(Thing thing, final TimeZoneProvider timeZoneProvider) {
-        super(thing, timeZoneProvider);
+    public OpenWeatherMapOneCallHandler(Thing thing) {
+        super(thing);
     }
 
     @Override
@@ -103,25 +101,25 @@ public class OpenWeatherMapOneCallHandler extends AbstractOpenWeatherMapHandler 
         boolean configValid = true;
         int newForecastMinutes = config.forecastMinutes;
         if (newForecastMinutes < 0 || newForecastMinutes > 60) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
                     "@text/offline.conf-error-not-supported-onecall-number-of-minutes");
             configValid = false;
         }
         int newForecastHours = config.forecastHours;
         if (newForecastHours < 0 || newForecastHours > 48) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
                     "@text/offline.conf-error-not-supported-onecall-number-of-hours");
             configValid = false;
         }
         int newForecastDays = config.forecastDays;
         if (newForecastDays < 0 || newForecastDays > 8) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
                     "@text/offline.conf-error-not-supported-onecall-number-of-days");
             configValid = false;
         }
         int newNumberOfAlerts = config.numberOfAlerts;
         if (newNumberOfAlerts < 0) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
                     "@text/offline.conf-error-not-supported-onecall-number-of-alerts");
             configValid = false;
         }
@@ -239,6 +237,10 @@ public class OpenWeatherMapOneCallHandler extends AbstractOpenWeatherMapHandler 
     @Override
     protected void updateChannel(ChannelUID channelUID) {
         String channelGroupId = channelUID.getGroupId();
+        if (channelGroupId == null) {
+            logger.debug("Cannot update {} as it has no GroupId", channelUID);
+            return;
+        }
         logger.debug("OneCallHandler: updateChannel {}, groupID {}", channelUID, channelGroupId);
         switch (channelGroupId) {
             case CHANNEL_GROUP_ONECALL_CURRENT:
@@ -493,7 +495,7 @@ public class OpenWeatherMapOneCallHandler extends AbstractOpenWeatherMapHandler 
 
     /**
      * Update the hourly forecast time series channel from the last OpenWeatherMap data retrieved.
-     * 
+     *
      * @param channelUID the id identifying the channel to be updated
      */
     private void updateHourlyForecastTimeSeries(ChannelUID channelUID) {
@@ -576,10 +578,14 @@ public class OpenWeatherMapOneCallHandler extends AbstractOpenWeatherMapHandler 
             case CHANNEL_CLOUDINESS:
                 state = getQuantityTypeState(forecastData.getClouds(), PERCENT);
                 break;
+            case CHANNEL_UVINDEX:
+                state = getDecimalTypeState(forecastData.getUvi());
+                break;
             case CHANNEL_VISIBILITY:
                 State tempstate = new QuantityType<>(localWeatherData.getCurrent().getVisibility(), METRE)
                         .toUnit(KILO(METRE));
                 state = (tempstate == null ? state : tempstate);
+                break;
             case CHANNEL_PRECIP_PROBABILITY:
                 state = getQuantityTypeState(forecastData.getPop() * 100.0, PERCENT);
                 break;
@@ -785,6 +791,7 @@ public class OpenWeatherMapOneCallHandler extends AbstractOpenWeatherMapHandler 
                 State tempstate = new QuantityType<>(localWeatherData.getCurrent().getVisibility(), METRE)
                         .toUnit(KILO(METRE));
                 state = (tempstate == null ? state : tempstate);
+                break;
             case CHANNEL_PRECIP_PROBABILITY:
                 state = getQuantityTypeState(forecastData.getPop() * 100.0, PERCENT);
                 break;

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -35,10 +35,17 @@ public class Appliances extends PlugwiseHACollection<Appliance> {
                     originalApplianceIsOlder = originalAppliance.isOlderThan(applianceToMerge);
                 }
 
-                if (originalAppliance != null && originalApplianceIsOlder) {
-                    Logs updatedPointLogs = applianceToMerge.getPointLogs();
+                if (originalAppliance == null) {
+                    this.put(id, applianceToMerge);
+                } else if (originalApplianceIsOlder) {
+                    PointLogs updatedPointLogs = applianceToMerge.getPointLogs();
                     if (updatedPointLogs != null) {
                         updatedPointLogs.merge(originalAppliance.getPointLogs());
+                    }
+
+                    CumulativeLogs updatedCumulativeLogs = applianceToMerge.getCumulativeLogs();
+                    if (updatedCumulativeLogs != null) {
+                        updatedCumulativeLogs.merge(originalAppliance.getCumulativeLogs());
                     }
 
                     ActuatorFunctionalities updatedActuatorFunctionalities = applianceToMerge
@@ -48,6 +55,10 @@ public class Appliances extends PlugwiseHACollection<Appliance> {
                     }
 
                     this.put(id, applianceToMerge);
+                } else if (originalAppliance != null) {
+                    originalAppliance.getPointLogs().merge(applianceToMerge.getPointLogs());
+                    originalAppliance.getCumulativeLogs().merge(applianceToMerge.getCumulativeLogs());
+                    originalAppliance.getActuatorFunctionalities().merge(applianceToMerge.getActuatorFunctionalities());
                 }
             }
         }

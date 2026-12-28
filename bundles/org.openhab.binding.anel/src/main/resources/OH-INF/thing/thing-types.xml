@@ -138,6 +138,10 @@
 		<item-type>Number:Temperature</item-type>
 		<label>Anel Device Temperature</label>
 		<description>The value of the built-in temperature sensor of the Anel device</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Temperature</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 
@@ -157,6 +161,10 @@
 		<item-type>Switch</item-type>
 		<label>Relay State</label>
 		<description>The state of the relay / socket (read-only if locked!)</description>
+		<tags>
+			<point>Switch</point>
+			<property>Power</property>
+		</tags>
 		<autoUpdatePolicy>veto</autoUpdatePolicy><!-- updates are only sent in non-locked mode -->
 	</channel-type>
 
@@ -183,18 +191,30 @@
 		<item-type>Number:Temperature</item-type>
 		<label>Sensor Temperature</label>
 		<description>The temperature value of the optional sensor</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Temperature</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="sensorHumidity-channel">
 		<item-type>Number</item-type>
 		<label>Sensor Humidity</label>
 		<description>The humidity value of the optional sensor</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Humidity</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="sensorBrightness-channel">
 		<item-type>Number</item-type>
 		<label>Sensor Brightness</label>
 		<description>The brightness value of the optional sensor</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Illuminance</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 

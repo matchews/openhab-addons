@@ -8,6 +8,10 @@
 		<item-type>Number</item-type>
 		<label>Fan Speed</label>
 		<description>Speed of the ventilation fan (0-5)</description>
+		<tags>
+			<point>Control</point>
+			<property>Speed</property>
+		</tags>
 		<state readOnly="false">
 			<options>
 				<option value="0">Off</option>
@@ -25,6 +29,10 @@
 		<label>Target Humidity</label>
 		<description>Target Humidity (30-70)</description>
 		<category>Humidity</category>
+		<tags>
+			<point>Setpoint</point>
+			<property>Humidity</property>
+		</tags>
 		<state readOnly="false">
 			<options>
 				<option value="30">30 %</option>
@@ -67,12 +75,20 @@
 		<item-type>Switch</item-type>
 		<label>Sleep Mode</label>
 		<description>Sleep Mode</description>
+		<tags>
+			<point>Switch</point>
+			<property>Mode</property>
+		</tags>
 	</channel-type>
 
 	<channel-type id="boost">
 		<item-type>Switch</item-type>
 		<label>Boost</label>
 		<description>Boost</description>
+		<tags>
+			<point>Switch</point>
+			<property>Mode</property>
+		</tags>
 	</channel-type>
 
 	<channel-type id="childLock">
@@ -92,14 +108,22 @@
 		<label>Temperature</label>
 		<description>Current Temperature</description>
 		<category>Temperature</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Temperature</property>
+		</tags>
 		<state pattern="%.1f %unit%" readOnly="true"/>
 	</channel-type>
 
 	<channel-type id="humidity">
-		<item-type>Number:Dimensionless</item-type>
+		<item-type unitHint="%">Number:Dimensionless</item-type>
 		<label>Humidity</label>
 		<description>Current Humidity</description>
 		<category>Humidity</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Humidity</property>
+		</tags>
 		<state pattern="%.1f %unit%" readOnly="true"/>
 	</channel-type>
 
@@ -107,6 +131,10 @@
 		<item-type>Number:Density</item-type>
 		<label>Air Quality</label>
 		<description>Current Air Quality measured in PM 2.5</description>
+		<tags>
+			<point>Measurement</point>
+			<property>ParticulateMatter</property>
+		</tags>
 		<state pattern="%.1f %unit%" readOnly="true"/>
 	</channel-type>
 
@@ -114,6 +142,10 @@
 		<item-type>Number</item-type>
 		<label>Water Level</label>
 		<description>Water Level</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Water</property>
+		</tags>
 		<state readOnly="true">
 			<options>
 				<option value="0">Critical</option>
@@ -129,6 +161,10 @@
 		<item-type>Number</item-type>
 		<label>Fan RPM</label>
 		<description>Fan RPM</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Speed</property>
+		</tags>
 		<state pattern="%d RPM" readOnly="true"/>
 	</channel-type>
 

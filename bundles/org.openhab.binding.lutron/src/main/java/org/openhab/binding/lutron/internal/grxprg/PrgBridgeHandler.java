@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -13,6 +13,7 @@
 package org.openhab.binding.lutron.internal.grxprg;
 
 import java.io.IOException;
+import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.GregorianCalendar;
 import java.util.concurrent.ScheduledFuture;
@@ -81,7 +82,11 @@ public class PrgBridgeHandler extends BaseBridgeHandler {
 
             @Override
             public void statusChanged(ThingStatus status, ThingStatusDetail detail, String msg) {
-                updateStatus(status, detail, msg);
+                if (detail == ThingStatusDetail.NONE) {
+                    updateStatus(status, msg);
+                } else {
+                    updateStatus(detail, msg);
+                }
 
                 if (status != ThingStatus.ONLINE) {
                     disconnect(true);
@@ -165,8 +170,8 @@ public class PrgBridgeHandler extends BaseBridgeHandler {
         } else if (id.equals(PrgConstants.CHANNEL_ZONERAISESTOP)) {
             protocolHandler.setZoneRaiseStop();
         } else if (id.equals(PrgConstants.CHANNEL_TIMECLOCK)) {
-            if (command instanceof DateTimeType dateTime) {
-                final ZonedDateTime zdt = dateTime.getZonedDateTime();
+            if (command instanceof DateTimeType dateTimeCommand) {
+                final ZonedDateTime zdt = dateTimeCommand.getZonedDateTime(ZoneId.systemDefault());
                 protocolHandler.setTime(GregorianCalendar.from(zdt));
             } else {
                 logger.error("Received a TIMECLOCK channel command with a non DateTimeType: {}", command);
@@ -234,7 +239,7 @@ public class PrgBridgeHandler extends BaseBridgeHandler {
         }
 
         if (config.getIpAddress() == null || config.getIpAddress().trim().length() == 0) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
                     "IP Address/Host Name of GRX-PRG/GRX-CI-PRG is missing from configuration");
             return;
         }
@@ -272,7 +277,7 @@ public class PrgBridgeHandler extends BaseBridgeHandler {
             logger.error("Exception during connection attempt", e);
         }
 
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, response);
+        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, response);
         retryConnect();
     }
 
@@ -322,10 +327,10 @@ public class PrgBridgeHandler extends BaseBridgeHandler {
      * @return a possible null {@link PrgBridgeConfig}
      */
     private PrgBridgeConfig getPrgBridgeConfig() {
-        final PrgBridgeConfig config = getThing().getConfiguration().as(PrgBridgeConfig.class);
+        final PrgBridgeConfig config = getConfigAs(PrgBridgeConfig.class);
 
         if (config == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "Configuration file missing");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Configuration file missing");
         }
 
         return config;

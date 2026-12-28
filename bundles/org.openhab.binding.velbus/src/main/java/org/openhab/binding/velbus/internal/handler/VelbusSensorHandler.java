@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -27,7 +27,6 @@ import org.openhab.core.library.types.StringType;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.CommonTriggerEvents;
 import org.openhab.core.thing.Thing;
-import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.ThingTypeUID;
 import org.openhab.core.types.Command;
@@ -42,7 +41,7 @@ import org.openhab.core.types.Command;
 @NonNullByDefault
 public class VelbusSensorHandler extends VelbusThingHandler {
     public static final Set<ThingTypeUID> SUPPORTED_THING_TYPES = new HashSet<>(
-            Arrays.asList(THING_TYPE_VMB6IN, THING_TYPE_VMB8IR, THING_TYPE_VMB8PB));
+            Arrays.asList(THING_TYPE_VMB6IN, THING_TYPE_VMB8IR, THING_TYPE_VMB8PB, THING_TYPE_VMBPSUMNGR_20));
 
     private static final StringType SET_LED = new StringType("SET_LED");
     private static final StringType SLOW_BLINK_LED = new StringType("SLOW_BLINK_LED");
@@ -65,7 +64,7 @@ public class VelbusSensorHandler extends VelbusThingHandler {
     public void handleCommand(ChannelUID channelUID, Command command) {
         VelbusBridgeHandler velbusBridgeHandler = getVelbusBridgeHandler();
         if (velbusBridgeHandler == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE);
+            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE);
             return;
         }
 
@@ -97,21 +96,21 @@ public class VelbusSensorHandler extends VelbusThingHandler {
             if (stringCommand.equals(PRESSED) || stringCommand.equals(LONG_PRESSED)) {
                 VelbusButtonPacket packet = new VelbusButtonPacket(getModuleAddress().getChannelIdentifier(channelUID));
 
-                packet.Pressed();
+                packet.pressed();
                 velbusBridgeHandler.sendPacket(packet.getBytes());
-                triggerChannel("input#CH" + getModuleAddress().getChannelNumber(channelUID),
+                triggerChannel(CHANNEL_GROUP_INPUT + "#CH" + getModuleAddress().getChannelNumber(channelUID),
                         CommonTriggerEvents.PRESSED);
 
                 if (stringCommand.equals(LONG_PRESSED)) {
-                    packet.LongPressed();
+                    packet.longPressed();
                     velbusBridgeHandler.sendPacket(packet.getBytes());
-                    triggerChannel("input#CH" + getModuleAddress().getChannelNumber(channelUID),
+                    triggerChannel(CHANNEL_GROUP_INPUT + "#CH" + getModuleAddress().getChannelNumber(channelUID),
                             CommonTriggerEvents.LONG_PRESSED);
                 }
 
-                packet.Released();
+                packet.released();
                 velbusBridgeHandler.sendPacket(packet.getBytes());
-                triggerChannel("input#CH" + getModuleAddress().getChannelNumber(channelUID),
+                triggerChannel(CHANNEL_GROUP_INPUT + "#CH" + getModuleAddress().getChannelNumber(channelUID),
                         CommonTriggerEvents.RELEASED);
             } else {
                 throw new UnsupportedOperationException(
@@ -121,15 +120,19 @@ public class VelbusSensorHandler extends VelbusThingHandler {
     }
 
     private boolean isFeedbackChannel(ChannelUID channelUID) {
-        return "feedback".equals(channelUID.getGroupId());
+        return CHANNEL_GROUP_FEEDBACK.equals(channelUID.getGroupId());
     }
 
     private boolean isButtonChannel(ChannelUID channelUID) {
-        return "button".equals(channelUID.getGroupId());
+        return CHANNEL_GROUP_BUTTON.equals(channelUID.getGroupId());
     }
 
     @Override
-    public void onPacketReceived(byte[] packet) {
+    public boolean onPacketReceived(byte[] packet) {
+        if (!super.onPacketReceived(packet)) {
+            return false;
+        }
+
         logger.trace("onPacketReceived() was called");
 
         if (packet[0] == VelbusPacket.STX && packet.length >= 5) {
@@ -144,7 +147,8 @@ public class VelbusSensorHandler extends VelbusThingHandler {
                     if (channelJustPressed != 0) {
                         VelbusChannelIdentifier velbusChannelIdentifier = new VelbusChannelIdentifier(address,
                                 channelJustPressed);
-                        triggerChannel("input#" + getModuleAddress().getChannelId(velbusChannelIdentifier),
+                        triggerChannel(
+                                CHANNEL_GROUP_INPUT + "#" + getModuleAddress().getChannelId(velbusChannelIdentifier),
                                 CommonTriggerEvents.PRESSED);
                     }
 
@@ -152,7 +156,8 @@ public class VelbusSensorHandler extends VelbusThingHandler {
                     if (channelJustReleased != 0) {
                         VelbusChannelIdentifier velbusChannelIdentifier = new VelbusChannelIdentifier(address,
                                 channelJustReleased);
-                        triggerChannel("input#" + getModuleAddress().getChannelId(velbusChannelIdentifier),
+                        triggerChannel(
+                                CHANNEL_GROUP_INPUT + "#" + getModuleAddress().getChannelId(velbusChannelIdentifier),
                                 CommonTriggerEvents.RELEASED);
                     }
 
@@ -160,11 +165,14 @@ public class VelbusSensorHandler extends VelbusThingHandler {
                     if (channelLongPressed != 0) {
                         VelbusChannelIdentifier velbusChannelIdentifier = new VelbusChannelIdentifier(address,
                                 channelLongPressed);
-                        triggerChannel("input#" + getModuleAddress().getChannelId(velbusChannelIdentifier),
+                        triggerChannel(
+                                CHANNEL_GROUP_INPUT + "#" + getModuleAddress().getChannelId(velbusChannelIdentifier),
                                 CommonTriggerEvents.LONG_PRESSED);
                     }
                 }
             }
         }
+
+        return true;
     }
 }

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -168,9 +168,10 @@ public class HeliosEasyControlsHandler extends BaseThingHandler {
         } catch (IOException e) {
             this.handleError("Error reading variable definition file", ThingStatusDetail.CONFIGURATION_ERROR);
         }
+        Map<String, HeliosVariable> variableMap = this.variableMap;
         if (variableMap != null) {
             // add the name to the variable itself
-            for (Map.Entry<String, HeliosVariable> entry : this.variableMap.entrySet()) {
+            for (Map.Entry<String, HeliosVariable> entry : variableMap.entrySet()) {
                 entry.getValue().setName(entry.getKey()); // workaround to set the variable name inside the
                                                           // HeliosVariable object
                 if (!entry.getValue().isOk()) {
@@ -225,10 +226,8 @@ public class HeliosEasyControlsHandler extends BaseThingHandler {
 
         ModbusEndpointThingHandler slaveEndpointThingHandler = getEndpointThingHandler();
         if (slaveEndpointThingHandler == null) {
-            @SuppressWarnings("null")
             String label = Optional.ofNullable(getBridge()).map(b -> b.getLabel()).orElse("<null>");
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE,
-                    String.format("Bridge '%s' is offline", label));
+            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE, String.format("Bridge '%s' is offline", label));
             logger.debug("No bridge handler available -- aborting init for {}", label);
             return;
         }
@@ -236,9 +235,8 @@ public class HeliosEasyControlsHandler extends BaseThingHandler {
         comms = slaveEndpointThingHandler.getCommunicationInterface();
 
         if (comms == null) {
-            @SuppressWarnings("null")
             String label = Optional.ofNullable(getBridge()).map(b -> b.getLabel()).orElse("<null>");
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE,
+            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE,
                     String.format("Bridge '%s' not completely initialized", label));
             logger.debug("Bridge not initialized fully (no endpoint) -- aborting init for {}", this);
             return;
@@ -250,8 +248,9 @@ public class HeliosEasyControlsHandler extends BaseThingHandler {
         this.config = getConfigAs(HeliosEasyControlsConfiguration.class);
         this.readVariableDefinition();
         this.connectEndpoint();
-        if ((this.comms != null) && (this.variableMap != null) && (this.config != null)) {
-            this.transactionLocks.putIfAbsent(this.comms.getEndpoint(), new Semaphore(1, true));
+        ModbusCommunicationInterface comms = this.comms;
+        if (comms != null && this.variableMap != null && this.config != null) {
+            this.transactionLocks.putIfAbsent(comms.getEndpoint(), new Semaphore(1, true));
             updateStatus(ThingStatus.UNKNOWN);
 
             // background initialization
@@ -264,6 +263,7 @@ public class HeliosEasyControlsHandler extends BaseThingHandler {
             HeliosEasyControlsConfiguration config = this.config;
             if (config != null) {
                 this.pollingJob = scheduler.scheduleWithFixedDelay(() -> {
+                    Map<String, HeliosVariable> variableMap = this.variableMap;
                     if (variableMap != null) {
                         for (Map.Entry<String, HeliosVariable> entry : variableMap.entrySet()) {
                             if (this.isProperty(entry.getKey()) || isLinked(entry.getValue().getGroupAndName())
@@ -293,8 +293,10 @@ public class HeliosEasyControlsHandler extends BaseThingHandler {
 
     @Override
     public void dispose() {
-        if (this.pollingJob != null) {
-            this.pollingJob.cancel(true);
+        ScheduledFuture<?> pollingJob = this.pollingJob;
+        if (pollingJob != null) {
+            pollingJob.cancel(true);
+            this.pollingJob = null;
         }
         this.comms = null;
     }
@@ -321,7 +323,7 @@ public class HeliosEasyControlsHandler extends BaseThingHandler {
                 value = command == OnOffType.ON ? "1" : "0";
             } else if (command instanceof DateTimeType dateTimeCommand) {
                 try {
-                    ZonedDateTime d = dateTimeCommand.getZonedDateTime();
+                    ZonedDateTime d = dateTimeCommand.getZonedDateTime(ZoneId.systemDefault());
                     if (channelId.equals(HeliosEasyControlsBindingConstants.SYS_DATE)) {
                         setSysDateTime(d);
                     } else if (channelId.equals(HeliosEasyControlsBindingConstants.BYPASS_FROM)) {
@@ -329,7 +331,7 @@ public class HeliosEasyControlsHandler extends BaseThingHandler {
                     } else if (channelId.equals(HeliosEasyControlsBindingConstants.BYPASS_TO)) {
                         this.setBypass(false, d.getDayOfMonth(), d.getMonthValue());
                     } else {
-                        value = formatDate(channelId, dateTimeCommand.getZonedDateTime());
+                        value = formatDate(channelId, d);
                     }
                 } catch (InterruptedException e) {
                     logger.debug(
@@ -382,6 +384,7 @@ public class HeliosEasyControlsHandler extends BaseThingHandler {
                 scheduler.submit(() -> {
                     try {
                         writeValue(channelId, v);
+                        Map<String, HeliosVariable> variableMap = this.variableMap;
                         if (variableMap != null) {
                             HeliosVariable variable = variableMap.get(channelId);
                             if (variable != null) {
@@ -390,7 +393,7 @@ public class HeliosEasyControlsHandler extends BaseThingHandler {
                             }
                         }
                     } catch (HeliosException e) {
-                        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
+                        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR,
                                 "Writing value " + v + "to channel " + channelId + " failed: " + e.getMessage());
                     } catch (InterruptedException e) {
                         logger.debug(
@@ -456,7 +459,7 @@ public class HeliosEasyControlsHandler extends BaseThingHandler {
                                             updateStatus(ThingStatus.ONLINE);
                                         }, failureInfo -> {
                                             lock.release();
-                                            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
+                                            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR,
                                                     "Error writing to device: " + failureInfo.getCause().getMessage());
                                         });
                             }
@@ -507,12 +510,12 @@ public class HeliosEasyControlsHandler extends BaseThingHandler {
                                         }
                                     }, failureInfo -> {
                                         lock.release();
-                                        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
+                                        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR,
                                                 "Error reading from device: " + failureInfo.getCause().getMessage());
                                     });
                         }, failureInfo -> {
                             lock.release();
-                            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
+                            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR,
                                     "Error writing to device: " + failureInfo.getCause().getMessage());
 
                         });
@@ -530,11 +533,13 @@ public class HeliosEasyControlsHandler extends BaseThingHandler {
     }
 
     private void updateSysDate(DateTimeType dateTime) {
-        this.updateSysDateTime(dateTime.getZonedDateTime(), true, sysDate.getOffset().getTotalSeconds() / 60 / 60);
+        this.updateSysDateTime(dateTime.getZonedDateTime(ZoneId.systemDefault()), true,
+                sysDate.getOffset().getTotalSeconds() / 60 / 60);
     }
 
     private void updateSysTime(DateTimeType dateTime) {
-        this.updateSysDateTime(dateTime.getZonedDateTime(), false, sysDate.getOffset().getTotalSeconds() / 60 / 60);
+        this.updateSysDateTime(dateTime.getZonedDateTime(ZoneId.systemDefault()), false,
+                sysDate.getOffset().getTotalSeconds() / 60 / 60);
     }
 
     private void updateUtcOffset(int utcOffset) {
@@ -912,6 +917,6 @@ public class HeliosEasyControlsHandler extends BaseThingHandler {
      * @param status The Thing's new status
      */
     private void handleError(String errorMsg, ThingStatusDetail status) {
-        updateStatus(ThingStatus.OFFLINE, status, errorMsg);
+        updateStatus(status, errorMsg);
     }
 }

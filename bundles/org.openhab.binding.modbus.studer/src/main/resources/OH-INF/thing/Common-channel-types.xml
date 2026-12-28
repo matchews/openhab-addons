@@ -7,12 +7,20 @@
 	<channel-type id="Ubat">
 		<item-type>Number:ElectricPotential</item-type>
 		<label>Battery Voltage</label>
+		<tags>
+			<point>Measurement</point>
+			<property>Voltage</property>
+		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
 	<!-- Battery current Channel Type -->
 	<channel-type id="Ibat">
 		<item-type>Number:ElectricCurrent</item-type>
 		<label>Battery Current</label>
+		<tags>
+			<point>Measurement</point>
+			<property>Current</property>
+		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
 </thing:thing-descriptions>

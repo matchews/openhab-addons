@@ -7,6 +7,7 @@
 	<thing-type id="comfoair">
 		<label>Generic ComfoAir Ventilation System</label>
 		<description>Provides a generic access to a ComfoAir compatible ventilation system</description>
+		<semantic-equipment-tag>HVAC</semantic-equipment-tag>
 
 		<channel-groups>
 			<channel-group id="bindingControl" typeId="bindingControl"/>
@@ -52,6 +53,7 @@
 	<thing-type id="WHR930">
 		<label>Zehnder WHR930 Ventilation System</label>
 		<description>Provides a generic access to a Zehnder WHR930 ventilation device</description>
+		<semantic-equipment-tag>HVAC</semantic-equipment-tag>
 
 		<channel-groups>
 			<channel-group id="bindingControl" typeId="bindingControl"/>
@@ -410,6 +412,10 @@
 		<label>Activate Binding Control</label>
 		<description>Activate (control through openHAB) or deactivate (return control to CCEase) binding control</description>
 		<category>Switch</category>
+		<tags>
+			<point>Switch</point>
+			<property>Enabled</property>
+		</tags>
 		<state readOnly="false"/>
 	</channel-type>
 
@@ -419,8 +425,8 @@
 		<description>Fan level</description>
 		<category>Number</category>
 		<tags>
-			<tag>Control</tag>
-			<tag>Level</tag>
+			<point>Control</point>
+			<property>Level</property>
 		</tags>
 		<state readOnly="false">
 			<options>
@@ -438,8 +444,8 @@
 		<description>Target (comfort) temperature</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Setpoint</tag>
-			<tag>Temperature</tag>
+			<point>Setpoint</point>
+			<property>Temperature</property>
 		</tags>
 		<state min="12" max="28" step="0.5" pattern="%.1f %unit%" readOnly="false"/>
 	</channel-type>
@@ -449,6 +455,9 @@
 		<label>Filter Error</label>
 		<description>Filter full</description>
 		<category>Switch</category>
+		<tags>
+			<point>Status</point>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 
@@ -545,6 +554,10 @@
 		<label>Fan In (%)</label>
 		<description>Current relative speed (%) of incoming fan</description>
 		<category>Number</category>
+		<tags>
+			<point>Status</point>
+			<property>Level</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 
@@ -553,22 +566,34 @@
 		<label>Fan Out (%)</label>
 		<description>Current relative speed (%) of outgoing fan</description>
 		<category>Number</category>
+		<tags>
+			<point>Status</point>
+			<property>Level</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 
 	<channel-type id="fan_in_RPM" advanced="true">
-		<item-type>Number:Frequency</item-type>
+		<item-type unitHint="rpm">Number:Frequency</item-type>
 		<label>Fan In (rpm)</label>
 		<description>Current rotational speed of incoming fan</description>
 		<category>Number</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Speed</property>
+		</tags>
 		<state readOnly="true" pattern="%.0f rpm"/>
 	</channel-type>
 
 	<channel-type id="fan_out_RPM" advanced="true">
-		<item-type>Number:Frequency</item-type>
+		<item-type unitHint="rpm">Number:Frequency</item-type>
 		<label>Fan Out (rpm)</label>
 		<description>Current rotational speed of outgoing fan</description>
 		<category>Number</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Speed</property>
+		</tags>
 		<state readOnly="true" pattern="%.0f rpm"/>
 	</channel-type>
 
@@ -578,8 +603,8 @@
 		<description>Intake air temperature (outside)</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Temperature</tag>
+			<point>Measurement</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -590,8 +615,8 @@
 		<description>Outlet air temperature (outside)</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Temperature</tag>
+			<point>Measurement</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -602,8 +627,8 @@
 		<description>Inlet air temperature (inside)</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Temperature</tag>
+			<point>Measurement</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -614,8 +639,8 @@
 		<description>Uptake air temperature (inside)</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Temperature</tag>
+			<point>Measurement</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -682,7 +707,7 @@
 		<description>State of the chimney control</description>
 		<category>Switch</category>
 		<tags>
-			<tag>Status</tag>
+			<point>Status</point>
 		</tags>
 		<state readOnly="true">
 			<options>
@@ -698,7 +723,7 @@
 		<description>State of the bypass (ON = open / OFF = closed)</description>
 		<category>Switch</category>
 		<tags>
-			<tag>Status</tag>
+			<point>Status</point>
 		</tags>
 		<state readOnly="true">
 			<options>
@@ -714,7 +739,7 @@
 		<description>State of the geothermal heat exchanger valve (ON = open / OFF = closed)</description>
 		<category>Switch</category>
 		<tags>
-			<tag>Status</tag>
+			<point>Status</point>
 		</tags>
 		<state readOnly="true">
 			<options>
@@ -730,7 +755,7 @@
 		<description>State of the heater</description>
 		<category>Switch</category>
 		<tags>
-			<tag>Status</tag>
+			<point>Status</point>
 		</tags>
 		<state readOnly="true">
 			<options>
@@ -746,7 +771,7 @@
 		<description>State of the 0-10V control</description>
 		<category>Switch</category>
 		<tags>
-			<tag>Status</tag>
+			<point>Status</point>
 		</tags>
 		<state readOnly="true">
 			<options>
@@ -762,7 +787,7 @@
 		<description>State of the antifrost control</description>
 		<category>Switch</category>
 		<tags>
-			<tag>Status</tag>
+			<point>Status</point>
 		</tags>
 		<state readOnly="true">
 			<options>
@@ -778,7 +803,7 @@
 		<description>State of the cookerhood control</description>
 		<category>Switch</category>
 		<tags>
-			<tag>Status</tag>
+			<point>Status</point>
 		</tags>
 		<state readOnly="true">
 			<options>
@@ -794,7 +819,7 @@
 		<description>State of the enthalpy module</description>
 		<category>Switch</category>
 		<tags>
-			<tag>Status</tag>
+			<point>Status</point>
 		</tags>
 		<state readOnly="true">
 			<options>
@@ -810,8 +835,8 @@
 		<description>Temperature of geothermal heat exchanger sensor</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Temperature</tag>
+			<point>Measurement</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -822,8 +847,8 @@
 		<description>Temperature of heater sensor</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Temperature</tag>
+			<point>Measurement</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -834,8 +859,8 @@
 		<description>Temperature of cookerhood sensor</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Temperature</tag>
+			<point>Measurement</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -845,6 +870,10 @@
 		<label>Level 0 Duration</label>
 		<description>Uptime at level 0 (away)</description>
 		<category>Time</category>
+		<tags>
+			<point>Status</point>
+			<property>Duration</property>
+		</tags>
 		<state readOnly="true" pattern="%.0f h"/>
 	</channel-type>
 
@@ -853,6 +882,10 @@
 		<label>Level 1 Duration</label>
 		<description>Uptime at level 1</description>
 		<category>Time</category>
+		<tags>
+			<point>Status</point>
+			<property>Duration</property>
+		</tags>
 		<state readOnly="true" pattern="%.0f h"/>
 	</channel-type>
 
@@ -861,6 +894,10 @@
 		<label>Level 2 Duration</label>
 		<description>Uptime at level 2</description>
 		<category>Time</category>
+		<tags>
+			<point>Status</point>
+			<property>Duration</property>
+		</tags>
 		<state readOnly="true" pattern="%.0f h"/>
 	</channel-type>
 
@@ -869,6 +906,10 @@
 		<label>Level 3 Duration</label>
 		<description>Uptime at level 3</description>
 		<category>Time</category>
+		<tags>
+			<point>Status</point>
+			<property>Duration</property>
+		</tags>
 		<state readOnly="true" pattern="%.0f h"/>
 	</channel-type>
 
@@ -877,6 +918,10 @@
 		<label>Antifrost Duration</label>
 		<description>Uptime of antifrost</description>
 		<category>Time</category>
+		<tags>
+			<point>Status</point>
+			<property>Duration</property>
+		</tags>
 		<state readOnly="true" pattern="%.0f h"/>
 	</channel-type>
 
@@ -885,6 +930,10 @@
 		<label>Preheater Duration</label>
 		<description>Uptime of preheater</description>
 		<category>Time</category>
+		<tags>
+			<point>Status</point>
+			<property>Duration</property>
+		</tags>
 		<state readOnly="true" pattern="%.0f h"/>
 	</channel-type>
 
@@ -893,6 +942,10 @@
 		<label>Bypass Duration</label>
 		<description>Hours of bypass open</description>
 		<category>Time</category>
+		<tags>
+			<point>Status</point>
+			<property>Duration</property>
+		</tags>
 		<state readOnly="true" pattern="%.0f h"/>
 	</channel-type>
 
@@ -901,6 +954,10 @@
 		<label>Filter Duration</label>
 		<description>Uptime of the filter</description>
 		<category>Time</category>
+		<tags>
+			<point>Status</point>
+			<property>Duration</property>
+		</tags>
 		<state readOnly="true" pattern="%.0f h"/>
 	</channel-type>
 
@@ -942,7 +999,7 @@
 		<description>State of the preheater valve</description>
 		<category>Number</category>
 		<tags>
-			<tag>Status</tag>
+			<point>Status</point>
 		</tags>
 		<state readOnly="true">
 			<options>
@@ -959,7 +1016,7 @@
 		<description>State of the frost protection</description>
 		<category>Switch</category>
 		<tags>
-			<tag>Status</tag>
+			<point>Status</point>
 		</tags>
 		<state readOnly="true">
 			<options>
@@ -975,7 +1032,7 @@
 		<description>State of the preheater</description>
 		<category>Switch</category>
 		<tags>
-			<tag>Status</tag>
+			<point>Status</point>
 		</tags>
 		<state readOnly="true">
 			<options>
@@ -999,7 +1056,7 @@
 		<description>Frost safety setting</description>
 		<category>Number</category>
 		<tags>
-			<tag>Status</tag>
+			<point>Status</point>
 		</tags>
 		<state readOnly="true">
 			<options>
@@ -1017,8 +1074,8 @@
 		<description>Lower temperature of the geothermal heat exchanger</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Setpoint</tag>
-			<tag>Temperature</tag>
+			<point>Setpoint</point>
+			<property>Temperature</property>
 		</tags>
 		<state min="0" max="15" step="1" pattern="%.1f %unit%" readOnly="false"/>
 	</channel-type>
@@ -1029,8 +1086,8 @@
 		<description>Upper temperature of the geothermal heat exchanger</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Setpoint</tag>
-			<tag>Temperature</tag>
+			<point>Setpoint</point>
+			<property>Temperature</property>
 		</tags>
 		<state min="10" max="25" step="1" pattern="%.1f %unit%" readOnly="false"/>
 	</channel-type>
@@ -1065,8 +1122,8 @@
 		<description>Target temperature of the heater</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Setpoint</tag>
-			<tag>Temperature</tag>
+			<point>Setpoint</point>
+			<property>Temperature</property>
 		</tags>
 		<state min="5" max="40" step="1" pattern="%.1f %unit%" readOnly="false"/>
 	</channel-type>
@@ -1085,8 +1142,8 @@
 		<description>Temperature of the enthalpy sensor</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Temperature</tag>
+			<point>Measurement</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -1097,8 +1154,8 @@
 		<description>Humidity of the enthalpy sensor</description>
 		<category>Humidity</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Humidity</tag>
+			<point>Measurement</point>
+			<property>Humidity</property>
 		</tags>
 		<state readOnly="true"/>
 	</channel-type>
@@ -1355,8 +1412,8 @@
 		<description>End delay for cooker hood control (uses minutes internally)</description>
 		<category>Time</category>
 		<tags>
-			<tag>Setpoint</tag>
-			<tag>Duration</tag>
+			<point>Setpoint</point>
+			<property>Duration</property>
 		</tags>
 		<state min="0" max="180" step="1" readOnly="false" pattern="%.0f min"/>
 	</channel-type>
@@ -1367,8 +1424,8 @@
 		<description>Start delay for bathroom switch (uses minutes internally)</description>
 		<category>Time</category>
 		<tags>
-			<tag>Setpoint</tag>
-			<tag>Duration</tag>
+			<point>Setpoint</point>
+			<property>Duration</property>
 		</tags>
 		<state min="0" max="120" step="1" readOnly="false" pattern="%.0f min"/>
 	</channel-type>
@@ -1379,8 +1436,8 @@
 		<description>End delay for bathroom switch (uses minutes internally)</description>
 		<category>Time</category>
 		<tags>
-			<tag>Setpoint</tag>
-			<tag>Duration</tag>
+			<point>Setpoint</point>
+			<property>Duration</property>
 		</tags>
 		<state min="0" max="120" step="1" readOnly="false" pattern="%.0f min"/>
 	</channel-type>
@@ -1391,8 +1448,8 @@
 		<description>End delay for L1 switch (uses minutes internally)</description>
 		<category>Time</category>
 		<tags>
-			<tag>Setpoint</tag>
-			<tag>Duration</tag>
+			<point>Setpoint</point>
+			<property>Duration</property>
 		</tags>
 		<state min="0" max="120" step="1" readOnly="false" pattern="%.0f min"/>
 	</channel-type>
@@ -1403,8 +1460,8 @@
 		<description>Usage period until filter pollution message (uses full weeks internally)</description>
 		<category>Time</category>
 		<tags>
-			<tag>Setpoint</tag>
-			<tag>Duration</tag>
+			<point>Setpoint</point>
+			<property>Duration</property>
 		</tags>
 		<state min="10" max="26" step="1" readOnly="false" pattern="%.0f week"/>
 	</channel-type>
@@ -1415,8 +1472,8 @@
 		<description>End delay (RF short actuation) for ventilation level 3 (uses minutes internally)</description>
 		<category>Time</category>
 		<tags>
-			<tag>Setpoint</tag>
-			<tag>Duration</tag>
+			<point>Setpoint</point>
+			<property>Duration</property>
 		</tags>
 		<state min="1" max="20" step="1" readOnly="false" pattern="%.0f min"/>
 	</channel-type>
@@ -1435,8 +1492,8 @@
 		<description>Period for pulse ventilation (uses minutes internally)</description>
 		<category>Time</category>
 		<tags>
-			<tag>Setpoint</tag>
-			<tag>Duration</tag>
+			<point>Setpoint</point>
+			<property>Duration</property>
 		</tags>
 		<state min="0" max="120" step="1" readOnly="false" pattern="%.0f min"/>
 	</channel-type>
@@ -1515,8 +1572,8 @@
 		<description>Voltage level of analog input</description>
 		<category>Number</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Voltage</tag>
+			<point>Measurement</point>
+			<property>Voltage</property>
 		</tags>
 		<state readOnly="true"/>
 	</channel-type>

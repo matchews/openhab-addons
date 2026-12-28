@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -41,6 +41,8 @@ import org.openhab.core.items.ItemRegistry;
 import org.openhab.core.items.Metadata;
 import org.openhab.core.items.MetadataKey;
 import org.openhab.core.items.MetadataRegistry;
+import org.openhab.core.library.items.ColorItem;
+import org.openhab.core.library.items.DimmerItem;
 import org.openhab.io.homekit.internal.HomekitAccessoryType;
 import org.openhab.io.homekit.internal.HomekitAccessoryUpdater;
 import org.openhab.io.homekit.internal.HomekitCharacteristicType;
@@ -52,13 +54,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import io.github.hapjava.characteristics.Characteristic;
-import io.github.hapjava.characteristics.impl.common.NameCharacteristic;
 
 /**
  * Creates a HomekitAccessory for a given HomekitTaggedItem.
  *
  * @author Andy Lintner - Initial contribution
  * @author Eugen Freiter - refactoring for optional characteristics
+ * @author Cody Cutrer - Automatic lighting and fan characteristics
  */
 @NonNullByDefault
 public class HomekitAccessoryFactory {
@@ -69,46 +71,49 @@ public class HomekitAccessoryFactory {
     private static final Map<HomekitAccessoryType, HomekitCharacteristicType[]> MANDATORY_CHARACTERISTICS = new HashMap<>() {
         {
             put(ACCESSORY_GROUP, new HomekitCharacteristicType[] {});
-            put(LEAK_SENSOR, new HomekitCharacteristicType[] { LEAK_DETECTED_STATE });
-            put(MOTION_SENSOR, new HomekitCharacteristicType[] { MOTION_DETECTED_STATE });
-            put(OCCUPANCY_SENSOR, new HomekitCharacteristicType[] { OCCUPANCY_DETECTED_STATE });
-            put(CONTACT_SENSOR, new HomekitCharacteristicType[] { CONTACT_SENSOR_STATE });
-            put(SMOKE_SENSOR, new HomekitCharacteristicType[] { SMOKE_DETECTED_STATE });
-            put(HUMIDITY_SENSOR, new HomekitCharacteristicType[] { RELATIVE_HUMIDITY });
+
+            put(AIR_PURIFIER,
+                    new HomekitCharacteristicType[] { ACTIVE, CURRENT_AIR_PURIFIER_STATE, TARGET_AIR_PURIFIER_STATE });
             put(AIR_QUALITY_SENSOR, new HomekitCharacteristicType[] { AIR_QUALITY });
-            put(SWITCH, new HomekitCharacteristicType[] { ON_STATE });
+            put(BASIC_FAN, new HomekitCharacteristicType[] { ON_STATE });
+            put(BATTERY, new HomekitCharacteristicType[] { BATTERY_LEVEL, BATTERY_LOW_STATUS });
             put(CARBON_DIOXIDE_SENSOR, new HomekitCharacteristicType[] { CARBON_DIOXIDE_DETECTED_STATE });
             put(CARBON_MONOXIDE_SENSOR, new HomekitCharacteristicType[] { CARBON_MONOXIDE_DETECTED_STATE });
-            put(WINDOW_COVERING, new HomekitCharacteristicType[] { TARGET_POSITION, CURRENT_POSITION, POSITION_STATE });
-            put(LIGHTBULB, new HomekitCharacteristicType[] { ON_STATE });
-            put(BASIC_FAN, new HomekitCharacteristicType[] { ON_STATE });
+            put(CONTACT_SENSOR, new HomekitCharacteristicType[] { CONTACT_SENSOR_STATE });
+            put(DOOR, new HomekitCharacteristicType[] { CURRENT_POSITION, TARGET_POSITION, POSITION_STATE });
+            put(DOORBELL, new HomekitCharacteristicType[] { PROGRAMMABLE_SWITCH_EVENT });
             put(FAN, new HomekitCharacteristicType[] { ACTIVE_STATUS });
-            put(LIGHT_SENSOR, new HomekitCharacteristicType[] { LIGHT_LEVEL });
-            put(TEMPERATURE_SENSOR, new HomekitCharacteristicType[] { CURRENT_TEMPERATURE });
-            put(THERMOSTAT, new HomekitCharacteristicType[] { CURRENT_HEATING_COOLING_STATE,
-                    TARGET_HEATING_COOLING_STATE, CURRENT_TEMPERATURE, TARGET_TEMPERATURE });
-            put(LOCK, new HomekitCharacteristicType[] { LOCK_CURRENT_STATE, LOCK_TARGET_STATE });
-            put(VALVE, new HomekitCharacteristicType[] { ACTIVE_STATUS, INUSE_STATUS });
-            put(SECURITY_SYSTEM,
-                    new HomekitCharacteristicType[] { SECURITY_SYSTEM_CURRENT_STATE, SECURITY_SYSTEM_TARGET_STATE });
-            put(OUTLET, new HomekitCharacteristicType[] { ON_STATE, INUSE_STATUS });
-            put(SPEAKER, new HomekitCharacteristicType[] { MUTE });
-            put(SMART_SPEAKER, new HomekitCharacteristicType[] { CURRENT_MEDIA_STATE, TARGET_MEDIA_STATE });
-            put(GARAGE_DOOR_OPENER,
-                    new HomekitCharacteristicType[] { CURRENT_DOOR_STATE, TARGET_DOOR_STATE, OBSTRUCTION_STATUS });
+            put(FAUCET, new HomekitCharacteristicType[] { ACTIVE_STATUS });
+            put(FILTER_MAINTENANCE, new HomekitCharacteristicType[] { FILTER_CHANGE_INDICATION });
+            put(GARAGE_DOOR_OPENER, new HomekitCharacteristicType[] { CURRENT_DOOR_STATE, TARGET_DOOR_STATE });
             put(HEATER_COOLER, new HomekitCharacteristicType[] { ACTIVE_STATUS, CURRENT_HEATER_COOLER_STATE,
                     TARGET_HEATER_COOLER_STATE, CURRENT_TEMPERATURE });
-            put(WINDOW, new HomekitCharacteristicType[] { CURRENT_POSITION, TARGET_POSITION, POSITION_STATE });
-            put(DOOR, new HomekitCharacteristicType[] { CURRENT_POSITION, TARGET_POSITION, POSITION_STATE });
-            put(BATTERY, new HomekitCharacteristicType[] { BATTERY_LEVEL, BATTERY_LOW_STATUS });
-            put(FILTER_MAINTENANCE, new HomekitCharacteristicType[] { FILTER_CHANGE_INDICATION });
-            put(SLAT, new HomekitCharacteristicType[] { CURRENT_SLAT_STATE });
-            put(FAUCET, new HomekitCharacteristicType[] { ACTIVE_STATUS });
-            put(MICROPHONE, new HomekitCharacteristicType[] { MUTE });
-            put(TELEVISION, new HomekitCharacteristicType[] { ACTIVE });
+            put(HUMIDITY_SENSOR, new HomekitCharacteristicType[] { RELATIVE_HUMIDITY });
             put(INPUT_SOURCE, new HomekitCharacteristicType[] {});
-            put(TELEVISION_SPEAKER, new HomekitCharacteristicType[] { MUTE });
             put(IRRIGATION_SYSTEM, new HomekitCharacteristicType[] { ACTIVE, INUSE_STATUS, PROGRAM_MODE });
+            put(LEAK_SENSOR, new HomekitCharacteristicType[] { LEAK_DETECTED_STATE });
+            put(LIGHT_SENSOR, new HomekitCharacteristicType[] { LIGHT_LEVEL });
+            put(LIGHTBULB, new HomekitCharacteristicType[] { ON_STATE });
+            put(LOCK, new HomekitCharacteristicType[] { LOCK_CURRENT_STATE, LOCK_TARGET_STATE });
+            put(MICROPHONE, new HomekitCharacteristicType[] { MUTE });
+            put(MOTION_SENSOR, new HomekitCharacteristicType[] { MOTION_DETECTED_STATE });
+            put(OCCUPANCY_SENSOR, new HomekitCharacteristicType[] { OCCUPANCY_DETECTED_STATE });
+            put(OUTLET, new HomekitCharacteristicType[] { ON_STATE, INUSE_STATUS });
+            put(SECURITY_SYSTEM,
+                    new HomekitCharacteristicType[] { SECURITY_SYSTEM_CURRENT_STATE, SECURITY_SYSTEM_TARGET_STATE });
+            put(SMART_SPEAKER, new HomekitCharacteristicType[] { CURRENT_MEDIA_STATE, TARGET_MEDIA_STATE });
+            put(SMOKE_SENSOR, new HomekitCharacteristicType[] { SMOKE_DETECTED_STATE });
+            put(SLAT, new HomekitCharacteristicType[] { CURRENT_SLAT_STATE });
+            put(SPEAKER, new HomekitCharacteristicType[] { MUTE });
+            put(STATELESS_PROGRAMMABLE_SWITCH, new HomekitCharacteristicType[] { PROGRAMMABLE_SWITCH_EVENT });
+            put(SWITCH, new HomekitCharacteristicType[] { ON_STATE });
+            put(TELEVISION, new HomekitCharacteristicType[] { ACTIVE });
+            put(TELEVISION_SPEAKER, new HomekitCharacteristicType[] { MUTE });
+            put(TEMPERATURE_SENSOR, new HomekitCharacteristicType[] { CURRENT_TEMPERATURE });
+            put(THERMOSTAT, new HomekitCharacteristicType[] { TARGET_HEATING_COOLING_STATE, CURRENT_TEMPERATURE });
+            put(VALVE, new HomekitCharacteristicType[] { ACTIVE_STATUS, INUSE_STATUS });
+            put(WINDOW, new HomekitCharacteristicType[] { CURRENT_POSITION, TARGET_POSITION, POSITION_STATE });
+            put(WINDOW_COVERING, new HomekitCharacteristicType[] { TARGET_POSITION, CURRENT_POSITION, POSITION_STATE });
         }
     };
 
@@ -116,42 +121,46 @@ public class HomekitAccessoryFactory {
     private static final Map<HomekitAccessoryType, Class<? extends AbstractHomekitAccessoryImpl>> SERVICE_IMPL_MAP = new HashMap<>() {
         {
             put(ACCESSORY_GROUP, HomekitAccessoryGroupImpl.class);
-            put(LEAK_SENSOR, HomekitLeakSensorImpl.class);
-            put(MOTION_SENSOR, HomekitMotionSensorImpl.class);
-            put(OCCUPANCY_SENSOR, HomekitOccupancySensorImpl.class);
-            put(CONTACT_SENSOR, HomekitContactSensorImpl.class);
-            put(SMOKE_SENSOR, HomekitSmokeSensorImpl.class);
-            put(HUMIDITY_SENSOR, HomekitHumiditySensorImpl.class);
+
+            put(AIR_PURIFIER, HomekitAirPurifierImpl.class);
             put(AIR_QUALITY_SENSOR, HomekitAirQualitySensorImpl.class);
-            put(SWITCH, HomekitSwitchImpl.class);
+            put(BASIC_FAN, HomekitBasicFanImpl.class);
+            put(BATTERY, HomekitBatteryImpl.class);
             put(CARBON_DIOXIDE_SENSOR, HomekitCarbonDioxideSensorImpl.class);
             put(CARBON_MONOXIDE_SENSOR, HomekitCarbonMonoxideSensorImpl.class);
-            put(WINDOW_COVERING, HomekitWindowCoveringImpl.class);
-            put(LIGHTBULB, HomekitLightbulbImpl.class);
-            put(BASIC_FAN, HomekitBasicFanImpl.class);
+            put(CONTACT_SENSOR, HomekitContactSensorImpl.class);
+            put(DOOR, HomekitDoorImpl.class);
+            put(DOORBELL, HomekitDoorbellImpl.class);
             put(FAN, HomekitFanImpl.class);
+            put(FAUCET, HomekitFaucetImpl.class);
+            put(FILTER_MAINTENANCE, HomekitFilterMaintenanceImpl.class);
+            put(GARAGE_DOOR_OPENER, HomekitGarageDoorOpenerImpl.class);
+            put(HEATER_COOLER, HomekitHeaterCoolerImpl.class);
+            put(HUMIDITY_SENSOR, HomekitHumiditySensorImpl.class);
+            put(INPUT_SOURCE, HomekitInputSourceImpl.class);
+            put(IRRIGATION_SYSTEM, HomekitIrrigationSystemImpl.class);
+            put(LEAK_SENSOR, HomekitLeakSensorImpl.class);
             put(LIGHT_SENSOR, HomekitLightSensorImpl.class);
+            put(LIGHTBULB, HomekitLightbulbImpl.class);
+            put(LOCK, HomekitLockImpl.class);
+            put(MICROPHONE, HomekitMicrophoneImpl.class);
+            put(MOTION_SENSOR, HomekitMotionSensorImpl.class);
+            put(OCCUPANCY_SENSOR, HomekitOccupancySensorImpl.class);
+            put(OUTLET, HomekitOutletImpl.class);
+            put(SECURITY_SYSTEM, HomekitSecuritySystemImpl.class);
+            put(SLAT, HomekitSlatImpl.class);
+            put(SMART_SPEAKER, HomekitSmartSpeakerImpl.class);
+            put(SMOKE_SENSOR, HomekitSmokeSensorImpl.class);
+            put(SPEAKER, HomekitSpeakerImpl.class);
+            put(STATELESS_PROGRAMMABLE_SWITCH, HomekitStatelessProgrammableSwitchImpl.class);
+            put(SWITCH, HomekitSwitchImpl.class);
+            put(TELEVISION, HomekitTelevisionImpl.class);
+            put(TELEVISION_SPEAKER, HomekitTelevisionSpeakerImpl.class);
             put(TEMPERATURE_SENSOR, HomekitTemperatureSensorImpl.class);
             put(THERMOSTAT, HomekitThermostatImpl.class);
-            put(LOCK, HomekitLockImpl.class);
             put(VALVE, HomekitValveImpl.class);
-            put(SECURITY_SYSTEM, HomekitSecuritySystemImpl.class);
-            put(OUTLET, HomekitOutletImpl.class);
-            put(SPEAKER, HomekitSpeakerImpl.class);
-            put(SMART_SPEAKER, HomekitSmartSpeakerImpl.class);
-            put(GARAGE_DOOR_OPENER, HomekitGarageDoorOpenerImpl.class);
-            put(DOOR, HomekitDoorImpl.class);
             put(WINDOW, HomekitWindowImpl.class);
-            put(HEATER_COOLER, HomekitHeaterCoolerImpl.class);
-            put(BATTERY, HomekitBatteryImpl.class);
-            put(FILTER_MAINTENANCE, HomekitFilterMaintenanceImpl.class);
-            put(SLAT, HomekitSlatImpl.class);
-            put(FAUCET, HomekitFaucetImpl.class);
-            put(MICROPHONE, HomekitMicrophoneImpl.class);
-            put(TELEVISION, HomekitTelevisionImpl.class);
-            put(INPUT_SOURCE, HomekitInputSourceImpl.class);
-            put(TELEVISION_SPEAKER, HomekitTelevisionSpeakerImpl.class);
-            put(IRRIGATION_SYSTEM, HomekitIrrigationSystemImpl.class);
+            put(WINDOW_COVERING, HomekitWindowCoveringImpl.class);
         }
     };
 
@@ -193,12 +202,14 @@ public class HomekitAccessoryFactory {
             throws HomekitException {
         final HomekitAccessoryType accessoryType = taggedItem.getAccessoryType();
         LOGGER.trace("Constructing {} of accessory type {}", taggedItem.getName(), accessoryType.getTag());
-        final List<HomekitTaggedItem> foundCharacteristics = getMandatoryCharacteristicsFromItem(taggedItem,
-                metadataRegistry);
+        final List<HomekitTaggedItem> characteristics = new ArrayList<>();
+        final List<Characteristic> rawCharacteristics = new ArrayList<>();
+
+        getMandatoryCharacteristicsFromItem(taggedItem, metadataRegistry, characteristics, rawCharacteristics);
         final List<HomekitCharacteristicType> mandatoryCharacteristics = getRequiredCharacteristics(taggedItem);
-        if (foundCharacteristics.size() < mandatoryCharacteristics.size()) {
-            LOGGER.warn("Accessory of type {} must have following characteristics {}. Found only {}",
-                    accessoryType.getTag(), mandatoryCharacteristics, foundCharacteristics);
+        if (characteristics.size() + rawCharacteristics.size() < mandatoryCharacteristics.size()) {
+            LOGGER.warn("Accessory of type {} must have following characteristics {}. Found only {}, {}",
+                    accessoryType.getTag(), mandatoryCharacteristics, characteristics, rawCharacteristics);
             throw new HomekitException("Missing mandatory characteristics");
         }
         AbstractHomekitAccessoryImpl accessoryImpl;
@@ -211,13 +222,15 @@ public class HomekitAccessoryFactory {
                             taggedItem.getName());
                     throw new HomekitException("Circular accessory references");
                 }
-                ancestorServices.add(taggedItem);
-                accessoryImpl = accessoryImplClass.getConstructor(HomekitTaggedItem.class, List.class,
-                        HomekitAccessoryUpdater.class, HomekitSettings.class)
-                        .newInstance(taggedItem, foundCharacteristics, updater, settings);
+                accessoryImpl = accessoryImplClass
+                        .getConstructor(HomekitTaggedItem.class, List.class, List.class, HomekitAccessoryUpdater.class,
+                                HomekitSettings.class)
+                        .newInstance(taggedItem, characteristics, rawCharacteristics, updater, settings);
                 addOptionalCharacteristics(taggedItem, accessoryImpl, metadataRegistry);
                 addOptionalMetadataCharacteristics(taggedItem, accessoryImpl);
+                accessoryImpl.setIsLinkedService(!ancestorServices.isEmpty());
                 accessoryImpl.init();
+                ancestorServices.add(taggedItem);
                 addLinkedServices(taggedItem, accessoryImpl, metadataRegistry, updater, settings, ancestorServices);
                 return accessoryImpl;
             } else {
@@ -251,8 +264,8 @@ public class HomekitAccessoryFactory {
                     HomekitAccessoryType type = accessoryType.get();
                     if (meta.length > 1) {
                         // it has characteristic as well
-                        accessories.add(new SimpleEntry<>(type,
-                                HomekitCharacteristicType.valueOfTag(meta[1].trim()).orElse(EMPTY)));
+                        accessories.add(new SimpleEntry<>(type, Objects
+                                .requireNonNull(HomekitCharacteristicType.valueOfTag(meta[1].trim()).orElse(EMPTY))));
                     } else {// it has no characteristic
                         accessories.add(new SimpleEntry<>(type, EMPTY));
                     }
@@ -298,18 +311,18 @@ public class HomekitAccessoryFactory {
      * @param metadataRegistry meta data registry
      * @return list of mandatory
      */
-    private static List<HomekitTaggedItem> getMandatoryCharacteristicsFromItem(HomekitTaggedItem taggedItem,
-            MetadataRegistry metadataRegistry) {
-        List<HomekitTaggedItem> collectedCharacteristics = new ArrayList<>();
+    private static void getMandatoryCharacteristicsFromItem(HomekitTaggedItem taggedItem,
+            MetadataRegistry metadataRegistry, List<HomekitTaggedItem> characteristics,
+            List<Characteristic> rawCharacteristics) {
         if (taggedItem.isGroup()) {
             for (Item item : ((GroupItem) taggedItem.getItem()).getMembers()) {
-                addMandatoryCharacteristics(taggedItem, collectedCharacteristics, item, metadataRegistry);
+                addMandatoryCharacteristics(taggedItem, characteristics, rawCharacteristics, item, metadataRegistry);
             }
         } else {
-            addMandatoryCharacteristics(taggedItem, collectedCharacteristics, taggedItem.getItem(), metadataRegistry);
+            addMandatoryCharacteristics(taggedItem, characteristics, rawCharacteristics, taggedItem.getItem(),
+                    metadataRegistry);
         }
-        LOGGER.trace("Mandatory characteristics: {}", collectedCharacteristics);
-        return collectedCharacteristics;
+        LOGGER.trace("Mandatory characteristics: {}, {}", characteristics, rawCharacteristics);
     }
 
     /**
@@ -325,7 +338,7 @@ public class HomekitAccessoryFactory {
      * @param metadataRegistry meta date registry
      */
     private static void addMandatoryCharacteristics(HomekitTaggedItem mainItem, List<HomekitTaggedItem> characteristics,
-            Item item, MetadataRegistry metadataRegistry) {
+            List<Characteristic> rawCharacteristics, Item item, MetadataRegistry metadataRegistry) {
         // get list of mandatory characteristics
         List<HomekitCharacteristicType> mandatoryCharacteristics = getRequiredCharacteristics(mainItem);
         if (mandatoryCharacteristics.isEmpty()) {
@@ -362,6 +375,23 @@ public class HomekitAccessoryFactory {
                 }
             }
         }
+        mandatoryCharacteristics.forEach(c -> {
+            // Check every metadata key looking for a characteristics we can create
+            var config = mainItem.getConfiguration();
+            if (config == null) {
+                return;
+            }
+            for (var entry : config.entrySet().stream().sorted((lhs, rhs) -> lhs.getKey().compareTo(rhs.getKey()))
+                    .collect(Collectors.toList())) {
+                var type = HomekitCharacteristicType.valueOfTag(entry.getKey());
+                if (type.isPresent() && isMandatoryCharacteristic(mainItem, type.get())) {
+                    var characteristic = HomekitMetadataCharacteristicFactory.createCharacteristic(type.get(),
+                            entry.getValue());
+
+                    characteristic.ifPresent(rc -> rawCharacteristics.add(rc));
+                }
+            }
+        });
     }
 
     /**
@@ -467,15 +497,7 @@ public class HomekitAccessoryFactory {
             final var itemProxy = new HomekitOHItemProxy(groupMember);
             final var subTaggedItem = new HomekitTaggedItem(itemProxy, accessoryType, itemConfiguration);
             final var subAccessory = create(subTaggedItem, metadataRegistry, updater, settings, ancestorServices);
-
-            try {
-                subAccessory.addCharacteristic(new NameCharacteristic(() -> subAccessory.getName()));
-            } catch (NoSuchMethodException | IllegalAccessException | InvocationTargetException e) {
-                // This should never happen; all services should support NameCharacteristic as an optional
-                // Characteristic.
-                // If HAP-Java defined a service that doesn't support addOptionalCharacteristic(NameCharacteristic),
-                // Then it's a bug there, and we're just going to ignore the exception here.
-            }
+            subAccessory.promoteNameCharacteristic();
 
             if (subAccessory.isLinkable(accessory)) {
                 accessory.getPrimaryService().addLinkedService(subAccessory.getPrimaryService());
@@ -502,7 +524,24 @@ public class HomekitAccessoryFactory {
                     .filter(c -> !isMandatoryCharacteristic(taggedItem, c.getValue()))
                     .forEach(characteristic -> characteristicItems.put(characteristic.getValue(), (GenericItem) item)));
         } else {
-            getAccessoryTypes(taggedItem.getItem(), metadataRegistry).stream().filter(c -> !isRootAccessory(c))
+            final Item item = taggedItem.getItem();
+            final var accessoryTypes = getAccessoryTypes(item, metadataRegistry);
+            // Explicit characteristics retain full control over which optional controls are exposed.
+            if (accessoryTypes.size() == 1 && isRootAccessory(accessoryTypes.getFirst())
+                    && accessoryTypes.getFirst().getKey() == taggedItem.getAccessoryType()) {
+                if (taggedItem.getAccessoryType() == LIGHTBULB) {
+                    if (taggedItem.getBaseItem() instanceof DimmerItem) {
+                        characteristicItems.put(BRIGHTNESS, (GenericItem) item);
+                    }
+                    if (taggedItem.getBaseItem() instanceof ColorItem) {
+                        characteristicItems.put(HUE, (GenericItem) item);
+                        characteristicItems.put(SATURATION, (GenericItem) item);
+                    }
+                } else if (taggedItem.getAccessoryType() == FAN && taggedItem.getBaseItem() instanceof DimmerItem) {
+                    characteristicItems.put(ROTATION_SPEED, (GenericItem) item);
+                }
+            }
+            accessoryTypes.stream().filter(c -> !isRootAccessory(c))
                     .filter(c -> !isMandatoryCharacteristic(taggedItem, c.getValue()))
                     .forEach(characteristic -> characteristicItems.put(characteristic.getValue(),
                             (GenericItem) taggedItem.getItem()));

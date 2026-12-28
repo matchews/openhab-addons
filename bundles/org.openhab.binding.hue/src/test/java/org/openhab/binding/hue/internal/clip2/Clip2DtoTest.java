@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -20,11 +20,9 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -32,14 +30,17 @@ import org.junit.jupiter.api.Test;
 import org.openhab.binding.hue.internal.api.dto.clip2.ActionEntry;
 import org.openhab.binding.hue.internal.api.dto.clip2.Alerts;
 import org.openhab.binding.hue.internal.api.dto.clip2.Button;
+import org.openhab.binding.hue.internal.api.dto.clip2.ColorXy;
 import org.openhab.binding.hue.internal.api.dto.clip2.ContactReport;
 import org.openhab.binding.hue.internal.api.dto.clip2.Dimming;
 import org.openhab.binding.hue.internal.api.dto.clip2.Effects;
 import org.openhab.binding.hue.internal.api.dto.clip2.Event;
+import org.openhab.binding.hue.internal.api.dto.clip2.Gradient;
 import org.openhab.binding.hue.internal.api.dto.clip2.LightLevel;
 import org.openhab.binding.hue.internal.api.dto.clip2.MetaData;
 import org.openhab.binding.hue.internal.api.dto.clip2.MirekSchema;
 import org.openhab.binding.hue.internal.api.dto.clip2.Motion;
+import org.openhab.binding.hue.internal.api.dto.clip2.PairXy;
 import org.openhab.binding.hue.internal.api.dto.clip2.Power;
 import org.openhab.binding.hue.internal.api.dto.clip2.ProductData;
 import org.openhab.binding.hue.internal.api.dto.clip2.RelativeRotary;
@@ -48,6 +49,7 @@ import org.openhab.binding.hue.internal.api.dto.clip2.ResourceReference;
 import org.openhab.binding.hue.internal.api.dto.clip2.Resources;
 import org.openhab.binding.hue.internal.api.dto.clip2.Rotation;
 import org.openhab.binding.hue.internal.api.dto.clip2.RotationEvent;
+import org.openhab.binding.hue.internal.api.dto.clip2.Sound;
 import org.openhab.binding.hue.internal.api.dto.clip2.TamperReport;
 import org.openhab.binding.hue.internal.api.dto.clip2.Temperature;
 import org.openhab.binding.hue.internal.api.dto.clip2.TimedEffects;
@@ -55,13 +57,17 @@ import org.openhab.binding.hue.internal.api.dto.clip2.enums.ActionType;
 import org.openhab.binding.hue.internal.api.dto.clip2.enums.Archetype;
 import org.openhab.binding.hue.internal.api.dto.clip2.enums.BatteryStateType;
 import org.openhab.binding.hue.internal.api.dto.clip2.enums.ButtonEventType;
+import org.openhab.binding.hue.internal.api.dto.clip2.enums.ChimeType;
 import org.openhab.binding.hue.internal.api.dto.clip2.enums.DirectionType;
 import org.openhab.binding.hue.internal.api.dto.clip2.enums.EffectType;
 import org.openhab.binding.hue.internal.api.dto.clip2.enums.ResourceType;
 import org.openhab.binding.hue.internal.api.dto.clip2.enums.RotationEventType;
+import org.openhab.binding.hue.internal.api.dto.clip2.enums.SoundValue;
+import org.openhab.binding.hue.internal.api.dto.clip2.enums.UpdateStatusV2;
 import org.openhab.binding.hue.internal.api.dto.clip2.enums.ZigbeeStatus;
 import org.openhab.binding.hue.internal.api.dto.clip2.helper.Setters;
 import org.openhab.binding.hue.internal.api.serialization.InstantDeserializer;
+import org.openhab.binding.hue.internal.exceptions.CriticalFieldMissingException;
 import org.openhab.core.library.types.DateTimeType;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.HSBType;
@@ -73,6 +79,7 @@ import org.openhab.core.library.types.StringType;
 import org.openhab.core.types.State;
 import org.openhab.core.types.UnDefType;
 import org.openhab.core.util.ColorUtil;
+import org.openhab.core.util.ColorUtil.Gamut;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -91,7 +98,6 @@ class Clip2DtoTest {
 
     private static final Gson GSON = new GsonBuilder().registerTypeAdapter(Instant.class, new InstantDeserializer())
             .create();
-    private static final Double MINIMUM_DIMMING_LEVEL = Double.valueOf(12.34f);
 
     /**
      * Load the test JSON payload string from a file
@@ -125,8 +131,22 @@ class Clip2DtoTest {
         assertNotNull(button);
         assertEquals(new DecimalType(2003),
                 item.getButtonEventState(Map.of("00000000-0000-0000-0000-000000000001", 2)));
-        assertEquals(new DateTimeType("2023-09-17T18:51:36.959+0000"),
-                item.getButtonLastUpdatedState(ZoneId.of("UTC")));
+        assertEquals(new DateTimeType("2023-09-17T18:51:36.959+0000"), item.getButtonLastUpdatedState());
+    }
+
+    @Test
+    void testBellButton() {
+        String json = load(ResourceType.BELL_BUTTON.name().toLowerCase());
+        Resources resources = GSON.fromJson(json, Resources.class);
+        assertNotNull(resources);
+        List<Resource> list = resources.getResources();
+        assertNotNull(list);
+        assertEquals(1, list.size());
+        Resource item = list.get(0);
+        assertEquals(ResourceType.BELL_BUTTON, item.getType());
+        Button button = item.getButton();
+        assertNotNull(button);
+        assertEquals(new DateTimeType("2023-09-17T18:51:36.959+0000"), item.getButtonLastUpdatedState());
     }
 
     @Test
@@ -188,7 +208,7 @@ class Clip2DtoTest {
     }
 
     @Test
-    void testGroupedLight() {
+    void testGroupedLight() throws CriticalFieldMissingException {
         String json = load(ResourceType.GROUPED_LIGHT.name().toLowerCase());
         Resources resources = GSON.fromJson(json, Resources.class);
         assertNotNull(resources);
@@ -227,13 +247,13 @@ class Clip2DtoTest {
     }
 
     @Test
-    void testLight() {
+    void testLight() throws CriticalFieldMissingException {
         String json = load(ResourceType.LIGHT.name().toLowerCase());
         Resources resources = GSON.fromJson(json, Resources.class);
         assertNotNull(resources);
         List<Resource> list = resources.getResources();
         assertNotNull(list);
-        assertEquals(17, list.size());
+        assertEquals(18, list.size());
         int itemFoundCount = 0;
         for (Resource item : list) {
             assertEquals(ResourceType.LIGHT, item.getType());
@@ -247,19 +267,29 @@ class Clip2DtoTest {
                 assertEquals(ResourceType.LIGHT, item.getType());
                 assertEquals(OnOffType.OFF, item.getOnOffState());
                 state = item.getBrightnessState();
-                assertTrue(state instanceof PercentType);
-                assertEquals(0, ((PercentType) state).doubleValue(), 0.1);
+                PercentType percentState = assertInstanceOf(PercentType.class, state);
+                assertEquals(0, percentState.doubleValue(), 0.1);
                 item.setOnOff(OnOffType.ON);
                 state = item.getBrightnessState();
-                assertTrue(state instanceof PercentType);
-                assertEquals(93.0, ((PercentType) state).doubleValue(), 0.1);
-                assertEquals(UnDefType.UNDEF, item.getColorTemperaturePercentState());
+                percentState = assertInstanceOf(PercentType.class, state);
+                assertEquals(93.0, percentState.doubleValue(), 0.1);
+                ColorXy colorXY = item.getColorXy();
+                assertNotNull(colorXY);
+                PairXy pairXy = colorXY.getXY();
+                assertNotNull(pairXy);
+                double[] xy = pairXy.getXY();
+                assertNotNull(xy);
+                assertEquals(2, xy.length);
+                assertEquals(0.6367, xy[0]);
+                assertEquals(0.3503, xy[1]);
+                Gamut gamut = colorXY.getGamut();
+                assertNotNull(gamut);
                 state = item.getColorState();
-                assertTrue(state instanceof HSBType);
-                double[] xy = ColorUtil.hsbToXY((HSBType) state);
+                HSBType hsbState = assertInstanceOf(HSBType.class, state);
+                xy = ColorUtil.hsbToXY(hsbState, gamut);
                 assertEquals(0.6367, xy[0], 0.01); // note: rounding errors !!
                 assertEquals(0.3503, xy[1], 0.01); // note: rounding errors !!
-                assertEquals(item.getBrightnessState(), ((HSBType) state).getBrightness());
+                assertEquals(item.getBrightnessState(), hsbState.getBrightness());
                 Alerts alert = item.getAlerts();
                 assertNotNull(alert);
                 for (ActionType actionValue : alert.getActionValues()) {
@@ -271,12 +301,12 @@ class Clip2DtoTest {
                 assertEquals(ResourceType.LIGHT, item.getType());
                 assertEquals(OnOffType.OFF, item.getOnOffState());
                 state = item.getBrightnessState();
-                assertTrue(state instanceof PercentType);
-                assertEquals(0, ((PercentType) state).doubleValue(), 0.1);
+                PercentType percentState = assertInstanceOf(PercentType.class, state);
+                assertEquals(0, percentState.doubleValue(), 0.1);
                 item.setOnOff(OnOffType.ON);
                 state = item.getBrightnessState();
-                assertTrue(state instanceof PercentType);
-                assertEquals(56.7, ((PercentType) state).doubleValue(), 0.1);
+                percentState = assertInstanceOf(PercentType.class, state);
+                assertEquals(56.7, percentState.doubleValue(), 0.1);
                 MirekSchema mirekSchema = item.getMirekSchema();
                 assertNotNull(mirekSchema);
                 assertEquals(153, mirekSchema.getMirekMinimum());
@@ -284,42 +314,42 @@ class Clip2DtoTest {
 
                 // test color temperature percent value on light's own scale
                 state = item.getColorTemperaturePercentState();
-                assertTrue(state instanceof PercentType);
-                assertEquals(96.3, ((PercentType) state).doubleValue(), 0.1);
+                percentState = assertInstanceOf(PercentType.class, state);
+                assertEquals(96.3, percentState.doubleValue(), 0.1);
                 state = item.getColorTemperatureAbsoluteState();
-                assertTrue(state instanceof QuantityType<?>);
-                assertEquals(2257.3, ((QuantityType<?>) state).doubleValue(), 0.1);
+                QuantityType<?> quantityState = assertInstanceOf(QuantityType.class, state);
+                assertEquals(2257.3, quantityState.doubleValue(), 0.1);
 
                 // test color temperature percent value on the default (full) scale
                 MirekSchema temp = item.getMirekSchema();
                 item.setMirekSchema(MirekSchema.DEFAULT_SCHEMA);
                 state = item.getColorTemperaturePercentState();
-                assertTrue(state instanceof PercentType);
-                assertEquals(83.6, ((PercentType) state).doubleValue(), 0.1);
+                percentState = assertInstanceOf(PercentType.class, state);
+                assertEquals(83.6, percentState.doubleValue(), 0.1);
                 state = item.getColorTemperatureAbsoluteState();
-                assertTrue(state instanceof QuantityType<?>);
-                assertEquals(2257.3, ((QuantityType<?>) state).doubleValue(), 0.1);
+                quantityState = assertInstanceOf(QuantityType.class, state);
+                assertEquals(2257.3, quantityState.doubleValue(), 0.1);
                 item.setMirekSchema(temp);
 
                 // change colour temperature percent to zero
                 Setters.setColorTemperaturePercent(item, PercentType.ZERO, null);
                 assertEquals(PercentType.ZERO, item.getColorTemperaturePercentState());
                 state = item.getColorTemperatureAbsoluteState();
-                assertTrue(state instanceof QuantityType<?>);
-                assertEquals(6535.9, ((QuantityType<?>) state).doubleValue(), 0.1);
+                quantityState = assertInstanceOf(QuantityType.class, state);
+                assertEquals(6535.9, quantityState.doubleValue(), 0.1);
 
                 // change colour temperature percent to 100
                 Setters.setColorTemperaturePercent(item, PercentType.HUNDRED, null);
                 assertEquals(PercentType.HUNDRED, item.getColorTemperaturePercentState());
                 state = item.getColorTemperatureAbsoluteState();
-                assertTrue(state instanceof QuantityType<?>);
-                assertEquals(2202.6, ((QuantityType<?>) state).doubleValue(), 0.1);
+                quantityState = assertInstanceOf(QuantityType.class, state);
+                assertEquals(2202.6, quantityState.doubleValue(), 0.1);
 
                 // change colour temperature kelvin to 4000 K
                 Setters.setColorTemperatureAbsolute(item, QuantityType.valueOf("4000 K"), null);
                 state = item.getColorTemperaturePercentState();
-                assertTrue(state instanceof PercentType);
-                assertEquals(32.2, ((PercentType) state).doubleValue(), 0.1);
+                percentState = assertInstanceOf(PercentType.class, state);
+                assertEquals(32.2, percentState.doubleValue(), 0.1);
                 assertEquals(QuantityType.valueOf("4000 K"), item.getColorTemperatureAbsoluteState());
 
                 assertEquals(UnDefType.NULL, item.getColorState());
@@ -329,8 +359,54 @@ class Clip2DtoTest {
                     assertEquals(ActionType.BREATHE, actionValue);
                 }
             }
+            if (name.contains("Signe gulvlampe")) {
+                itemFoundCount++;
+                assertEquals(ResourceType.LIGHT, item.getType());
+
+                // test gradient points (get)
+                Gradient gradient = item.getGradient();
+                assertNotNull(gradient);
+                List<PairXy> points = gradient.getXyPoints();
+                assertNotNull(points);
+                assertEquals(5, points.size());
+                PairXy point1 = points.get(0);
+                assertNotNull(point1);
+                double[] xy1 = point1.getXY();
+                assertNotNull(xy1);
+                assertEquals(2, xy1.length);
+                assertEquals(0.5791, xy1[0]);
+                assertEquals(0.3876, xy1[1]);
+                PairXy point5 = points.get(4);
+                assertNotNull(point5);
+                double[] xy5 = point5.getXY();
+                assertNotNull(xy5);
+                assertEquals(2, xy5.length);
+                assertEquals(0.5704, xy5[0]);
+                assertEquals(0.2691, xy5[1]);
+
+                // test gradient points (set + get)
+                gradient.setPointXy(2, new PairXy().setXY(new double[] { 0.5, 0.3 }));
+                points = gradient.getXyPoints();
+                assertNotNull(points);
+                assertEquals(5, points.size());
+                PairXy point2 = points.get(2);
+                assertNotNull(point2);
+                double[] xy2 = point2.getXY();
+                assertNotNull(xy2);
+                assertEquals(2, xy2.length);
+                assertEquals(0.5, xy2[0]);
+                assertEquals(0.3, xy2[1]);
+
+                List<PairXy> points2 = gradient.getXyPoints();
+                assertThrows(IndexOutOfBoundsException.class, () -> points2.get(-1));
+                assertThrows(IndexOutOfBoundsException.class, () -> points2.get(5));
+
+                PairXy pairXy = new PairXy().setXY(new double[] { 0.5, 0.3 });
+                assertThrows(IndexOutOfBoundsException.class, () -> gradient.setPointXy(-1, pairXy));
+                assertThrows(IndexOutOfBoundsException.class, () -> gradient.setPointXy(5, pairXy));
+            }
         }
-        assertEquals(2, itemFoundCount);
+        assertEquals(3, itemFoundCount);
     }
 
     @Test
@@ -347,8 +423,7 @@ class Clip2DtoTest {
         assertNotNull(enabled);
         assertTrue(enabled);
         assertEquals(QuantityType.valueOf("1.2792921774337476 lx"), item.getLightLevelState());
-        assertEquals(new DateTimeType("2023-09-11T19:20:02.958+0000"),
-                item.getLightLevelLastUpdatedState(ZoneId.of("UTC")));
+        assertEquals(new DateTimeType("2023-09-11T19:20:02.958+0000"), item.getLightLevelLastUpdatedState());
     }
 
     @Test
@@ -395,35 +470,31 @@ class Clip2DtoTest {
     }
 
     @Test
-    void testResourceMerging() {
+    void testResourceMerging() throws CriticalFieldMissingException {
         // create resource one
         Resource one = new Resource(ResourceType.LIGHT).setId("AARDVARK");
         assertNotNull(one);
-        // preset the minimum dimming level
-        try {
-            Dimming dimming = new Dimming().setMinimumDimmingLevel(MINIMUM_DIMMING_LEVEL);
-            Field dimming2 = one.getClass().getDeclaredField("dimming");
-            dimming2.setAccessible(true);
-            dimming2.set(one, dimming);
-        } catch (NoSuchFieldException | SecurityException | IllegalArgumentException | IllegalAccessException e) {
-            fail();
-        }
         Setters.setColorXy(one, HSBType.RED, null);
-        Setters.setDimming(one, PercentType.HUNDRED, null);
-        assertTrue(one.getColorState() instanceof HSBType);
+        one.setBrightness(PercentType.HUNDRED);
+        ColorXy xy = one.getColorXy();
+        assertNotNull(xy);
+        xy.setGamut(ColorUtil.DEFAULT_GAMUT);
+        HSBType colorState = assertInstanceOf(HSBType.class, one.getColorState());
         assertEquals(PercentType.HUNDRED, one.getBrightnessState());
-        assertTrue(HSBType.RED.closeTo((HSBType) one.getColorState(), 0.01));
+        assertTrue(HSBType.RED.closeTo(colorState, 0.01));
 
         // switching off should change HSB and Brightness
         one.setOnOff(OnOffType.OFF);
-        assertEquals(0, ((HSBType) one.getColorState()).getBrightness().doubleValue(), 0.01);
+        colorState = assertInstanceOf(HSBType.class, one.getColorState());
+        assertEquals(PercentType.ZERO, colorState.getBrightness());
         assertEquals(PercentType.ZERO, one.getBrightnessState());
         one.setOnOff(OnOffType.ON);
 
         // setting brightness to zero should change it to the minimum dimming level
-        Setters.setDimming(one, PercentType.ZERO, null);
-        assertEquals(MINIMUM_DIMMING_LEVEL, ((HSBType) one.getColorState()).getBrightness().doubleValue(), 0.01);
-        assertEquals(MINIMUM_DIMMING_LEVEL, ((PercentType) one.getBrightnessState()).doubleValue(), 0.01);
+        one.setBrightness(PercentType.ZERO);
+        colorState = assertInstanceOf(HSBType.class, one.getColorState());
+        assertEquals(0.0, colorState.getBrightness().doubleValue(), 0.01);
+        assertEquals(0.0, ((PercentType) one.getBrightnessState()).doubleValue(), 0.01);
         one.setOnOff(OnOffType.ON);
 
         // null its Dimming field
@@ -435,18 +506,16 @@ class Clip2DtoTest {
             fail();
         }
 
-        // confirm that brightness is no longer valid, and therefore that color has also changed
+        // confirm that brightness is no longer valid, and therefore that color is also no longer valid
         assertEquals(UnDefType.NULL, one.getBrightnessState());
-        assertTrue(one.getColorState() instanceof HSBType);
-        assertTrue((new HSBType(DecimalType.ZERO, PercentType.HUNDRED, new PercentType(50)))
-                .closeTo((HSBType) one.getColorState(), 0.01));
+        assertThrows(CriticalFieldMissingException.class, () -> one.getColorState());
 
         PercentType testBrightness = new PercentType(42);
 
         // create resource two
         Resource two = new Resource(ResourceType.DEVICE).setId("ALLIGATOR");
         assertNotNull(two);
-        Setters.setDimming(two, testBrightness, null);
+        two.setBrightness(testBrightness);
         assertEquals(UnDefType.NULL, two.getColorState());
         assertEquals(testBrightness, two.getBrightnessState());
 
@@ -457,9 +526,49 @@ class Clip2DtoTest {
         assertEquals("AARDVARK", one.getId());
         assertEquals(ResourceType.LIGHT, one.getType());
         assertEquals(testBrightness, one.getBrightnessState());
-        assertTrue(one.getColorState() instanceof HSBType);
-        assertTrue((new HSBType(DecimalType.ZERO, PercentType.HUNDRED, testBrightness))
-                .closeTo((HSBType) one.getColorState(), 0.01));
+        colorState = assertInstanceOf(HSBType.class, one.getColorState());
+        assertTrue((new HSBType(DecimalType.ZERO, PercentType.HUNDRED, testBrightness)).closeTo(colorState, 0.01));
+    }
+
+    @Test
+    void testOnOff() throws CriticalFieldMissingException {
+        Resource light = new Resource(ResourceType.LIGHT).setId("AARDVARK");
+        assertNotNull(light);
+
+        State state = light.getOnOffState();
+        assertEquals(UnDefType.NULL, state);
+
+        // pure on/off device OFF
+        light.setOnOff(OnOffType.OFF);
+        state = light.getOnOffState();
+        assertEquals(OnOffType.OFF, state);
+        state = light.getSwitchState();
+        assertEquals(OnOffType.OFF, state);
+
+        // pure on/off device OFF
+        light.setOnOff(OnOffType.ON);
+        state = light.getOnOffState();
+        assertEquals(OnOffType.ON, state);
+        state = light.getSwitchState();
+        assertEquals(OnOffType.ON, state);
+
+        // add an empty dimming field to the light
+        Dimming dimming = new Dimming();
+        light.setDimming(dimming);
+        light.setOnOff(OnOffType.ON);
+        light.setOnOff(OnOffType.OFF);
+        state = light.getOnOffState();
+        assertEquals(OnOffType.OFF, state);
+        state = light.getSwitchState();
+        assertEquals(OnOffType.OFF, state);
+
+        // add a 100% brightness value
+        dimming.setBrightness(100.0);
+        light.setOnOff(OnOffType.OFF);
+        state = light.getOnOffState();
+        assertEquals(OnOffType.OFF, state);
+        state = light.getSwitchState();
+        assertEquals(OnOffType.OFF, state);
     }
 
     @Test
@@ -487,7 +596,7 @@ class Clip2DtoTest {
     }
 
     @Test
-    void testScene() {
+    void testScene() throws CriticalFieldMissingException {
         String json = load(ResourceType.SCENE.name().toLowerCase());
         Resources resources = GSON.fromJson(json, Resources.class);
         assertNotNull(resources);
@@ -522,9 +631,9 @@ class Clip2DtoTest {
         ResourceType type = group.getType();
         assertNotNull(type);
         assertEquals(ResourceType.ROOM, type);
-        Optional<Boolean> state = item.getSmartSceneActive();
-        assertTrue(state.isPresent());
-        assertFalse(state.get());
+        Boolean state = item.getSmartSceneActive();
+        assertNotNull(state);
+        assertFalse(state);
     }
 
     @Test
@@ -541,8 +650,7 @@ class Clip2DtoTest {
         assertNotNull(enabled);
         assertTrue(enabled);
         assertEquals(OnOffType.ON, item.getMotionState());
-        assertEquals(new DateTimeType("2023-09-04T20:04:30.395+0000"),
-                item.getMotionLastUpdatedState(ZoneId.of("UTC")));
+        assertEquals(new DateTimeType("2023-09-04T20:04:30.395+0000"), item.getMotionLastUpdatedState());
     }
 
     @Test
@@ -565,9 +673,10 @@ class Clip2DtoTest {
     }
 
     @Test
-    void testSetGetPureColors() {
+    void testSetGetPureColors() throws CriticalFieldMissingException {
         Resource resource = new Resource(ResourceType.LIGHT);
         assertNotNull(resource);
+        resource.setDimming(new Dimming().setBrightness(100.0));
 
         HSBType cyan = new HSBType("180,100,100");
         HSBType yellow = new HSBType("60,100,100");
@@ -575,9 +684,12 @@ class Clip2DtoTest {
 
         for (HSBType color : Set.of(HSBType.WHITE, HSBType.RED, HSBType.GREEN, HSBType.BLUE, cyan, yellow, magenta)) {
             Setters.setColorXy(resource, color, null);
+            ColorXy xy = resource.getColorXy();
+            assertNotNull(xy);
+            xy.setGamut(ColorUtil.DEFAULT_GAMUT);
             State state = resource.getColorState();
-            assertTrue(state instanceof HSBType);
-            assertTrue(color.closeTo((HSBType) state, 0.01));
+            HSBType hsbState = assertInstanceOf(HSBType.class, state);
+            assertTrue(color.closeTo(hsbState, 0.01));
         }
     }
 
@@ -613,9 +725,9 @@ class Clip2DtoTest {
         assertNotNull(active);
         assertTrue(active.isJsonPrimitive());
         assertEquals("inactive", active.getAsString());
-        Optional<Boolean> isActive = resource.getSceneActive();
-        assertTrue(isActive.isPresent());
-        assertEquals(Boolean.FALSE, isActive.get());
+        Boolean isActive = resource.getSceneActive();
+        assertNotNull(isActive);
+        assertEquals(Boolean.FALSE, isActive);
     }
 
     @Test
@@ -632,8 +744,7 @@ class Clip2DtoTest {
         assertNotNull(enabled);
         assertTrue(enabled);
         assertEquals(QuantityType.valueOf("23.34 °C"), item.getTemperatureState());
-        assertEquals(new DateTimeType("2023-09-06T18:22:07.016+0000"),
-                item.getTemperatureLastUpdatedState(ZoneId.of("UTC")));
+        assertEquals(new DateTimeType("2023-09-06T18:22:07.016+0000"), item.getTemperatureLastUpdatedState());
     }
 
     @Test
@@ -722,12 +833,11 @@ class Clip2DtoTest {
         assertEquals(ResourceType.CONTACT, resource.getType());
 
         assertEquals(OpenClosedType.CLOSED, resource.getContactState());
-        assertEquals(new DateTimeType("2023-10-10T19:10:55.919Z"),
-                resource.getContactLastUpdatedState(ZoneId.of("UTC")));
+        assertEquals(new DateTimeType("2023-10-10T19:10:55.919Z"), resource.getContactLastUpdatedState());
 
         resource.setContactReport(new ContactReport().setLastChanged(Instant.now()).setContactState("no_contact"));
         assertEquals(OpenClosedType.OPEN, resource.getContactState());
-        assertTrue(resource.getContactLastUpdatedState(ZoneId.of("UTC")) instanceof DateTimeType);
+        assertInstanceOf(DateTimeType.class, resource.getContactLastUpdatedState());
     }
 
     @Test
@@ -742,8 +852,7 @@ class Clip2DtoTest {
         assertEquals(ResourceType.TAMPER, resource.getType());
 
         assertEquals(OpenClosedType.CLOSED, resource.getTamperState());
-        assertEquals(new DateTimeType("2023-01-01T00:00:00.001Z"),
-                resource.getTamperLastUpdatedState(ZoneId.of("UTC")));
+        assertEquals(new DateTimeType("2023-01-01T00:00:00.001Z"), resource.getTamperLastUpdatedState());
 
         Instant start = Instant.now();
         List<TamperReport> tamperReports;
@@ -753,18 +862,18 @@ class Clip2DtoTest {
         tamperReports.add(new TamperReport().setTamperState("not_tampered").setLastChanged(start));
         resource.setTamperReports(tamperReports);
         assertEquals(OpenClosedType.CLOSED, resource.getTamperState());
-        state = resource.getTamperLastUpdatedState(ZoneId.of("UTC"));
-        assertTrue(state instanceof DateTimeType);
-        assertEquals(start, ((DateTimeType) state).getInstant());
+        state = resource.getTamperLastUpdatedState();
+        DateTimeType dateTimeState = assertInstanceOf(DateTimeType.class, state);
+        assertEquals(start, dateTimeState.getInstant());
 
         tamperReports = new ArrayList<>();
         tamperReports.add(new TamperReport().setTamperState("not_tampered").setLastChanged(start));
         tamperReports.add(new TamperReport().setTamperState("tampered").setLastChanged(start.plusSeconds(1)));
         resource.setTamperReports(tamperReports);
         assertEquals(OpenClosedType.OPEN, resource.getTamperState());
-        state = resource.getTamperLastUpdatedState(ZoneId.of("UTC"));
-        assertTrue(state instanceof DateTimeType);
-        assertEquals(start.plusSeconds(1), ((DateTimeType) state).getInstant());
+        state = resource.getTamperLastUpdatedState();
+        dateTimeState = assertInstanceOf(DateTimeType.class, state);
+        assertEquals(start.plusSeconds(1), dateTimeState.getInstant());
 
         tamperReports = new ArrayList<>();
         tamperReports.add(new TamperReport().setTamperState("not_tampered").setLastChanged(start));
@@ -772,9 +881,9 @@ class Clip2DtoTest {
         tamperReports.add(new TamperReport().setTamperState("not_tampered").setLastChanged(start.plusSeconds(2)));
         resource.setTamperReports(tamperReports);
         assertEquals(OpenClosedType.CLOSED, resource.getTamperState());
-        state = resource.getTamperLastUpdatedState(ZoneId.of("UTC"));
-        assertTrue(state instanceof DateTimeType);
-        assertEquals(start.plusSeconds(2), ((DateTimeType) state).getInstant());
+        state = resource.getTamperLastUpdatedState();
+        dateTimeState = assertInstanceOf(DateTimeType.class, state);
+        assertEquals(start.plusSeconds(2), dateTimeState.getInstant());
     }
 
     @Test
@@ -792,8 +901,7 @@ class Clip2DtoTest {
         assertNotNull(enabled);
         assertTrue(enabled);
         assertEquals(OnOffType.ON, resource.getMotionState());
-        assertEquals(new DateTimeType("2020-04-01T20:04:30.395Z"),
-                resource.getMotionLastUpdatedState(ZoneId.of("UTC")));
+        assertEquals(new DateTimeType("2020-04-01T20:04:30.395Z"), resource.getMotionLastUpdatedState());
     }
 
     void testFixedEffectSetter() {
@@ -874,8 +982,8 @@ class Clip2DtoTest {
         assertNotNull(resultEffect);
         assertNotEquals(EffectType.SPARKLE, resultEffect.getEffect());
         assertEquals(3, resultEffect.getStatusValues().size());
-        assertTrue(resultEffect instanceof TimedEffects);
-        assertEquals(Duration.ofMinutes(11), ((TimedEffects) resultEffect).getDuration());
+        TimedEffects resultTimedEffects = assertInstanceOf(TimedEffects.class, resultEffect);
+        assertEquals(Duration.ofMinutes(11), resultTimedEffects.getDuration());
 
         // partly valid source timed effects
         source = new Resource(ResourceType.LIGHT).setTimedEffects((TimedEffects) new TimedEffects()
@@ -888,8 +996,8 @@ class Clip2DtoTest {
         assertEquals(0, resultEffect.getStatusValues().size());
         assertFalse(resultEffect.allows(EffectType.SPARKLE));
         assertFalse(resultEffect.allows(EffectType.NO_EFFECT));
-        assertTrue(resultEffect instanceof TimedEffects);
-        assertNull(((TimedEffects) resultEffect).getDuration());
+        resultTimedEffects = assertInstanceOf(TimedEffects.class, resultEffect);
+        assertNull(resultTimedEffects.getDuration());
 
         target.setTimedEffectsDuration(Duration.ofSeconds(22));
         assertEquals(Duration.ofSeconds(22), ((TimedEffects) resultEffect).getDuration());
@@ -902,7 +1010,150 @@ class Clip2DtoTest {
         Setters.setResource(target, source);
         resultEffect = target.getTimedEffects();
         assertNotNull(resultEffect);
-        assertTrue(resultEffect instanceof TimedEffects);
-        assertEquals(Duration.ofMillis(44), ((TimedEffects) resultEffect).getDuration());
+        resultTimedEffects = assertInstanceOf(TimedEffects.class, resultEffect);
+        assertEquals(Duration.ofMillis(44), resultTimedEffects.getDuration());
+    }
+
+    @Test
+    void testBehaviorInstance() {
+        String json = load(ResourceType.BEHAVIOR_INSTANCE.name().toLowerCase());
+        Resources resources = GSON.fromJson(json, Resources.class);
+        assertNotNull(resources);
+        List<Resource> list = resources.getResources();
+        assertNotNull(list);
+        assertEquals(2, list.size());
+    }
+
+    @Test
+    void testGroupedMotion() {
+        String json = load(ResourceType.GROUPED_MOTION.name().toLowerCase());
+        Resources resources = GSON.fromJson(json, Resources.class);
+        assertNotNull(resources);
+        List<Resource> list = resources.getResources();
+        assertNotNull(list);
+        assertEquals(1, list.size());
+        Resource item = list.get(0);
+        assertEquals(ResourceType.GROUPED_MOTION, item.getType());
+        Boolean enabled = item.getEnabled();
+        assertNotNull(enabled);
+        assertTrue(enabled);
+        assertEquals(OnOffType.ON, item.getMotionState());
+        assertEquals(new DateTimeType("2024-12-13T11:01:25.156Z"), item.getMotionLastUpdatedState());
+    }
+
+    @Test
+    void testConvenienceAreaMotion() {
+        String json = load(ResourceType.CONVENIENCE_AREA_MOTION.name().toLowerCase());
+        Resources resources = GSON.fromJson(json, Resources.class);
+        assertNotNull(resources);
+        List<Resource> list = resources.getResources();
+        assertNotNull(list);
+        assertEquals(1, list.size());
+        Resource item = list.get(0);
+        assertEquals(ResourceType.CONVENIENCE_AREA_MOTION, item.getType());
+        Motion motion = item.getMotion();
+        assertNotNull(motion);
+        assertFalse(motion.isMotion());
+        assertEquals(new DateTimeType("2025-10-20T20:58:23.718Z"), item.getMotionLastUpdatedState());
+        assertEquals(OnOffType.OFF, item.getMotionValidState());
+        assertEquals(OnOffType.ON, item.getEnabledState());
+    }
+
+    @Test
+    void testSecurityAreaMotion() {
+        String json = load(ResourceType.SECURITY_AREA_MOTION.name().toLowerCase());
+        Resources resources = GSON.fromJson(json, Resources.class);
+        assertNotNull(resources);
+        List<Resource> list = resources.getResources();
+        assertNotNull(list);
+        assertEquals(1, list.size());
+        Resource item = list.get(0);
+        assertEquals(ResourceType.SECURITY_AREA_MOTION, item.getType());
+        Motion motion = item.getMotion();
+        assertNotNull(motion);
+        assertFalse(motion.isMotion());
+        assertEquals(new DateTimeType("2025-10-20T16:47:14.733Z"), item.getMotionLastUpdatedState());
+        assertEquals(OnOffType.OFF, item.getMotionValidState());
+        assertEquals(OnOffType.ON, item.getEnabledState());
+    }
+
+    @Test
+    void testMotionAreaConfiguration() {
+        String json = load(ResourceType.MOTION_AREA_CONFIGURATION.name().toLowerCase());
+        Resources resources = GSON.fromJson(json, Resources.class);
+        assertNotNull(resources);
+        List<Resource> list = resources.getResources();
+        assertNotNull(list);
+        assertEquals(1, list.size());
+        Resource item = list.get(0);
+        assertEquals(ResourceType.MOTION_AREA_CONFIGURATION, item.getType());
+        List<ResourceReference> serviceReferences = item.getServiceReferences();
+        assertEquals(2, serviceReferences.size());
+        ResourceReference resourceReference = serviceReferences.stream()
+                .filter(sr -> sr.getType() == ResourceType.CONVENIENCE_AREA_MOTION).findFirst().orElse(null);
+        assertNotNull(resourceReference);
+        resourceReference = serviceReferences.stream().filter(sr -> sr.getType() == ResourceType.SECURITY_AREA_MOTION)
+                .findFirst().orElse(null);
+        assertNotNull(resourceReference);
+    }
+
+    @Test
+    void testSpeaker() {
+        String json = load(ResourceType.SPEAKER.name().toLowerCase());
+        Resources resources = GSON.fromJson(json, Resources.class);
+        assertNotNull(resources);
+        List<Resource> list = resources.getResources();
+        assertNotNull(list);
+        assertEquals(1, list.size());
+        Resource item = list.get(0);
+        assertEquals(ResourceType.SPEAKER, item.getType());
+        State state = item.getSoundMuteState();
+        assertEquals(OnOffType.OFF, state);
+        state = item.getSoundState(ChimeType.ALARM);
+        assertEquals(new StringType("NO_SOUND"), state);
+        state = item.getSoundState(ChimeType.ALERT);
+        assertEquals(new StringType("NO_SOUND"), state);
+        state = item.getSoundState(ChimeType.CHIME);
+        assertEquals(new StringType("NO_SOUND"), state);
+        Sound sound = item.getSound(ChimeType.CHIME);
+        assertNotNull(sound);
+        assertEquals(SoundValue.NO_SOUND, sound.getSoundValue());
+        List<SoundValue> soundValues = sound.getSoundValues();
+        assertNotNull(soundValues);
+        assertEquals(12, soundValues.size());
+    }
+
+    @Test
+    void testServiceGroup() {
+        String json = load(ResourceType.SERVICE_GROUP.name().toLowerCase());
+        Resources resources = GSON.fromJson(json, Resources.class);
+        assertNotNull(resources);
+        List<Resource> list = resources.getResources();
+        assertNotNull(list);
+        assertEquals(1, list.size());
+        Resource item = list.get(0);
+        assertEquals(ResourceType.SERVICE_GROUP, item.getType());
+        assertEquals("Sensor group", item.getName());
+        List<ResourceReference> services = item.getServiceReferences();
+        assertNotNull(services);
+        assertEquals(2, services.size());
+        List<ResourceReference> children = item.getChildren();
+        assertNotNull(children);
+        assertEquals(4, children.size());
+    }
+
+    @Test
+    void testDeviceSoftwareUpdate() {
+        String json = load(ResourceType.DEVICE_SOFTWARE_UPDATE.name().toLowerCase());
+        Resources resources = GSON.fromJson(json, Resources.class);
+        assertNotNull(resources);
+        List<Resource> list = resources.getResources();
+        assertNotNull(list);
+        assertEquals(1, list.size());
+        Resource item = list.get(0);
+        assertEquals(ResourceType.DEVICE_SOFTWARE_UPDATE, item.getType());
+        UpdateStatusV2 status = item.getUpdateStatus();
+        assertNotNull(status);
+        assertEquals(UpdateStatusV2.NO_UPDATE, status);
     }
 }

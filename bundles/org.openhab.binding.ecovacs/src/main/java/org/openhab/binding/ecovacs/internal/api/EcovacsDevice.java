@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -21,6 +21,8 @@ import org.openhab.binding.ecovacs.internal.api.commands.IotDeviceCommand;
 import org.openhab.binding.ecovacs.internal.api.model.CleanLogRecord;
 import org.openhab.binding.ecovacs.internal.api.model.CleanMode;
 import org.openhab.binding.ecovacs.internal.api.model.DeviceCapability;
+import org.openhab.binding.ecovacs.internal.api.model.MapPositions;
+import org.openhab.binding.ecovacs.internal.api.model.MapTrace;
 
 /**
  * @author Danny Baumann - Initial contribution
@@ -42,6 +44,16 @@ public interface EcovacsDevice {
 
         void onErrorReported(EcovacsDevice device, int errorCode);
 
+        /**
+         * Called when the device reports the position of the robot or the charging station on the map.
+         */
+        void onMapPositionsUpdated(EcovacsDevice device, MapPositions positions);
+
+        /**
+         * Called when the device reports a new part of the path driven during the current cleaning run.
+         */
+        void onMapTraceUpdated(EcovacsDevice device, MapTrace trace);
+
         void onEventStreamFailure(EcovacsDevice device, Throwable error);
     }
 
@@ -59,4 +71,6 @@ public interface EcovacsDevice {
     <T> T sendCommand(IotDeviceCommand<T> command) throws EcovacsApiException, InterruptedException;
 
     List<CleanLogRecord> getCleanLogs() throws EcovacsApiException, InterruptedException;
+
+    Optional<byte[]> downloadCleanMapImage(CleanLogRecord record) throws EcovacsApiException, InterruptedException;
 }

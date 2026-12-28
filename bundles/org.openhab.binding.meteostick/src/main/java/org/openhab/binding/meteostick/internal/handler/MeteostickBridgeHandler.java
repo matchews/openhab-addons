@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -27,6 +27,7 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
+import org.openhab.binding.meteostick.internal.MeteostickBindingConstants;
 import org.openhab.core.config.core.Configuration;
 import org.openhab.core.io.transport.serial.PortInUseException;
 import org.openhab.core.io.transport.serial.SerialPort;
@@ -149,7 +150,7 @@ public class MeteostickBridgeHandler extends BaseBridgeHandler {
 
         SerialPortIdentifier portIdentifier = serialPortManager.getIdentifier(serialPortName);
         if (portIdentifier == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
+            updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
                     "Serial Error: Port " + serialPortName + " does not exist");
             return false;
         }
@@ -174,13 +175,13 @@ public class MeteostickBridgeHandler extends BaseBridgeHandler {
 
             success = true;
         } catch (PortInUseException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
+            updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
                     "Serial Error: Port " + serialPortName + " in use");
         } catch (UnsupportedCommOperationException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
+            updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
                     "Serial Error: Unsupported comm operation on port " + serialPortName);
         } catch (TooManyListenersException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
+            updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
                     "Serial Error: Too many listeners on port " + serialPortName);
         }
 
@@ -221,6 +222,10 @@ public class MeteostickBridgeHandler extends BaseBridgeHandler {
 
     private class ReceiveThread extends Thread implements SerialPortEventListener {
         private final Logger logger = LoggerFactory.getLogger(ReceiveThread.class);
+
+        public ReceiveThread() {
+            super(String.format("OH-binding-%s-%s", MeteostickBindingConstants.BINDING_ID, "Receiver"));
+        }
 
         @Override
         public void serialEvent(SerialPortEvent arg0) {
@@ -273,7 +278,7 @@ public class MeteostickBridgeHandler extends BaseBridgeHandler {
                                 // Create the channel command
                                 int channels = 0;
                                 for (int channel : eventListeners.keySet()) {
-                                    channels += Math.pow(2, channel - 1);
+                                    channels |= 1 << (channel - 1);
                                 }
 
                                 // Device has been reset - reconfigure
@@ -330,7 +335,7 @@ public class MeteostickBridgeHandler extends BaseBridgeHandler {
             } else {
                 detail = "No data received since " + lastData.toString();
             }
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, detail);
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, detail);
         };
 
         if (offlineTimerJob != null) {

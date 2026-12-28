@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -140,20 +140,30 @@ public class InfluxDB2RepositoryImpl implements InfluxDBRepository {
     }
 
     @Override
-    public boolean write(List<InfluxPoint> influxPoints) {
+    public WriteResult write(List<InfluxPoint> influxPoints) {
         final WriteApi currentWriteAPI = writeAPI;
         if (currentWriteAPI == null) {
-            return false;
+            return WriteResult.retry("database is not connected");
         }
+        // The non-blocking WriteApi only queues the points: the client sends them in the background, retries HTTP
+        // 429/503 and connection errors itself and reports other failures as WriteErrorEvent. Exceptions here are
+        // rare, they are classified anyway so that a rejected batch is not re-queued forever.
         try {
             List<Point> clientPoints = influxPoints.stream().map(this::convertPointToClientFormat)
                     .filter(Optional::isPresent).map(Optional::get).toList();
             currentWriteAPI.writePoints(clientPoints);
-        } catch (InfluxException | InfluxDBIOException e) {
+        } catch (InfluxException e) {
             logger.debug("Writing to database failed", e);
-            return false;
+            String message = String.valueOf(e.getMessage());
+            // InfluxDB 2 answers malformed line protocol with 400, and field type conflicts and points outside the
+            // retention period with 422. Other statuses (authentication, missing bucket, limits) can be fixed on
+            // the server, so the points are kept.
+            return e.status() == 400 || e.status() == 422 ? WriteResult.rejected(message) : WriteResult.retry(message);
+        } catch (InfluxDBIOException e) {
+            logger.debug("Writing to database failed", e);
+            return WriteResult.retry(String.valueOf(e.getMessage()));
         }
-        return true;
+        return WriteResult.SUCCESS;
     }
 
     @Override
@@ -176,7 +186,7 @@ public class InfluxDB2RepositoryImpl implements InfluxDBRepository {
         String predicate = "";
         String itemName = filter.getItemName();
         if (itemName != null) {
-            String name = influxDBMetadataService.getMeasurementNameOrDefault(itemName, itemName);
+            String name = influxDBMetadataService.getMeasurementNameOrDefault(itemName);
             String measurementName = configuration.isReplaceUnderscore() ? name.replace('_', '.') : name;
             predicate = "(_measurement=\"" + measurementName + "\")";
         }
@@ -213,11 +223,11 @@ public class InfluxDB2RepositoryImpl implements InfluxDBRepository {
     }
 
     @Override
-    public List<InfluxRow> query(FilterCriteria filter, String retentionPolicy) {
+    public List<InfluxRow> query(FilterCriteria filter, String retentionPolicy, @Nullable String alias) {
         try {
             final QueryApi currentQueryAPI = queryAPI;
             if (currentQueryAPI != null) {
-                String query = queryCreator.createQuery(filter, retentionPolicy);
+                String query = queryCreator.createQuery(filter, retentionPolicy, alias);
                 logger.trace("Query {}", query);
                 List<FluxTable> clientResult = currentQueryAPI.query(query);
                 return clientResult.stream().flatMap(this::mapRawResultToHistoric).toList();

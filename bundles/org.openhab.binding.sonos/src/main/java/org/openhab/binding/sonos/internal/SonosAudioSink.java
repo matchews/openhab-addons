@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -22,7 +22,6 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.sonos.internal.handler.ZonePlayerHandler;
 import org.openhab.core.audio.AudioFormat;
 import org.openhab.core.audio.AudioHTTPServer;
-import org.openhab.core.audio.AudioSink;
 import org.openhab.core.audio.AudioSinkSync;
 import org.openhab.core.audio.AudioStream;
 import org.openhab.core.audio.FileAudioStream;
@@ -39,11 +38,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * This makes a Sonos speaker to serve as an {@link AudioSink}-
+ * This makes a Sonos speaker to serve as an {@link org.openhab.core.audio.AudioSink}-
  *
  * @author Kai Kreuzer - Initial contribution and API
  * @author Christoph Weitkamp - Added getSupportedStreams() and UnsupportedAudioStreamException
  * @author Laurent Garnier - Support for more audio streams through the HTTP audio servlet
+ * @author Leo Siepel - Volume retrieval and fixed-output handling
  *
  */
 @NonNullByDefault
@@ -134,6 +134,8 @@ public class SonosAudioSink extends AudioSinkSync {
             StreamServed streamServed;
             try {
                 streamServed = audioHTTPServer.serve(audioStream, 10, true);
+                logger.debug("Audio stream accessible through HTTP served at {} for Sonos playback",
+                        streamServed.url());
             } catch (IOException e) {
                 try {
                     audioStream.close();
@@ -178,13 +180,26 @@ public class SonosAudioSink extends AudioSinkSync {
     }
 
     @Override
-    public PercentType getVolume() {
+    public PercentType getVolume() throws IOException {
         String volume = handler.getVolume();
-        return volume != null ? new PercentType(volume) : PercentType.ZERO;
+        if (volume == null) {
+            volume = handler.getRefreshedVolume();
+        }
+        if (volume == null) {
+            throw new IOException("Sonos volume is unknown.");
+        }
+        try {
+            return new PercentType(volume);
+        } catch (IllegalArgumentException e) {
+            throw new IOException("Sonos reported an invalid volume.", e);
+        }
     }
 
     @Override
-    public void setVolume(PercentType volume) {
+    public void setVolume(PercentType volume) throws IOException {
+        if (handler.isOutputLevelFixed()) {
+            throw new IOException("Sonos volume is fixed.");
+        }
         handler.setVolume(volume);
     }
 }

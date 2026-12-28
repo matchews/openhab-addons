@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -35,14 +35,14 @@ import org.openhab.core.common.ThreadPoolManager;
 import org.openhab.core.config.core.ConfigurableService;
 import org.openhab.core.config.core.Configuration;
 import org.openhab.core.io.rest.LocaleService;
-import org.openhab.core.voice.RecognitionStartEvent;
-import org.openhab.core.voice.RecognitionStopEvent;
-import org.openhab.core.voice.STTException;
-import org.openhab.core.voice.STTListener;
-import org.openhab.core.voice.STTService;
-import org.openhab.core.voice.STTServiceHandle;
-import org.openhab.core.voice.SpeechRecognitionErrorEvent;
-import org.openhab.core.voice.SpeechRecognitionEvent;
+import org.openhab.core.voice.stt.RecognitionStartEvent;
+import org.openhab.core.voice.stt.RecognitionStopEvent;
+import org.openhab.core.voice.stt.STTException;
+import org.openhab.core.voice.stt.STTListener;
+import org.openhab.core.voice.stt.STTService;
+import org.openhab.core.voice.stt.STTServiceHandle;
+import org.openhab.core.voice.stt.SpeechRecognitionErrorEvent;
+import org.openhab.core.voice.stt.SpeechRecognitionEvent;
 import org.osgi.framework.Constants;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -56,8 +56,11 @@ import org.vosk.LogLevel;
 import org.vosk.Model;
 import org.vosk.Recognizer;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.jna.NativeLibrary;
+
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The {@link VoskSTTService} class is a service implementation to use Vosk-API for Speech-to-Text.
@@ -71,6 +74,7 @@ import com.sun.jna.NativeLibrary;
 public class VoskSTTService implements STTService {
     private static final String VOSK_FOLDER = Path.of(OpenHAB.getUserDataFolder(), "vosk").toString();
     private static final String MODEL_PATH = Path.of(VOSK_FOLDER, "model").toString();
+    private static final ObjectMapper OBJECT_MAPPER = JsonMapper.builder().configureForJackson2().build();
     static {
         Logger logger = LoggerFactory.getLogger(VoskSTTService.class);
         File directory = new File(VOSK_FOLDER);
@@ -165,7 +169,7 @@ public class VoskSTTService implements STTService {
     }
 
     @Override
-    public STTServiceHandle recognize(STTListener sttListener, AudioStream audioStream, Locale locale, Set<String> set)
+    public STTServiceHandle recognize(STTListener sttListener, AudioStream audioStream, Locale locale)
             throws STTException {
         AtomicBoolean aborted = new AtomicBoolean(false);
         try {
@@ -254,9 +258,8 @@ public class VoskSTTService implements STTService {
                         lastInputTime = System.currentTimeMillis();
                         var result = recognizer.getResult();
                         logger.debug("Result: {}", result);
-                        ObjectMapper mapper = new ObjectMapper();
-                        var json = mapper.readTree(result);
-                        transcriptBuilder.append(json.get("text").asText()).append(" ");
+                        var json = OBJECT_MAPPER.readTree(result);
+                        transcriptBuilder.append(json.get("text").asString()).append(" ");
                         if (config.singleUtteranceMode) {
                             break;
                         }
@@ -271,27 +274,15 @@ public class VoskSTTService implements STTService {
                     if (!transcript.isBlank()) {
                         sttListener.sttEventReceived(new SpeechRecognitionEvent(transcript, 1F));
                     } else {
-                        if (!config.noResultsMessage.isBlank()) {
-                            sttListener.sttEventReceived(new SpeechRecognitionErrorEvent(config.noResultsMessage));
-                        } else {
-                            sttListener.sttEventReceived(new SpeechRecognitionErrorEvent("No results"));
-                        }
+                        sttListener.sttEventReceived(new SpeechRecognitionErrorEvent(config.noResultsMessage));
                     }
                 }
-            } catch (IOException e) {
+            } catch (IOException | JacksonException e) {
                 logger.warn("Error running speech to text: {}", e.getMessage());
-                if (config.errorMessage.isBlank()) {
-                    sttListener.sttEventReceived(new SpeechRecognitionErrorEvent("Error"));
-                } else {
-                    sttListener.sttEventReceived(new SpeechRecognitionErrorEvent(config.errorMessage));
-                }
+                sttListener.sttEventReceived(new SpeechRecognitionErrorEvent(config.errorMessage));
             } catch (UnsatisfiedLinkError e) {
                 logger.warn("Missing native dependency: {}", e.getMessage());
-                if (config.errorMessage.isBlank()) {
-                    sttListener.sttEventReceived(new SpeechRecognitionErrorEvent("Error"));
-                } else {
-                    sttListener.sttEventReceived(new SpeechRecognitionErrorEvent(config.errorMessage));
-                }
+                sttListener.sttEventReceived(new SpeechRecognitionErrorEvent(config.errorMessage));
             } finally {
                 if (recognizer != null) {
                     recognizer.close();

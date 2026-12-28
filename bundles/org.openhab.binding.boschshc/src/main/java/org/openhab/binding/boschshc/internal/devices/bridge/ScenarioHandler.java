@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -18,8 +18,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
+import org.eclipse.jetty.client.ContentResponse;
+import org.eclipse.jetty.client.Request;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
 import org.openhab.binding.boschshc.internal.devices.bridge.dto.Scenario;
@@ -96,7 +96,7 @@ public class ScenarioHandler {
         }
     }
 
-    private String prettyLogScenarios(final Scenario[] scenarios) {
+    String prettyLogScenarios(final Scenario[] scenarios) {
         final StringBuilder builder = new StringBuilder();
         builder.append("[");
         for (Scenario scenario : scenarios) {

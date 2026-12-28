@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -23,7 +23,8 @@ import org.openhab.binding.haywardomnilogic.internal.config.HaywardConfig;
 import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingStatus;
-import org.openhab.core.thing.ThingStatusDetail;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The Heater Handler
@@ -32,6 +33,7 @@ import org.openhab.core.thing.ThingStatusDetail;
  */
 @NonNullByDefault
 public class HaywardHeaterHandler extends HaywardThingHandler {
+    private final Logger logger = LoggerFactory.getLogger(HaywardHeaterHandler.class);
 
     HaywardConfig config = getConfig().as(HaywardConfig.class);
 
@@ -45,30 +47,31 @@ public class HaywardHeaterHandler extends HaywardThingHandler {
         List<String> data = new ArrayList<>();
 
         Bridge bridge = getBridge();
-        if (bridge != null) {
-            HaywardBridgeHandler bridgehandler = (HaywardBridgeHandler) bridge.getHandler();
-            if (bridgehandler != null) {
-                systemIDs = bridgehandler.evaluateXPath("//Heater/@systemId", xmlResponse);
-                String thingSystemID = getThing().getUID().getId();
-                for (int i = 0; i < systemIDs.size(); i++) {
-                    if (systemIDs.get(i).equals(thingSystemID)) {
-                        // State
-                        data = bridgehandler.evaluateXPath("//Heater/@heaterState", xmlResponse);
-                        updateData(HaywardBindingConstants.CHANNEL_HEATER_STATE, data.get(i));
+        if (bridge == null) {
+            logger.debug("Bridge unavailable for Thing: {}", thing.getUID());
+            return;
+        }
+        if (bridge.getHandler() instanceof HaywardBridgeHandler bridgehandler) {
+            systemIDs = bridgehandler.evaluateXPath("//Heater/@systemId", xmlResponse);
+            String thingSystemID = getThing().getUID().getId();
+            for (int i = 0; i < systemIDs.size(); i++) {
+                if (systemIDs.get(i).equals(thingSystemID)) {
+                    // State
+                    data = bridgehandler.evaluateXPath("//Heater/@heaterState", xmlResponse);
+                    updateData(HaywardBindingConstants.CHANNEL_HEATER_STATE, data.get(i));
 
-                        // Enable
-                        data = bridgehandler.evaluateXPath("//Heater/@enable", xmlResponse);
-                        if ("0".equals(data.get(i))) {
-                            updateData(HaywardBindingConstants.CHANNEL_HEATER_ENABLE, "0");
-                        } else {
-                            updateData(HaywardBindingConstants.CHANNEL_HEATER_ENABLE, "1");
-                        }
+                    // Enable
+                    data = bridgehandler.evaluateXPath("//Heater/@enable", xmlResponse);
+                    if ("0".equals(data.get(i))) {
+                        updateData(HaywardBindingConstants.CHANNEL_HEATER_ENABLE, "0");
+                    } else {
+                        updateData(HaywardBindingConstants.CHANNEL_HEATER_ENABLE, "1");
                     }
                 }
-                this.updateStatus(ThingStatus.ONLINE);
-            } else {
-                this.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_UNINITIALIZED);
             }
+            this.updateStatus(ThingStatus.ONLINE);
+        } else {
+            this.updateStatus(ThingStatus.UNKNOWN);
         }
     }
 }

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -105,7 +105,7 @@ public class NetatmoConstants {
 
                 channels.put(String.join("-", apiDescriptor, "measurement"),
                         new MeasureChannelDetails(confFragment, String.join(":", NUMBER, dimension),
-                                String.format("%%.%df %s", measureDefinition.scale, UnitUtils.UNIT_PLACEHOLDER)));
+                                "%%.%df %s".formatted(measureDefinition.scale, UnitUtils.UNIT_PLACEHOLDER)));
                 if (canScale) {
                     channels.put(String.join("-", apiDescriptor, GROUP_TIMESTAMP), new MeasureChannelDetails(
                             GROUP_TIMESTAMP, DATETIME, "@text/extensible-channel-type.timestamp.pattern"));
@@ -126,11 +126,10 @@ public class NetatmoConstants {
     public static final String PATH_API = "api";
     public static final String PATH_COMMAND = "command";
     public static final String PATH_STATE = "setstate";
+    public static final String PATH_WEBHOOK = "webhooks/v1/";
     public static final String SUB_PATH_PERSON_AWAY = "setpersonsaway";
     public static final String SUB_PATH_PERSON_HOME = "setpersonshome";
     public static final String SUB_PATH_HOMES_DATA = "homesdata";
-    public static final String SUB_PATH_ADD_WEBHOOK = "addwebhook";
-    public static final String SUB_PATH_DROP_WEBHOOK = "dropwebhook";
     public static final String SUB_PATH_SET_ROOM_THERMPOINT = "setroomthermpoint";
     public static final String SUB_PATH_SET_THERM_MODE = "setthermmode";
     public static final String SUB_PATH_SWITCH_SCHEDULE = "switchschedule";
@@ -149,6 +148,7 @@ public class NetatmoConstants {
     public static final String PARAM_EVENT_ID = "event_id";
     public static final String PARAM_SCHEDULE_ID = "schedule_id";
     public static final String PARAM_OFFSET = "offset";
+    public static final String PARAM_SIZE = "size";
     public static final String PARAM_GATEWAY_TYPE = "gateway_types";
     public static final String PARAM_MODE = "mode";
     public static final String PARAM_URL = "url";
@@ -172,6 +172,8 @@ public class NetatmoConstants {
     public enum Scope {
         @SerializedName("read_station")
         READ_STATION,
+        @SerializedName("write_station")
+        WRITE_STATION,
         @SerializedName("read_thermostat")
         READ_THERMOSTAT,
         @SerializedName("write_thermostat")
@@ -190,8 +192,12 @@ public class NetatmoConstants {
         ACCESS_PRESENCE,
         @SerializedName("read_smokedetector")
         READ_SMOKEDETECTOR,
+        @SerializedName("write_smokedetector")
+        WRITE_SMOKEDETECTOR,
         @SerializedName("read_homecoach")
         READ_HOMECOACH,
+        @SerializedName("write_homecoach")
+        WRITE_HOMECOACH,
         @SerializedName("read_doorbell")
         READ_DOORBELL,
         @SerializedName("write_doorbell")
@@ -200,6 +206,8 @@ public class NetatmoConstants {
         ACCESS_DOORBELL,
         @SerializedName("read_carbonmonoxidedetector")
         READ_CARBONMONOXIDEDETECTOR,
+        @SerializedName("write_carbonmonoxidedetector")
+        WRITE_CARBONMONOXIDEDETECTOR,
         UNKNOWN
     }
 
@@ -220,10 +228,11 @@ public class NetatmoConstants {
         UNKNOWN
     }
 
-    private static final Scope[] SMOKE_SCOPES = { Scope.READ_SMOKEDETECTOR };
-    private static final Scope[] CARBON_MONOXIDE_SCOPES = { Scope.READ_CARBONMONOXIDEDETECTOR };
-    private static final Scope[] AIR_CARE_SCOPES = { Scope.READ_HOMECOACH };
-    private static final Scope[] WEATHER_SCOPES = { Scope.READ_STATION };
+    private static final Scope[] SMOKE_SCOPES = { Scope.READ_SMOKEDETECTOR, Scope.WRITE_SMOKEDETECTOR };
+    private static final Scope[] CARBON_MONOXIDE_SCOPES = { Scope.READ_CARBONMONOXIDEDETECTOR,
+            Scope.WRITE_CARBONMONOXIDEDETECTOR };
+    private static final Scope[] AIR_CARE_SCOPES = { Scope.READ_HOMECOACH, Scope.WRITE_HOMECOACH };
+    private static final Scope[] WEATHER_SCOPES = { Scope.READ_STATION, Scope.WRITE_STATION };
     private static final Scope[] THERMOSTAT_SCOPES = { Scope.READ_THERMOSTAT, Scope.WRITE_THERMOSTAT };
     private static final Scope[] WELCOME_SCOPES = { Scope.READ_CAMERA, Scope.WRITE_CAMERA, Scope.ACCESS_CAMERA };
     private static final Scope[] DOORBELL_SCOPES = { Scope.READ_DOORBELL, Scope.WRITE_DOORBELL, Scope.ACCESS_DOORBELL };
@@ -236,8 +245,9 @@ public class NetatmoConstants {
         SECURITY(WELCOME_SCOPES, PRESENCE_SCOPES, SMOKE_SCOPES, DOORBELL_SCOPES, CARBON_MONOXIDE_SCOPES),
         NONE();
 
-        public static String ALL_SCOPES = EnumSet.allOf(FeatureArea.class).stream().map(fa -> fa.scopes)
-                .flatMap(Set::stream).map(s -> s.name().toLowerCase()).collect(Collectors.joining(" "));
+        public static final String ALL_SCOPES = EnumSet.allOf(FeatureArea.class).stream().map(fa -> fa.scopes)
+                .flatMap(Set::stream).map(Scope::name).sorted().map(String::toLowerCase)
+                .collect(Collectors.joining(" "));
 
         public final Set<Scope> scopes;
 
@@ -247,8 +257,8 @@ public class NetatmoConstants {
     }
 
     // Radio signal quality thresholds
-    static final int[] WIFI_SIGNAL_LEVELS = new int[] { 99, 84, 69, 54 }; // Resp : bad, average, good, full
-    static final int[] RADIO_SIGNAL_LEVELS = new int[] { 90, 80, 70, 60 }; // Resp : low, medium, high, full
+    static final int[] WIFI_SIGNAL_LEVELS = new int[] { 99, 84, 69, 54 }; // Resp: bad, average, good, full
+    static final int[] RADIO_SIGNAL_LEVELS = new int[] { 90, 80, 70, 60 }; // Resp: low, medium, high, full
 
     // Thermostat definitions
     public enum SetpointMode {
@@ -419,6 +429,8 @@ public class NetatmoConstants {
         DEVICE_NOT_FOUND,
         @SerializedName("10")
         MISSING_ARGUMENTS,
+        @SerializedName("11")
+        CONCURRENCY_LIMIT_TIMED_OUT,
         @SerializedName("13")
         OPERATION_FORBIDDEN,
         @SerializedName("19")
@@ -446,7 +458,9 @@ public class NetatmoConstants {
         @SerializedName("40")
         JSON_GIVEN_HAS_AN_INVALID_ENCODING,
         @SerializedName("41")
-        DEVICE_IS_UNREACHABLE
+        DEVICE_IS_UNREACHABLE,
+        @SerializedName("WH009")
+        WEBHOOK_LIMIT_REACHED
     }
 
     public enum HomeStatusError {

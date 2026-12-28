@@ -54,7 +54,7 @@ This `stationId` can be found by using the following link:
 
 ### Thing properties
 
-Once created, at first execution, the station's properties will be filled with informations gathered from the web service :
+Once created, at first execution, the station's properties will be filled with information gathered from the web service:
 
 - Nearest measuring station location
 - Measuring station ID
@@ -88,7 +88,7 @@ The AirQuality information that is retrieved for a given is available as these c
 ### Pollutants Channels Group
 
 For each pollutant (PM25, PM10, O3, NO2, CO, SO2) , depending upon availability of the station,
-you will be provided with the following informations
+you will be provided with the following information.
 
 | Channel ID      | Item Type            | Description                                  |
 |-----------------|----------------------|----------------------------------------------|
@@ -96,7 +96,7 @@ you will be provided with the following informations
 | index           | Number               | AQI Index of the single pollutant            |
 | alert-level     | Number               | Alert level associate to the index           |
 
-(*) The alert level is described by a color :
+(*) The alert level is described by a color:
 
 | Code | Color  | Description                    |
 |------|--------|--------------------------------|
@@ -151,14 +151,6 @@ sitemap airquality label="Air Quality" {
                 >=51="#ffde33",
                 >=0="#009966"
             ]
-        Text item=Aqi_Description valuecolor=[
-                Aqi_Description=="HAZARDOUS"="#7e0023",
-                =="VERY_UNHEALTHY"="#660099",
-                =="UNHEALTHY"="#cc0033",
-                =="UNHEALTHY_FSG"="#ff9933",
-                =="MODERATE"="#ffde33",
-                =="GOOD"="#009966"
-            ]
     }
 
     Frame {
@@ -186,25 +178,38 @@ airquality.rules:
 ```java
 rule "Change lamp color to reflect Air Quality"
 when
-    Item Aqi_Description changed
+    Item Aqi_Level changed
 then
-    var String hsb
-
-    switch Aqi_Description.state {
-        case "HAZARDOUS":
-            hsb = "343,100,49"
-        case "VERY_UNHEALTHY":
-            hsb = "280,100,60"
-        case "UNHEALTHY":
-            hsb = "345,100,80"
-        case "UNHEALTHY_FSG":
-            hsb = "30,80,100"
-        case "MODERATE":
-            hsb = "50,80,100"
-        case "GOOD":
-            hsb = "160,100,60"
+    // ignora stati non validi
+    if (Aqi_Level.state === NULL || Aqi_Level.state === UNDEF) {
+        return
     }
 
-    Lamp_Color.sendCommand(hsb)
+    val level = (Aqi_Level.state as Number).intValue
+    var String hsb
+
+    if (level >= 301) {
+        // HAZARDOUS
+        hsb = "343,100,49"
+    } else if (level >= 201) {
+        // VERY_UNHEALTHY
+        hsb = "280,100,60"
+    } else if (level >= 151) {
+        // UNHEALTHY
+        hsb = "345,100,80"
+    } else if (level >= 101) {
+        // UNHEALTHY_FSG (unhealthy for sensitive groups)
+        hsb = "30,80,100"
+    } else if (level >= 51) {
+        // MODERATE
+        hsb = "50,80,100"
+    } else if (level >= 0) {
+        // GOOD
+        hsb = "160,100,60"
+    }
+
+    if (hsb !== null) {
+        Lamp_Color.sendCommand(hsb)
+    }
 end
 ```

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -15,8 +15,6 @@ package org.openhab.binding.verisure.internal;
 import static org.openhab.binding.verisure.internal.VerisureBindingConstants.*;
 
 import java.math.BigDecimal;
-import java.net.CookieStore;
-import java.net.HttpCookie;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
@@ -25,40 +23,50 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Pattern;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.BytesRequestContent;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
 import org.eclipse.jetty.client.HttpResponseException;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.BytesContentProvider;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.http.HttpCookie;
+import org.eclipse.jetty.http.HttpCookieStore;
+import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.openhab.binding.verisure.internal.dto.VerisureAlarmsDTO;
+import org.openhab.binding.verisure.internal.dto.VerisureBaseThingDTO.Gui;
 import org.openhab.binding.verisure.internal.dto.VerisureBatteryStatusDTO;
+import org.openhab.binding.verisure.internal.dto.VerisureBatteryStatusDTO.Battery;
 import org.openhab.binding.verisure.internal.dto.VerisureBroadbandConnectionsDTO;
 import org.openhab.binding.verisure.internal.dto.VerisureClimatesDTO;
 import org.openhab.binding.verisure.internal.dto.VerisureDoorWindowsDTO;
 import org.openhab.binding.verisure.internal.dto.VerisureEventLogDTO;
 import org.openhab.binding.verisure.internal.dto.VerisureGatewayDTO;
 import org.openhab.binding.verisure.internal.dto.VerisureGatewayDTO.CommunicationState;
+import org.openhab.binding.verisure.internal.dto.VerisureInstallationInfoDTO;
 import org.openhab.binding.verisure.internal.dto.VerisureInstallationsDTO;
 import org.openhab.binding.verisure.internal.dto.VerisureInstallationsDTO.Owainstallation;
 import org.openhab.binding.verisure.internal.dto.VerisureMiceDetectionDTO;
-import org.openhab.binding.verisure.internal.dto.VerisureSmartLockDTO;
+import org.openhab.binding.verisure.internal.dto.VerisureSmartLockConfigurationDTO;
 import org.openhab.binding.verisure.internal.dto.VerisureSmartLocksDTO;
 import org.openhab.binding.verisure.internal.dto.VerisureSmartPlugsDTO;
+import org.openhab.binding.verisure.internal.dto.VerisureSystemHealthDTO;
 import org.openhab.binding.verisure.internal.dto.VerisureThingDTO;
 import org.openhab.binding.verisure.internal.dto.VerisureUserPresencesDTO;
 import org.openhab.binding.verisure.internal.handler.VerisureThingHandler;
@@ -66,6 +74,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSyntaxException;
 
 /**
@@ -85,15 +98,20 @@ public class VerisureSession {
     private final Gson gson = new Gson();
     private final Set<DeviceStatusListener<VerisureThingDTO>> deviceStatusListeners = ConcurrentHashMap.newKeySet();
     private final Map<BigDecimal, VerisureInstallation> verisureInstallations = new ConcurrentHashMap<>();
-    private static final List<String> APISERVERLIST = Arrays.asList("https://m-api01.verisure.com",
-            "https://m-api02.verisure.com");
+    private static final List<String> APISERVERLIST = Arrays.asList("https://mypages-api01.verisure.com",
+            "https://mypages-api02.verisure.com");
+    private long climateRefreshIntervalMs = 0;
+    private final Map<BigDecimal, Long> lastClimateRefresh = new ConcurrentHashMap<>();
     private int apiServerInUseIndex = 0;
     private int numberOfEvents = 15;
     private static final int REQUEST_TIMEOUT_MS = 10_000;
+    private static final Pattern PIN_CODE = Pattern.compile("(\"code\"\\s*:\\s*\")[^\"]*\"");
     private static final String USER_NAME = "username";
     private static final String VID = "vid";
+    private static final String JSESSIONID = "JSESSIONID";
     private static final String VS_STEPUP = "vs-stepup";
     private static final String VS_ACCESS = "vs-access";
+    private static final String VS_RESFRESH = "vs-refresh";
     private String apiServerInUse = APISERVERLIST.get(apiServerInUseIndex);
     private String authstring = "";
     private @Nullable String csrf;
@@ -102,8 +120,10 @@ public class VerisureSession {
     private String userName = "";
     private String password = "";
     private String vid = "";
-    private String vsAccess = "";
+    private @Nullable String vsAccess = "";
+    private String vsRefresh = "";
     private String vsStepup = "";
+    private String jsessionId = "";
 
     public VerisureSession(HttpClient httpClient) {
         this.httpClient = httpClient;
@@ -115,7 +135,7 @@ public class VerisureSession {
             this.pinCode = pinCode;
             this.userName = userName;
             this.password = password;
-            // Try to login to Verisure
+
             if (logIn()) {
                 return getInstallations();
             } else {
@@ -134,13 +154,20 @@ public class VerisureSession {
         return false;
     }
 
+    /**
+     * @return the data without the PIN code of an alarm or lock command
+     */
+    static String hidePinCode(String data) {
+        return PIN_CODE.matcher(data).replaceAll("$1***\"");
+    }
+
     public int sendCommand(String url, String data, BigDecimal installationId) {
-        logger.debug("Sending command with URL {} and data {}", url, data);
+        logger.debug("Sending command with URL {}", url);
         try {
-            configureInstallationInstance(installationId);
             int httpResultCode = setSessionCookieAuthLogin();
             if (httpResultCode == HttpStatus.OK_200) {
-                return postVerisureAPI(url, data);
+                configureInstallationInstance(installationId);
+                return postVerisureAPI(url, data, GraphQLErrors.FAIL);
             } else {
                 return httpResultCode;
             }
@@ -161,6 +188,29 @@ public class VerisureSession {
     }
 
     @SuppressWarnings({ "unchecked" })
+    /**
+     * Sends a GraphQL operation and returns the answer, for operations where the caller needs more than the outcome.
+     *
+     * @return the response, or null if the request failed
+     */
+    public @Nullable JsonObject postGraphQL(String data, BigDecimal installationId) {
+        try {
+            if (setSessionCookieAuthLogin() != HttpStatus.OK_200) {
+                return null;
+            }
+            configureInstallationInstance(installationId);
+            JsonElement root = postJSONVerisureAPI(START_GRAPHQL, data, JsonElement.class);
+            if (root instanceof JsonArray array && !array.isEmpty()) {
+                root = array.get(0);
+            }
+            return root instanceof JsonObject object ? object : null;
+        } catch (ExecutionException | InterruptedException | TimeoutException | JsonSyntaxException
+                | PostToAPIException e) {
+            logger.debug("Failed to send a POST to the API {}", e.getMessage());
+            return null;
+        }
+    }
+
     public <T extends VerisureThingDTO> @Nullable T getVerisureThing(String deviceId, Class<T> thingType) {
         VerisureThingDTO thing = verisureThings.get(deviceId);
         if (thingType.isInstance(thing)) {
@@ -226,21 +276,27 @@ public class VerisureSession {
 
     public void configureInstallationInstance(BigDecimal installationId)
             throws ExecutionException, InterruptedException, TimeoutException {
-        csrf = getCsrfToken(installationId);
-        logger.debug("Got CSRF: {}", csrf);
-        // Set installation
         String url = SET_INSTALLATION + installationId;
         httpClient.GET(url);
     }
 
-    public @Nullable String getCsrfToken(BigDecimal installationId)
-            throws ExecutionException, InterruptedException, TimeoutException {
+    public @Nullable String getCsrfToken() throws ExecutionException, InterruptedException, TimeoutException {
         String html = null;
-        String url = SETTINGS + installationId;
+        HttpCookieStore originalCookieStore = cookieStore().getDelegate();
+        cookieStore().setDelegate(new HttpCookieStore.Empty());
 
-        ContentResponse resp = httpClient.GET(url);
-        html = resp.getContentAsString();
-        logger.trace("url: {} html: {}", url, html);
+        ContentResponse response = httpClient.newRequest(LOGIN).method(HttpMethod.GET).send();
+        html = response.getContentAsString();
+        logger.trace("url: {} html: {}", LOGIN, html);
+
+        try {
+            URI authUri = new URI(apiServerInUse);
+            addRequiredCookies(httpClient.getHttpCookieStore(), originalCookieStore, authUri);
+        } catch (URISyntaxException e) {
+            Throwable cause = e.getCause();
+            logger.debug("Invalid URI: {}", cause != null ? cause.getMessage() : e.getMessage());
+        }
+        cookieStore().setDelegate(originalCookieStore);
 
         Document htmlDocument = Jsoup.parse(html);
         Element nameInput = htmlDocument.select("input[name=_csrf]").first();
@@ -262,8 +318,8 @@ public class VerisureSession {
     }
 
     private void analyzeCookies() {
-        CookieStore c = httpClient.getCookieStore();
-        List<HttpCookie> cookies = c.getCookies();
+        HttpCookieStore c = httpClient.getHttpCookieStore();
+        List<HttpCookie> cookies = c.all();
         final List<HttpCookie> unmodifiableList = List.of(cookies.toArray(new HttpCookie[] {}));
         unmodifiableList.forEach(cookie -> {
             logger.trace("Response Cookie: {}", cookie);
@@ -273,11 +329,34 @@ public class VerisureSession {
             } else if (VS_ACCESS.equals(cookie.getName())) {
                 vsAccess = cookie.getValue();
                 logger.debug("Fetching vs-access {} from cookie", vsAccess);
+            } else if (VS_RESFRESH.equals(cookie.getName())) {
+                vsRefresh = cookie.getValue();
+                logger.debug("Fetching vs-refresh {} from cookie", vsRefresh);
             } else if (VS_STEPUP.equals(cookie.getName())) {
                 vsStepup = cookie.getValue();
                 logger.debug("Fetching vs-stepup {} from cookie", vsStepup);
+            } else if (JSESSIONID.equals(cookie.getName())) {
+                jsessionId = cookie.getValue();
+                logger.debug("Fetching JESSIONID {} from cookie", jsessionId);
             }
         });
+    }
+
+    private boolean addRequiredCookies(HttpCookieStore from, HttpCookieStore to, URI authUri) {
+        boolean hasAllRequired = true;
+        String[] requiredCookies = { VID, USER_NAME, JSESSIONID };
+
+        for (String cookieName : requiredCookies) {
+            Optional<HttpCookie> cookie = from.all().stream().filter(c -> c.getName().equals(cookieName)).findFirst();
+            if (cookie.isPresent()) {
+                logger.debug("Adding cookie: {}", cookieName);
+                to.add(authUri, cookie.get());
+            } else {
+                logger.debug("Missing required cookie: {}", cookieName);
+                hasAllRequired = false;
+            }
+        }
+        return hasAllRequired;
     }
 
     private void logTraceWithPattern(int responseStatus, String content) {
@@ -289,85 +368,180 @@ public class VerisureSession {
     }
 
     private boolean areWeLoggedIn() throws ExecutionException, InterruptedException, TimeoutException {
-        logger.debug("Checking if we are logged in");
-        String url = STATUS;
+        logger.debug("Checking if session is valid");
 
-        ContentResponse response = httpClient.newRequest(url).method(HttpMethod.GET).send();
-        String content = response.getContentAsString();
-        logTraceWithPattern(response.getStatus(), content);
-
-        switch (response.getStatus()) {
-            case HttpStatus.OK_200:
-                if (content.contains("<link href=\"/newapp")) {
-                    return true;
-                } else {
-                    logger.debug("We need to login again!");
-                    return false;
-                }
-            case HttpStatus.MOVED_TEMPORARILY_302:
-                // Redirection
-                logger.debug("Status code 302. Redirected. Probably not logged in");
+        int statusCode = checkSessionStatus();
+        if (statusCode == HttpStatus.OK_200) {
+            logger.debug("Session is valid");
+            return true;
+        } else if (statusCode == HttpStatus.UNAUTHORIZED_401 && !vsRefresh.isEmpty()) {
+            logger.debug("Session expired, attempting token refresh");
+            if (refreshTokens()) {
+                statusCode = checkSessionStatus();
+                return statusCode == HttpStatus.OK_200;
+            } else {
+                logger.debug("Token refresh failed, will need to perform full login");
+                vsRefresh = "";
                 return false;
-            case HttpStatus.INTERNAL_SERVER_ERROR_500:
-            case HttpStatus.SERVICE_UNAVAILABLE_503:
-                throw new HttpResponseException(
-                        "Status code " + response.getStatus() + ". Verisure service temporarily down", response);
-            default:
-                logger.debug("Status code {} body {}", response.getStatus(), content);
-                break;
+            }
+        } else {
+            logger.debug("Session invalid (status code: {}), need to login", statusCode);
+            return false;
         }
-        return false;
     }
 
-    private <T> @Nullable T getJSONVerisureAPI(String url, Class<T> jsonClass)
-            throws ExecutionException, InterruptedException, TimeoutException, JsonSyntaxException {
-        logger.debug("HTTP GET: {}", BASE_URL + url);
+    private int checkSessionStatus() throws ExecutionException, InterruptedException, TimeoutException {
+        String url = START_GRAPHQL;
+        String queryQLAccountInstallations = """
+                [{
+                    "operationName": "AccountInstallations",
+                    "variables": {
+                        "email": "%s"
+                    },
+                    "query": "query AccountInstallations($email: String!) {\\n  account(email: $email) {\\n    owainstallations {\\n      giid\\n      alias\\n      type\\n      subsidiary\\n      dealerId\\n      __typename\\n    }\\n    __typename\\n  }\\n}\\n"
+                }]
+                """
+                .formatted(userName);
+        return postVerisureAPI(url, queryQLAccountInstallations);
+    }
 
-        ContentResponse response = httpClient.GET(BASE_URL + url + "?_=" + System.currentTimeMillis());
-        String content = response.getContentAsString();
-        logTraceWithPattern(response.getStatus(), content);
+    private boolean refreshTokens() {
+        HttpCookieStore originalCookieStore = cookieStore().getDelegate();
 
-        return gson.fromJson(content, jsonClass);
+        if (vsRefresh.isEmpty()) {
+            logger.debug("No refresh token available, need full login");
+            return false;
+        }
+
+        try {
+            HttpCookieStore tempCookieStore = new HttpCookieStore.Default();
+            URI authUri = new URI(apiServerInUse);
+            if (!addRequiredCookies(originalCookieStore, tempCookieStore, authUri)) {
+                logger.debug("Missing required Incapsula cookies, might fail");
+            }
+            HttpCookie vsRefreshCookie = HttpCookie.build(VS_RESFRESH, vsRefresh).build();
+            tempCookieStore.add(authUri, vsRefreshCookie);
+            cookieStore().setDelegate(tempCookieStore);
+        } catch (URISyntaxException e) {
+            Throwable cause = e.getCause();
+            logger.debug("Invalid URI: {}", cause != null ? cause.getMessage() : e.getMessage());
+        }
+
+        int httpStatusCode = postVerisureAPI(AUTH_TOKEN, "empty");
+        switch (httpStatusCode) {
+            case HttpStatus.OK_200:
+                try {
+                    analyzeCookies();
+                    return true;
+                } catch (Exception e) {
+                    logger.warn("Failed to parse token response: {}", e.getMessage());
+                    return false;
+                }
+            case HttpStatus.UNAUTHORIZED_401:
+                logger.debug("Refresh token expired or invalid, need full login");
+                vsRefresh = "";
+                return false;
+            default:
+                logger.debug("Unexpected status code during token refresh: {}", httpStatusCode);
+                return false;
+        }
     }
 
     private ContentResponse postVerisureAPI(String url, String data, boolean isJSON)
             throws ExecutionException, InterruptedException, TimeoutException {
-        logger.debug("postVerisureAPI URL: {} Data:{}", url, data);
+        logger.debug("postVerisureAPI URL: {} Data:{}", url, hidePinCode(data));
 
         Request request = httpClient.newRequest(url).method(HttpMethod.POST);
         request.timeout(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+
+        // 1. General Headers
         if (isJSON) {
-            request.header("content-type", "application/json");
+            request.headers(h -> h.add(HttpHeader.CONTENT_TYPE, "application/json"));
         } else {
             if (csrf != null) {
-                request.header("X-CSRF-TOKEN", csrf);
+                request.headers(h -> h.add("X-CSRF-TOKEN", csrf));
             }
         }
-        request.header("Accept", "application/json");
 
-        if (url.contains(AUTH_LOGIN)) {
-            request.header("APPLICATION_ID", "OpenHAB Verisure");
-            String basicAuhentication = Base64.getEncoder().encodeToString((userName + ":" + password).getBytes());
-            request.header("authorization", "Basic " + basicAuhentication);
+        // Mimic Browser - add Accept-Language and Accept-Encoding
+        request.headers(h -> {
+            h.add(HttpHeader.ACCEPT, "application/json");
+            h.add(HttpHeader.ORIGIN, "https://mypages.verisure.com");
+            h.add(HttpHeader.ACCEPT_LANGUAGE, "sv-SE,sv;q=0.9,en-US;q=0.8,en;q=0.7");
+            h.add(HttpHeader.ACCEPT_ENCODING, "gzip, deflate, br, zstd");
+        });
+
+        // 2. Authentication Logic
+        if (url.contains(AUTH_LOGIN) || url.contains(AUTH_TOKEN)) {
+            request.headers(h -> h.add("APPLICATION_ID", "MyPages_Login"));
+            // Add Sec-Fetch headers for auth endpoints (same-site)
+            request.headers(h -> {
+                h.add("Sec-Fetch-Dest", "empty");
+                h.add("Sec-Fetch-Mode", "cors");
+                h.add("Sec-Fetch-Site", "same-site");
+            });
+            if (url.contains(AUTH_LOGIN)) {
+                String basicAuthentication = Base64.getEncoder().encodeToString((userName + ":" + password).getBytes());
+                request.headers(h -> h.add("authorization", "Basic " + basicAuthentication));
+            }
         } else {
-            if (!vid.isEmpty()) {
-                request.cookie(new HttpCookie(VID, vid));
-                logger.debug("Setting cookie with vid {}", vid);
+            // Add Bearer Token for GraphQL and other API calls
+            if (vsAccess != null && !vsAccess.isEmpty()) {
+                request.headers(h -> h.add(HttpHeader.AUTHORIZATION, "Bearer " + vsAccess));
             }
-            if (!vsAccess.isEmpty()) {
-                request.cookie(new HttpCookie(VS_ACCESS, vsAccess));
-                logger.debug("Setting cookie with vs-access {}", vsAccess);
+
+            // The schema served by this endpoint depends on the application id
+            if (url.endsWith(START_GRAPHQL_MYPAGES)) {
+                request.headers(h -> h.add("APPLICATION_ID", "MyPages_Login"));
             }
-            logger.debug("Setting cookie with username {}", userName);
-            request.cookie(new HttpCookie(USER_NAME, userName));
+
+            // Handle Legacy Login Headers for j_spring_security_check
+            if (url.contains(LOGON_SUF)) {
+                // Note: Content-Type is set via request.content() below, don't set it here to avoid duplicates
+                request.headers(h -> {
+                    h.add(HttpHeader.REFERER, "https://mypages.verisure.com/login");
+                    h.add("X-Vs-Refresh", vsRefresh);
+                    h.add("X-Vs-Single-Sign-On", "false");
+                });
+                // Add Sec-Fetch headers for same-origin request
+                request.headers(h -> {
+                    h.add("Sec-Fetch-Dest", "empty");
+                    h.add("Sec-Fetch-Mode", "cors");
+                    h.add("Sec-Fetch-Site", "same-origin");
+                });
+            }
         }
 
+        // 3. Body Content
         if (!"empty".equals(data)) {
-            request.content(new BytesContentProvider(data.getBytes(StandardCharsets.UTF_8)),
-                    "application/x-www-form-urlencoded; charset=UTF-8");
+            if (url.contains(LOGON_SUF)) {
+                // URL encode the username (e.g. '@' -> '%40')
+                // Note: the 'data' parameter is ignored for LOGON_SUF - we always use userName
+                String encodedData = "j_username=" + java.net.URLEncoder.encode(userName, StandardCharsets.UTF_8);
+                request.body(new BytesRequestContent("application/x-www-form-urlencoded; charset=UTF-8",
+                        encodedData.getBytes(StandardCharsets.UTF_8)));
+            } else if (isJSON) {
+                // For JSON requests, use BytesRequestContent without content-type to avoid duplicate header
+                // Content-Type is already set above via request.headers(h -> h.add())
+                request.body(new BytesRequestContent(data.getBytes(StandardCharsets.UTF_8)));
+            } else {
+                request.body(new BytesRequestContent("application/x-www-form-urlencoded; charset=UTF-8",
+                        data.getBytes(StandardCharsets.UTF_8)));
+            }
         }
 
         logger.debug("HTTP POST Request {}.", request.toString());
+        // Log cookies being sent for debugging
+        if (url.contains(LOGON_SUF)) {
+            HttpCookieStore cookieStore = httpClient.getHttpCookieStore();
+            try {
+                URI requestUri = new URI(url);
+                List<HttpCookie> cookies = cookieStore.match(requestUri);
+                logger.debug("Cookies being sent to {}: {}", url, cookies);
+            } catch (URISyntaxException e) {
+                logger.debug("Could not parse URI for cookie logging");
+            }
+        }
         return request.send();
     }
 
@@ -391,15 +565,27 @@ public class VerisureSession {
                     return gson.fromJson(contentChomped, jsonClass);
                 }
             } else {
+                String content = response.getContentAsString();
                 logger.debug("Failed to send POST, Http status code: {}", response.getStatus());
+                logger.debug("HTTP {} Response body: {}", response.getStatus(), content);
+                logger.debug("HTTP {} Response headers: {}", response.getStatus(), response.getHeaders());
             }
         }
         throw new PostToAPIException("Failed to POST to API");
     }
 
+    private enum GraphQLErrors {
+        IGNORE,
+        FAIL
+    }
+
     private int postVerisureAPI(String urlString, String data) {
+        return postVerisureAPI(urlString, data, GraphQLErrors.IGNORE);
+    }
+
+    private int postVerisureAPI(String urlString, String data, GraphQLErrors graphQLErrors) {
         String url;
-        if (urlString.contains("https://mypages")) {
+        if (urlString.contains("https://mypages.verisure.com")) {
             url = urlString;
         } else {
             url = apiServerInUse + urlString;
@@ -413,7 +599,7 @@ public class VerisureSession {
                 if (httpStatus == HttpStatus.OK_200) {
                     String content = response.getContentAsString();
                     if (content.contains("\"message\":\"Request Failed. Code 503 from")) {
-                        if (url.contains("https://mypages")) {
+                        if (url.contains("https://mypages.verisure.com")) {
                             // Not an API URL
                             return HttpStatus.SERVICE_UNAVAILABLE_503;
                         } else {
@@ -423,96 +609,119 @@ public class VerisureSession {
                         }
                     } else {
                         logTraceWithPattern(httpStatus, content);
+                        String error = graphQLErrors == GraphQLErrors.FAIL ? getGraphQLError(content) : null;
+                        if (error != null) {
+                            logger.warn("Command rejected by the API: {}", error);
+                            return HttpStatus.BAD_REQUEST_400;
+                        }
                         return httpStatus;
                     }
                 } else if (httpStatus == HttpStatus.BAD_REQUEST_400) {
+                    String content = response.getContentAsString();
+                    logger.debug("HTTP 400 Response body: {}", content);
+                    logger.debug("HTTP 400 Response headers: {}", response.getHeaders());
                     setApiServerInUse(getNextApiServer());
-                    url = apiServerInUse + urlString;
+                    if (urlString.contains("https://mypages.verisure.com")) {
+                        url = urlString;
+                    } else {
+                        url = apiServerInUse + urlString;
+                    }
                 } else {
                     logger.debug("Failed to send POST, Http status code: {}", response.getStatus());
                 }
             } catch (ExecutionException | InterruptedException | TimeoutException e) {
-                logger.warn("Failed to send a POST to the API {}", e.getMessage());
+                logger.debug("Failed to send a POST to the API {}", e.getMessage());
+                return HttpStatus.UNAUTHORIZED_401;
             }
         }
         return HttpStatus.SERVICE_UNAVAILABLE_503;
     }
 
-    private int setSessionCookieAuthLogin() throws ExecutionException, InterruptedException, TimeoutException {
-        // URL to set status which will give us 2 cookies with username and password used for the session
-        String url = STATUS;
-        ContentResponse response = httpClient.GET(url);
-        logTraceWithPattern(response.getStatus(), response.getContentAsString());
+    /**
+     * The API reports a failed GraphQL operation as HTTP 200 with an errors array.
+     */
+    private @Nullable String getGraphQLError(String content) {
+        try {
+            JsonElement root = JsonParser.parseString(content);
+            if (root.isJsonArray() && !root.getAsJsonArray().isEmpty()) {
+                root = root.getAsJsonArray().get(0);
+            }
+            if (!root.isJsonObject() || !(root.getAsJsonObject().get("errors") instanceof JsonArray errors)
+                    || errors.isEmpty() || !errors.get(0).isJsonObject()) {
+                return null;
+            }
+            JsonObject error = errors.get(0).getAsJsonObject();
+            if (error.get("data") instanceof JsonObject data && data.get("errorMessage") instanceof JsonPrimitive msg) {
+                return msg.getAsString();
+            }
+            return error.get("message") instanceof JsonPrimitive msg ? msg.getAsString() : error.toString();
+        } catch (JsonSyntaxException e) {
+            return null;
+        }
+    }
 
-        url = AUTH_LOGIN;
+    private int setSessionCookieAuthLogin() throws ExecutionException, InterruptedException, TimeoutException {
+        String url = AUTH_LOGIN;
         int httpStatusCode = postVerisureAPI(url, "empty");
         analyzeCookies();
-
-        // return response.getStatus();
         return httpStatusCode;
     }
 
     private boolean getInstallations() {
-        int httpResultCode = 0;
-
+        String url = START_GRAPHQL;
+        String queryQLAccountInstallations = """
+                [{
+                    "operationName": "AccountInstallations",
+                    "variables": {
+                        "email": "%s"
+                    },
+                    "query": "query AccountInstallations($email: String!) {\\n  account(email: $email) {\\n    owainstallations {\\n      giid\\n      alias\\n      type\\n      subsidiary\\n      dealerId\\n      __typename\\n    }\\n    __typename\\n  }\\n}\\n"
+                }]
+                """
+                .formatted(userName);
         try {
-            httpResultCode = setSessionCookieAuthLogin();
-        } catch (ExecutionException | InterruptedException | TimeoutException e) {
-            logger.warn("Failed to set session cookie {}", e.getMessage());
-            return false;
-        }
-
-        if (httpResultCode == HttpStatus.OK_200) {
-            String url = START_GRAPHQL;
-
-            String queryQLAccountInstallations = "[{\"operationName\":\"AccountInstallations\",\"variables\":{\"email\":\""
-                    + userName
-                    + "\"},\"query\":\"query AccountInstallations($email: String!) {\\n  account(email: $email) {\\n    owainstallations {\\n      giid\\n      alias\\n      type\\n      subsidiary\\n      dealerId\\n      __typename\\n    }\\n    __typename\\n  }\\n}\\n\"}]";
-            try {
-                VerisureInstallationsDTO installations = postJSONVerisureAPI(url, queryQLAccountInstallations,
-                        VerisureInstallationsDTO.class);
-                logger.debug("Installation: {}", installations.toString());
-                List<Owainstallation> owaInstList = installations.getData().getAccount().getOwainstallations();
-                boolean pinCodesMatchInstallations = true;
-                List<String> pinCodes = null;
-                String pinCode = this.pinCode;
-                if (pinCode != null) {
-                    pinCodes = Arrays.asList(pinCode.split(","));
-                    if (owaInstList.size() != pinCodes.size()) {
-                        logger.debug("Number of installations {} does not match number of pin codes configured {}",
-                                owaInstList.size(), pinCodes.size());
-                        pinCodesMatchInstallations = false;
-                    }
-                } else {
-                    logger.debug("No pin-code defined for user {}", userName);
+            VerisureInstallationsDTO installations = postJSONVerisureAPI(url, queryQLAccountInstallations,
+                    VerisureInstallationsDTO.class);
+            logger.debug("Installation: {}", installations.toString());
+            List<Owainstallation> owaInstList = installations.getData().getAccount().getOwainstallations();
+            boolean pinCodesMatchInstallations = true;
+            List<String> pinCodes = null;
+            String pinCode = this.pinCode;
+            if (pinCode != null) {
+                pinCodes = Arrays.asList(pinCode.split(","));
+                if (owaInstList.size() != pinCodes.size()) {
+                    logger.debug("Number of installations {} does not match number of pin codes configured {}",
+                            owaInstList.size(), pinCodes.size());
+                    pinCodesMatchInstallations = false;
                 }
-
-                for (int i = 0; i < owaInstList.size(); i++) {
-                    VerisureInstallation vInst = new VerisureInstallation();
-                    Owainstallation owaInstallation = owaInstList.get(i);
-                    String installationId = owaInstallation.getGiid();
-                    if (owaInstallation.getAlias() != null && installationId != null) {
-                        vInst.setInstallationId(new BigDecimal(installationId));
-                        vInst.setInstallationName(owaInstallation.getAlias());
-                        if (pinCode != null && pinCodes != null) {
-                            int pinCodeIndex = pinCodesMatchInstallations ? i : 0;
-                            vInst.setPinCode(pinCodes.get(pinCodeIndex));
-                            logger.debug("Setting configured pincode index[{}] to installation ID {}", pinCodeIndex,
-                                    installationId);
-                        }
-                        verisureInstallations.put(new BigDecimal(installationId), vInst);
-                    } else {
-                        logger.warn("Failed to get alias and/or giid");
-                        return false;
-                    }
-                }
-            } catch (ExecutionException | InterruptedException | TimeoutException | JsonSyntaxException
-                    | PostToAPIException e) {
-                logger.warn("Failed to send a POST to the API {}", e.getMessage());
+            } else {
+                logger.debug("No pin-code defined for user {}", userName);
             }
-        } else {
-            logger.warn("Failed to set session cookie and auth login, HTTP result code: {}", httpResultCode);
-            return false;
+
+            for (int i = 0; i < owaInstList.size(); i++) {
+                VerisureInstallation vInst = new VerisureInstallation();
+                Owainstallation owaInstallation = owaInstList.get(i);
+                String installationId = owaInstallation.getGiid();
+                if (owaInstallation.getAlias() != null && installationId != null) {
+                    vInst.setInstallationId(new BigDecimal(installationId));
+                    vInst.setInstallationName(owaInstallation.getAlias());
+                    if (pinCode != null && pinCodes != null) {
+                        int pinCodeIndex = pinCodesMatchInstallations ? i : 0;
+                        vInst.setPinCode(pinCodes.get(pinCodeIndex));
+                        logger.debug("Setting configured pincode index[{}] to installation ID {}", pinCodeIndex,
+                                installationId);
+                    }
+                    verisureInstallations.put(new BigDecimal(installationId), vInst);
+                } else {
+                    logger.warn("Failed to get alias and/or giid");
+                    return false;
+                }
+            }
+            csrf = getCsrfToken();
+            logger.debug("Got CSRF: {}", csrf != null);
+        } catch (ExecutionException | InterruptedException | TimeoutException | JsonSyntaxException
+                | PostToAPIException e) {
+            logger.warn("Failed to send a POST to the API {}", e.getMessage());
         }
         return true;
     }
@@ -524,11 +733,28 @@ public class VerisureSession {
                 vsAccess = "";
                 logger.debug("Attempting to log in to {}, remove all cookies to ensure a fresh session", BASE_URL);
                 URI authUri = new URI(BASE_URL);
-                CookieStore store = httpClient.getCookieStore();
-                store.get(authUri).forEach(cookie -> {
+                HttpCookieStore store = httpClient.getHttpCookieStore();
+                store.match(authUri).forEach(cookie -> {
                     store.remove(authUri, cookie);
                 });
 
+                // Step 1: GET the login page first to acquire WAF/Imperva cookies
+                logger.debug("Fetching login page to acquire WAF cookies");
+                Request loginPageRequest = httpClient.newRequest(LOGIN).method(HttpMethod.GET).headers(h -> {
+                    h.add(HttpHeader.ACCEPT,
+                            "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8");
+                    h.add(HttpHeader.ACCEPT_LANGUAGE, "sv-SE,sv;q=0.9,en-US;q=0.8,en;q=0.7");
+                    h.add(HttpHeader.ACCEPT_ENCODING, "gzip, deflate, br, zstd");
+                    h.add("Sec-Fetch-Dest", "document");
+                    h.add("Sec-Fetch-Mode", "navigate");
+                    h.add("Sec-Fetch-Site", "none");
+                    h.add("Sec-Fetch-User", "?1");
+                });
+                loginPageRequest.timeout(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                ContentResponse loginPageResponse = loginPageRequest.send();
+                logger.debug("Login page response status: {}", loginPageResponse.getStatus());
+
+                // Step 2: Call /auth/login to get tokens
                 String url = AUTH_LOGIN;
                 int httpStatusCode = postVerisureAPI(url, "empty");
                 analyzeCookies();
@@ -536,14 +762,46 @@ public class VerisureSession {
                     logger.warn("MFA is activated on this user! Not supported by binding!");
                     return false;
                 }
+                String accessToken = vsAccess;
+                if (httpStatusCode != HttpStatus.OK_200 || accessToken == null || accessToken.isEmpty()) {
+                    logger.debug("Failed to login, /auth/login HTTP status code: {}", httpStatusCode);
+                    return false;
+                }
 
+                // Step 3: Add the username cookie (required by j_spring_security_check)
+                try {
+                    URI mypagesUri = new URI(BASE_URL);
+                    HttpCookie usernameCookie = HttpCookie.build(USERNAME, userName).domain("mypages.verisure.com")
+                            .path("/").build();
+                    store.add(mypagesUri, usernameCookie);
+                    logger.debug("Added username cookie: {}", userName);
+                } catch (URISyntaxException e) {
+                    logger.debug("Failed to add username cookie: {}", e.getMessage());
+                }
+
+                // Step 4: Legacy login, endpoint removed by Verisure (404); non-fatal since the
+                // vs-access token suffices
                 url = LOGON_SUF;
                 logger.debug("Login URL: {}", url);
                 httpStatusCode = postVerisureAPI(url, authstring);
                 if (httpStatusCode != HttpStatus.OK_200) {
-                    logger.debug("Failed to login, HTTP status code: {}", httpStatusCode);
-                    return false;
+                    logger.debug("Legacy login failed with HTTP status code: {}, continuing with token based session",
+                            httpStatusCode);
+                    return true;
                 }
+
+                // Step 5: Verify login by accessing status page
+                url = STATUS;
+                Request request = httpClient.newRequest(url).method(HttpMethod.GET).headers(h -> {
+                    h.add(HttpHeader.ACCEPT,
+                            "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7");
+                    h.add(HttpHeader.ACCEPT_LANGUAGE, "sv-SE,sv;q=0.9,en-US;q=0.8,en;q=0.7");
+                    h.add(HttpHeader.REFERER, "https://mypages.verisure.com/login");
+                }).followRedirects(false);
+
+                ContentResponse response = request.send();
+                String content = response.getContentAsString();
+                logTraceWithPattern(response.getStatus(), content);
                 return true;
             } else {
                 return true;
@@ -583,22 +841,19 @@ public class VerisureSession {
             VerisureInstallation installation = verisureInstallations.getValue();
             try {
                 configureInstallationInstance(installation.getInstallationId());
-                int httpResultCode = setSessionCookieAuthLogin();
-                if (httpResultCode == HttpStatus.OK_200) {
-                    updateAlarmStatus(installation);
-                    updateSmartLockStatus(installation);
-                    updateMiceDetectionStatus(installation);
-                    updateClimateStatus(installation);
-                    updateDoorWindowStatus(installation);
-                    updateUserPresenceStatus(installation);
-                    updateSmartPlugStatus(installation);
-                    updateBroadbandConnectionStatus(installation);
-                    updateEventLogStatus(installation);
-                    updateGatewayStatus(installation);
-                } else {
-                    logger.debug("Failed to set session cookie and auth login, HTTP result code: {}", httpResultCode);
-                    return false;
-                }
+                VerisureInstallationInfoDTO installationInfo = getInstallationInfo(installation);
+                updateAlarmStatus(installation, installationInfo);
+                Map<String, Battery> batteryStatus = getBatteryStatus(installation);
+                updateSmartLockStatus(installation, batteryStatus);
+                updateMiceDetectionStatus(installation);
+                refreshClimateSensors(installation);
+                updateClimateStatus(installation, batteryStatus);
+                updateDoorWindowStatus(installation, batteryStatus);
+                updateUserPresenceStatus(installation);
+                updateSmartPlugStatus(installation);
+                updateBroadbandConnectionStatus(installation);
+                updateEventLogStatus(installation);
+                updateGatewayStatus(installation, installationInfo);
             } catch (ExecutionException | InterruptedException | TimeoutException | PostToAPIException e) {
                 logger.debug("Failed to update status {}", e.getMessage());
                 return false;
@@ -615,7 +870,8 @@ public class VerisureSession {
         return gson.toJson(Collections.singletonList(operationJSON));
     }
 
-    private synchronized void updateAlarmStatus(VerisureInstallation installation) throws PostToAPIException {
+    private synchronized void updateAlarmStatus(VerisureInstallation installation,
+            @Nullable VerisureInstallationInfoDTO installationInfo) throws PostToAPIException {
         BigDecimal installationId = installation.getInstallationId();
         String url = START_GRAPHQL;
         String operation = "ArmState";
@@ -625,10 +881,17 @@ public class VerisureSession {
                 + "($giid: String!) {\n  installation(giid: $giid) {\n armState {\n type\n statusType\n date\n name\n changedVia\n allowedForFirstLine\n allowed\n errorCodes {\n value\n message\n __typename\n}\n __typename\n}\n __typename\n}\n}\n";
 
         String queryQLAlarmStatus = createOperationJSON(operation, variables, query);
-        logger.debug("Quering API for alarm status!");
+        logger.debug("Querying API for alarm status!");
         try {
-            VerisureThingDTO thing = postJSONVerisureAPI(url, queryQLAlarmStatus, VerisureAlarmsDTO.class);
+            VerisureAlarmsDTO thing = postJSONVerisureAPI(url, queryQLAlarmStatus, VerisureAlarmsDTO.class);
             logger.debug("REST Response ({})", thing);
+            VerisureSystemHealthDTO systemHealth = getSystemHealth(installation);
+            if (systemHealth != null) {
+                thing.setSystemHealth(systemHealth.getUrgency(), systemHealth.getAlertTypes());
+            }
+            if (installationInfo != null) {
+                thing.setVacationMode(installationInfo.getVacationMode());
+            }
             // Set unique deviceID
             String deviceId = "alarm" + installationId;
             thing.setDeviceId(deviceId);
@@ -638,7 +901,8 @@ public class VerisureSession {
         }
     }
 
-    private synchronized void updateSmartLockStatus(VerisureInstallation installation) {
+    private synchronized void updateSmartLockStatus(VerisureInstallation installation,
+            Map<String, Battery> batteryStatus) {
         BigDecimal installationId = installation.getInstallationId();
         String url = START_GRAPHQL;
         String operation = "DoorLock";
@@ -647,13 +911,14 @@ public class VerisureSession {
         VariablesDTO variables = new VariablesDTO();
         variables.setGiid(installationId.toString());
         String queryQLSmartLock = createOperationJSON(operation, variables, query);
-        logger.debug("Quering API for smart lock status");
+        logger.debug("Querying API for smart lock status");
 
         try {
             VerisureSmartLocksDTO thing = postJSONVerisureAPI(url, queryQLSmartLock, VerisureSmartLocksDTO.class);
             logger.debug("REST Response ({})", thing);
             List<VerisureSmartLocksDTO.Doorlock> doorLockList = thing.getData().getInstallation().getDoorlocks();
-            if (doorLockList != null) {
+            if (doorLockList != null && !doorLockList.isEmpty()) {
+                VerisureSmartLockConfigurationDTO configuration = getSmartLockConfiguration(installation);
                 doorLockList.forEach(doorLock -> {
                     VerisureSmartLocksDTO slThing = new VerisureSmartLocksDTO();
                     VerisureSmartLocksDTO.Installation inst = new VerisureSmartLocksDTO.Installation();
@@ -667,16 +932,10 @@ public class VerisureSession {
                         // Set location
                         slThing.setLocation(doorLock.getDevice().getArea());
                         slThing.setDeviceId(deviceId);
-
-                        // Fetch more info from old endpoint
-                        try {
-                            VerisureSmartLockDTO smartLockThing = getJSONVerisureAPI(
-                                    SMARTLOCK_PATH + slThing.getDeviceId(), VerisureSmartLockDTO.class);
-                            logger.debug("REST Response ({})", smartLockThing);
-                            slThing.setSmartLockJSON(smartLockThing);
-                        } catch (ExecutionException | InterruptedException | TimeoutException | JsonSyntaxException e) {
-                            logger.warn("Failed to query for smartlock status: {}", e.getMessage());
+                        if (configuration != null) {
+                            slThing.setConfiguration(configuration.getConfiguration(deviceId));
                         }
+                        slThing.setBattery(batteryStatus.get(VerisureThingConfiguration.normalizeDeviceId(deviceId)));
                         notifyListenersIfChanged(slThing, installation, deviceId);
                     }
                 });
@@ -696,7 +955,7 @@ public class VerisureSession {
         String query = "query " + operation
                 + "($giid: String!) {\n  installation(giid: $giid) {\n smartplugs {\n device {\n deviceLabel\n area\n gui {\n support\n label\n __typename\n}\n __typename\n}\n currentState\n icon\n isHazardous\n __typename\n}\n __typename\n}\n}\n";
         String queryQLSmartPlug = createOperationJSON(operation, variables, query);
-        logger.debug("Quering API for smart plug status");
+        logger.debug("Querying API for smart plug status");
 
         try {
             VerisureSmartPlugsDTO thing = postJSONVerisureAPI(url, queryQLSmartPlug, VerisureSmartPlugsDTO.class);
@@ -725,30 +984,138 @@ public class VerisureSession {
         }
     }
 
-    private @Nullable VerisureBatteryStatusDTO getBatteryStatus(String deviceId,
-            VerisureBatteryStatusDTO @Nullable [] batteryStatus) {
-        if (batteryStatus != null) {
-            for (VerisureBatteryStatusDTO verisureBatteryStatusDTO : batteryStatus) {
-                String id = verisureBatteryStatusDTO.getId();
-                if (id != null && id.equals(deviceId)) {
-                    return verisureBatteryStatusDTO;
-                }
-            }
+    private @Nullable VerisureSmartLockConfigurationDTO getSmartLockConfiguration(VerisureInstallation installation) {
+        String operation = "DoorLockConfiguration";
+        String query = "query " + operation
+                + "($giid: String!) {\n installation(giid: $giid) {\n smartLocks {\n device {\n deviceLabel\n __typename\n }\n configuration {\n ... on YaleLockConfiguration {\n autoLockEnabled\n voiceLevel\n volume\n __typename\n }\n __typename\n }\n __typename\n }\n __typename\n }\n}\n";
+        VariablesDTO variables = new VariablesDTO();
+        variables.setGiid(installation.getInstallationId().toString());
+        logger.debug("Querying API for smart lock configuration");
+
+        try {
+            return postJSONVerisureAPI(START_GRAPHQL, createOperationJSON(operation, variables, query),
+                    VerisureSmartLockConfigurationDTO.class);
+        } catch (ExecutionException | InterruptedException | TimeoutException | JsonSyntaxException
+                | PostToAPIException e) {
+            logger.debug("Failed to query for smart lock configuration: {}", e.getMessage());
+            return null;
         }
-        return null;
     }
 
-    private synchronized void updateClimateStatus(VerisureInstallation installation) {
+    private @Nullable VerisureInstallationInfoDTO getInstallationInfo(VerisureInstallation installation) {
+        String operation = "InstallationInfo";
+        VariablesDTO variables = new VariablesDTO();
+        variables.setGiid(installation.getInstallationId().toString());
+        String query = "query " + operation
+                + "($giid: String!) {\n installation(giid: $giid) {\n vacationMode {\n active\n fromDate\n toDate\n __typename\n }\n firmware {\n status {\n latestFirmware\n gateways {\n deviceLabel\n reportedRunningFirmware\n __typename\n }\n __typename\n }\n __typename\n }\n __typename\n }\n}\n";
+        logger.debug("Querying API for vacation mode and firmware status");
+
+        try {
+            return postJSONVerisureAPI(START_GRAPHQL, createOperationJSON(operation, variables, query),
+                    VerisureInstallationInfoDTO.class);
+        } catch (ExecutionException | InterruptedException | TimeoutException | JsonSyntaxException
+                | PostToAPIException e) {
+            logger.debug("Failed to query for vacation mode and firmware status: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private @Nullable VerisureSystemHealthDTO getSystemHealth(VerisureInstallation installation) {
+        String operation = "SystemHealth";
+        String query = "query " + operation
+                + "($giid: String!) {\n installation(giid: $giid) {\n systemHealthAlerts {\n urgencyType\n alertType\n __typename\n }\n __typename\n }\n}\n";
+        logger.debug("Querying API for system health");
+
+        try {
+            return postJSONVerisureAPI(START_GRAPHQL_MYPAGES, createSingleOperationJSON(operation, installation, query),
+                    VerisureSystemHealthDTO.class);
+        } catch (ExecutionException | InterruptedException | TimeoutException | JsonSyntaxException
+                | PostToAPIException e) {
+            logger.debug("Failed to query for system health: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * The /graphql/mypages endpoint answers a list with a list, so send a single operation.
+     */
+    private String createSingleOperationJSON(String operation, VerisureInstallation installation, String query) {
+        VariablesDTO variables = new VariablesDTO();
+        variables.setGiid(installation.getInstallationId().toString());
+        OperationDTO operationJSON = new OperationDTO();
+        operationJSON.setOperationName(operation);
+        operationJSON.setVariables(variables);
+        operationJSON.setQuery(query);
+        return gson.toJson(operationJSON);
+    }
+
+    /**
+     * @param minutes how often the climate sensors are asked to report fresh values, 0 to never ask
+     */
+    public void setClimateRefreshInterval(int minutes) {
+        climateRefreshIntervalMs = TimeUnit.MINUTES.toMillis(Math.max(0, minutes));
+    }
+
+    /**
+     * Asks the climate sensors of an installation to report fresh values if the configured interval has passed.
+     * The sensors answer asynchronously, so the values show up in a later refresh.
+     */
+    private void refreshClimateSensors(VerisureInstallation installation) {
+        long interval = climateRefreshIntervalMs;
+        if (interval <= 0) {
+            return;
+        }
+        BigDecimal installationId = installation.getInstallationId();
+        long now = System.currentTimeMillis();
+        Long last = lastClimateRefresh.get(installationId);
+        if (last != null && now - last < interval) {
+            return;
+        }
+        lastClimateRefresh.put(installationId, now);
+        String operation = "RefreshClimateSensorValues";
+        VariablesDTO variables = new VariablesDTO();
+        variables.setGiid(installationId.toString());
+        String query = "mutation " + operation + "($giid: String!) {\n ClimateRefreshSensorValues(giid: $giid)\n}\n";
+        logger.debug("Asking climate sensors to report fresh values");
+        int httpResultCode = postVerisureAPI(START_GRAPHQL, createOperationJSON(operation, variables, query),
+                GraphQLErrors.FAIL);
+        if (httpResultCode != HttpStatus.OK_200) {
+            logger.debug("Failed to refresh climate sensors, HTTP result code {}", httpResultCode);
+        }
+    }
+
+    private Map<String, Battery> getBatteryStatus(VerisureInstallation installation) {
+        String operation = "BatteryStatus";
+        String query = "query " + operation
+                + "($giid: String!) {\n installation(giid: $giid) {\n deviceBatteryLifeCycle {\n devices {\n device {\n deviceLabel\n __typename\n }\n status\n predictionData {\n estimatedBatteryPercentage\n __typename\n }\n __typename\n }\n __typename\n }\n __typename\n }\n}\n";
+        logger.debug("Querying API for battery status");
+
+        try {
+            VerisureBatteryStatusDTO batteryStatus = postJSONVerisureAPI(START_GRAPHQL_MYPAGES,
+                    createSingleOperationJSON(operation, installation, query), VerisureBatteryStatusDTO.class);
+            Map<String, Battery> result = new HashMap<>();
+            batteryStatus.getBatteryByDeviceLabel().forEach((deviceLabel, battery) -> result
+                    .put(VerisureThingConfiguration.normalizeDeviceId(deviceLabel), battery));
+            return result;
+        } catch (ExecutionException | InterruptedException | TimeoutException | JsonSyntaxException
+                | PostToAPIException e) {
+            logger.debug("Failed to query for battery status: {}", e.getMessage());
+            return Map.of();
+        }
+    }
+
+    private synchronized void updateClimateStatus(VerisureInstallation installation,
+            Map<String, Battery> batteryStatus) {
         BigDecimal installationId = installation.getInstallationId();
         String url = START_GRAPHQL;
         VariablesDTO variables = new VariablesDTO();
         variables.setGiid(installationId.toString());
         String operation = "Climate";
         String query = "query " + operation
-                + "($giid: String!) {\n installation(giid: $giid) {\n climates {\n device {\n deviceLabel\n area\n gui {\n label\n __typename\n }\n __typename\n }\n humidityEnabled\n humidityTimestamp\n humidityValue\n temperatureTimestamp\n temperatureValue\n __typename\n }\n __typename\n}\n}\n";
+                + "($giid: String!) {\n installation(giid: $giid) {\n climates {\n device {\n deviceLabel\n area\n gui {\n label\n __typename\n }\n __typename\n }\n humidityEnabled\n humidityTimestamp\n humidityValue\n temperatureTimestamp\n temperatureValue\n thresholds {\n sensorType\n min\n max\n minActive\n maxActive\n __typename\n }\n __typename\n }\n __typename\n}\n}\n";
 
         String queryQLClimates = createOperationJSON(operation, variables, query);
-        logger.debug("Quering API for climate status");
+        logger.debug("Querying API for climate status");
 
         try {
             VerisureClimatesDTO thing = postJSONVerisureAPI(url, queryQLClimates, VerisureClimatesDTO.class);
@@ -757,7 +1124,8 @@ public class VerisureSession {
             if (climateList != null) {
                 climateList.forEach(climate -> {
                     // If thing is Mouse detection device, then skip it, but fetch temperature from it
-                    String type = climate.getDevice().getGui().getLabel();
+                    Gui gui = climate.getDevice().getGui();
+                    String type = gui != null ? gui.getLabel() : null;
                     if ("MOUSE".equals(type)) {
                         logger.debug("Mouse detection device!");
                         String deviceId = climate.getDevice().getDeviceLabel();
@@ -768,6 +1136,7 @@ public class VerisureSession {
                                 VerisureMiceDetectionDTO miceDetectorThing = (VerisureMiceDetectionDTO) mouseThing;
                                 miceDetectorThing.setTemperatureValue(climate.getTemperatureValue());
                                 miceDetectorThing.setTemperatureTime(climate.getTemperatureTimestamp());
+                                miceDetectorThing.setThresholds(climate.getThresholds());
                                 notifyListeners(miceDetectorThing);
                                 logger.debug("Found climate thing for a Verisure Mouse Detector");
                             }
@@ -783,18 +1152,7 @@ public class VerisureSession {
                     // Set unique deviceID
                     String deviceId = climate.getDevice().getDeviceLabel();
                     if (deviceId != null) {
-                        try {
-                            VerisureBatteryStatusDTO[] batteryStatusThingArray = getJSONVerisureAPI(BATTERY_STATUS,
-                                    VerisureBatteryStatusDTO[].class);
-                            VerisureBatteryStatusDTO batteryStatus = getBatteryStatus(deviceId,
-                                    batteryStatusThingArray);
-                            if (batteryStatus != null) {
-                                logger.debug("REST Response ({})", batteryStatus);
-                                cThing.setBatteryStatus(batteryStatus);
-                            }
-                        } catch (ExecutionException | InterruptedException | TimeoutException | JsonSyntaxException e) {
-                            logger.debug("Failed to query for battery status: {}", e.getMessage());
-                        }
+                        cThing.setBattery(batteryStatus.get(VerisureThingConfiguration.normalizeDeviceId(deviceId)));
                         // Set location
                         cThing.setLocation(climate.getDevice().getArea());
                         notifyListenersIfChanged(cThing, installation, deviceId);
@@ -807,7 +1165,8 @@ public class VerisureSession {
         }
     }
 
-    private synchronized void updateDoorWindowStatus(VerisureInstallation installation) {
+    private synchronized void updateDoorWindowStatus(VerisureInstallation installation,
+            Map<String, Battery> batteryStatus) {
         BigDecimal installationId = installation.getInstallationId();
         String url = START_GRAPHQL;
         String operation = "DoorWindow";
@@ -817,7 +1176,7 @@ public class VerisureSession {
                 + "($giid: String!) {\n installation(giid: $giid) {\n doorWindows {\n device {\n deviceLabel\n area\n __typename\n }\n type\n state\n wired\n reportTime\n __typename\n }\n __typename\n}\n}\n";
 
         String queryQLDoorWindow = createOperationJSON(operation, variables, query);
-        logger.debug("Quering API for door&window status");
+        logger.debug("Querying API for door&window status");
 
         try {
             VerisureDoorWindowsDTO thing = postJSONVerisureAPI(url, queryQLDoorWindow, VerisureDoorWindowsDTO.class);
@@ -834,18 +1193,7 @@ public class VerisureSession {
                     // Set unique deviceID
                     String deviceId = doorWindow.getDevice().getDeviceLabel();
                     if (deviceId != null) {
-                        try {
-                            VerisureBatteryStatusDTO[] batteryStatusThingArray = getJSONVerisureAPI(BATTERY_STATUS,
-                                    VerisureBatteryStatusDTO[].class);
-                            VerisureBatteryStatusDTO batteryStatus = getBatteryStatus(deviceId,
-                                    batteryStatusThingArray);
-                            if (batteryStatus != null) {
-                                logger.debug("REST Response ({})", batteryStatus);
-                                dThing.setBatteryStatus(batteryStatus);
-                            }
-                        } catch (ExecutionException | InterruptedException | TimeoutException | JsonSyntaxException e) {
-                            logger.warn("Failed to query for door&window status: {}", e.getMessage());
-                        }
+                        dThing.setBattery(batteryStatus.get(VerisureThingConfiguration.normalizeDeviceId(deviceId)));
                         // Set location
                         dThing.setLocation(doorWindow.getDevice().getArea());
                         notifyListenersIfChanged(dThing, installation, deviceId);
@@ -868,7 +1216,7 @@ public class VerisureSession {
                 + "($giid: String!) {\n installation(giid: $giid) {\n broadband {\n testDate\n isBroadbandConnected\n __typename\n }\n __typename\n}\n}\n";
 
         String queryQLBroadbandConnection = createOperationJSON(operation, variables, query);
-        logger.debug("Quering API for broadband connection status");
+        logger.debug("Querying API for broadband connection status");
 
         try {
             VerisureThingDTO thing = postJSONVerisureAPI(url, queryQLBroadbandConnection,
@@ -893,7 +1241,7 @@ public class VerisureSession {
                 + "($giid: String!) {\ninstallation(giid: $giid) {\n userTrackings {\n isCallingUser\n webAccount\n status\n xbnContactId\n currentLocationName\n deviceId\n name\n currentLocationTimestamp\n deviceName\n currentLocationId\n __typename\n}\n __typename\n}\n}\n";
 
         String queryQLUserPresence = createOperationJSON(operation, variables, query);
-        logger.debug("Quering API for user presence status");
+        logger.debug("Querying API for user presence status");
 
         try {
             VerisureUserPresencesDTO thing = postJSONVerisureAPI(url, queryQLUserPresence,
@@ -933,7 +1281,7 @@ public class VerisureSession {
                 + "($giid: String!) {\n installation(giid: $giid) {\n mice {\n device {\n deviceLabel\n area\n gui {\n support\n __typename\n}\n __typename\n}\n type\n detections {\n count\n gatewayTime\n nodeTime\n duration\n __typename\n}\n __typename\n}\n __typename\n}\n}\n";
 
         String queryQLMiceDetection = createOperationJSON(operation, variables, query);
-        logger.debug("Quering API for mice detection status");
+        logger.debug("Querying API for mice detection status");
 
         try {
             VerisureMiceDetectionDTO thing = postJSONVerisureAPI(url, queryQLMiceDetection,
@@ -983,7 +1331,7 @@ public class VerisureSession {
                 + "($giid: String!, $offset: Int!, $pagesize: Int!, $eventCategories: [String], $fromDate: String, $toDate: String, $eventContactIds: [String]) {\n installation(giid: $giid) {\n eventLog(offset: $offset, pagesize: $pagesize, eventCategories: $eventCategories, eventContactIds: $eventContactIds, fromDate: $fromDate, toDate: $toDate) {\n moreDataAvailable\n pagedList {\n device {\n deviceLabel\n area\n gui {\n label\n __typename\n }\n __typename\n }\n gatewayArea\n eventType\n eventCategory\n eventSource\n eventId\n eventTime\n userName\n armState\n userType\n climateValue\n sensorType\n eventCount\n  __typename\n }\n __typename\n }\n __typename\n }\n}\n";
 
         String queryQLEventLog = createOperationJSON(operation, variables, query);
-        logger.debug("Quering API for event log status");
+        logger.debug("Querying API for event log status");
 
         try {
             VerisureEventLogDTO thing = postJSONVerisureAPI(url, queryQLEventLog, VerisureEventLogDTO.class);
@@ -997,7 +1345,8 @@ public class VerisureSession {
         }
     }
 
-    private synchronized void updateGatewayStatus(VerisureInstallation installation) {
+    private synchronized void updateGatewayStatus(VerisureInstallation installation,
+            @Nullable VerisureInstallationInfoDTO installationInfo) {
         BigDecimal installationId = installation.getInstallationId();
         String url = START_GRAPHQL;
         String operation = "communicationState";
@@ -1008,7 +1357,7 @@ public class VerisureSession {
                 + "($giid: String!) {\n installation(giid: $giid) {\n communicationState {\n hardwareCarrierType\n result\n mediaType\n device {\n deviceLabel\n area\n gui {\n label\n __typename\n }\n __typename\n }\n testDate\n __typename\n }\n __typename\n }\n}";
 
         String queryQLEventLog = createOperationJSON(operation, variables, query);
-        logger.debug("Quering API for gateway status");
+        logger.debug("Querying API for gateway status");
 
         try {
             VerisureGatewayDTO thing = postJSONVerisureAPI(url, queryQLEventLog, VerisureGatewayDTO.class);
@@ -1019,6 +1368,12 @@ public class VerisureSession {
                 if (!communicationStateList.isEmpty()) {
                     String deviceId = communicationStateList.get(0).getDevice().getDeviceLabel();
                     if (deviceId != null) {
+                        if (installationInfo != null) {
+                            thing.setFirmware(
+                                    installationInfo
+                                            .getRunningFirmware(VerisureThingConfiguration.normalizeDeviceId(deviceId)),
+                                    installationInfo.getLatestFirmware());
+                        }
                         notifyListenersIfChanged(thing, installation, deviceId);
                     }
                 }
@@ -1063,7 +1418,6 @@ public class VerisureSession {
     }
 
     private static class OperationDTO {
-
         @SuppressWarnings("unused")
         private @Nullable String operationName;
         @SuppressWarnings("unused")
@@ -1084,8 +1438,7 @@ public class VerisureSession {
         }
     }
 
-    public static class VariablesDTO {
-
+    private static class VariablesDTO {
         @SuppressWarnings("unused")
         private boolean hideNotifications;
         @SuppressWarnings("unused")
@@ -1119,11 +1472,56 @@ public class VerisureSession {
     }
 
     private class PostToAPIException extends Exception {
-
         private static final long serialVersionUID = 1L;
 
         public PostToAPIException(String message) {
             super(message);
+        }
+    }
+
+    private SwitchableCookieStore cookieStore() {
+        return (SwitchableCookieStore) httpClient.getHttpCookieStore();
+    }
+
+    /**
+     * Jetty 12 cannot replace the cookie store of a started client, so {@link VerisureHandlerFactory} installs this
+     * store before starting the client and the session switches the store it delegates to.
+     */
+    @NonNullByDefault({})
+    static class SwitchableCookieStore implements HttpCookieStore {
+        private volatile HttpCookieStore delegate = new HttpCookieStore.Default();
+
+        HttpCookieStore getDelegate() {
+            return delegate;
+        }
+
+        void setDelegate(HttpCookieStore delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public boolean add(URI uri, HttpCookie cookie) {
+            return delegate.add(uri, cookie);
+        }
+
+        @Override
+        public List<HttpCookie> all() {
+            return delegate.all();
+        }
+
+        @Override
+        public List<HttpCookie> match(URI uri) {
+            return delegate.match(uri);
+        }
+
+        @Override
+        public boolean remove(URI uri, HttpCookie cookie) {
+            return delegate.remove(uri, cookie);
+        }
+
+        @Override
+        public boolean clear() {
+            return delegate.clear();
         }
     }
 }

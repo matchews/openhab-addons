@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -43,7 +43,6 @@ import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.ChannelUID;
-import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.binding.BaseBridgeHandler;
 import org.openhab.core.thing.binding.ThingHandlerService;
@@ -150,6 +149,7 @@ public abstract class VelbusBridgeHandler extends BaseBridgeHandler {
         if (timeUpdateJob != null) {
             timeUpdateJob.cancel(true);
         }
+        this.timeUpdateJob = null;
         disconnect();
     }
 
@@ -161,41 +161,41 @@ public abstract class VelbusBridgeHandler extends BaseBridgeHandler {
 
             alarmClock.setLocal(false);
 
-            switch (channelUID.getId()) {
-                case CHANNEL_BRIDGE_CLOCK_ALARM1_ENABLED:
-                case CHANNEL_BRIDGE_CLOCK_ALARM2_ENABLED: {
+            switch (channelUID.getIdWithoutGroup()) {
+                case CHANNEL_CLOCK_ALARM1_ENABLED:
+                case CHANNEL_CLOCK_ALARM2_ENABLED: {
                     if (command instanceof OnOffType) {
                         boolean enabled = command == OnOffType.ON;
                         alarmClock.setEnabled(enabled);
                     }
                     break;
                 }
-                case CHANNEL_BRIDGE_CLOCK_ALARM1_WAKEUP_HOUR:
-                case CHANNEL_BRIDGE_CLOCK_ALARM2_WAKEUP_HOUR: {
+                case CHANNEL_CLOCK_ALARM1_WAKEUP_HOUR:
+                case CHANNEL_CLOCK_ALARM2_WAKEUP_HOUR: {
                     if (command instanceof DecimalType decimalCommand) {
                         byte wakeupHour = decimalCommand.byteValue();
                         alarmClock.setWakeupHour(wakeupHour);
                     }
                     break;
                 }
-                case CHANNEL_BRIDGE_CLOCK_ALARM1_WAKEUP_MINUTE:
-                case CHANNEL_BRIDGE_CLOCK_ALARM2_WAKEUP_MINUTE: {
+                case CHANNEL_CLOCK_ALARM1_WAKEUP_MINUTE:
+                case CHANNEL_CLOCK_ALARM2_WAKEUP_MINUTE: {
                     if (command instanceof DecimalType decimalCommand) {
                         byte wakeupMinute = decimalCommand.byteValue();
                         alarmClock.setWakeupMinute(wakeupMinute);
                     }
                     break;
                 }
-                case CHANNEL_BRIDGE_CLOCK_ALARM1_BEDTIME_HOUR:
-                case CHANNEL_BRIDGE_CLOCK_ALARM2_BEDTIME_HOUR: {
+                case CHANNEL_CLOCK_ALARM1_BEDTIME_HOUR:
+                case CHANNEL_CLOCK_ALARM2_BEDTIME_HOUR: {
                     if (command instanceof DecimalType decimalCommand) {
                         byte bedTimeHour = decimalCommand.byteValue();
                         alarmClock.setBedtimeHour(bedTimeHour);
                     }
                     break;
                 }
-                case CHANNEL_BRIDGE_CLOCK_ALARM1_BEDTIME_MINUTE:
-                case CHANNEL_BRIDGE_CLOCK_ALARM2_BEDTIME_MINUTE: {
+                case CHANNEL_CLOCK_ALARM1_BEDTIME_MINUTE:
+                case CHANNEL_CLOCK_ALARM2_BEDTIME_MINUTE: {
                     if (command instanceof DecimalType decimalCommand) {
                         byte bedTimeMinute = decimalCommand.byteValue();
                         alarmClock.setBedtimeMinute(bedTimeMinute);
@@ -210,15 +210,17 @@ public abstract class VelbusBridgeHandler extends BaseBridgeHandler {
                 lastUpdateAlarm2TimeMillis = System.currentTimeMillis();
             }
 
-            VelbusSetLocalClockAlarmPacket packet = new VelbusSetLocalClockAlarmPacket((byte) 0x00, alarmNumber,
-                    alarmClock);
-            byte[] packetBytes = packet.getBytes();
+            if (!alarmClock.hasDefaultValues()) {
+                VelbusSetLocalClockAlarmPacket packet = new VelbusSetLocalClockAlarmPacket((byte) 0x00, alarmNumber,
+                        alarmClock);
+                byte[] packetBytes = packet.getBytes();
 
-            // Schedule the send of the packet to see if there is another update in less than 10 secondes (reduce
-            // flooding of the bus)
-            scheduler.schedule(() -> {
-                sendAlarmPacket(alarmNumber, packetBytes);
-            }, DELAY_SEND_CLOCK_ALARM_UPDATE, TimeUnit.MILLISECONDS);
+                // Schedule the send of the packet to see if there is another update in less than 10 secondes (reduce
+                // flooding of the bus)
+                scheduler.schedule(() -> {
+                    sendAlarmPacket(alarmNumber, packetBytes);
+                }, DELAY_SEND_CLOCK_ALARM_UPDATE, TimeUnit.MILLISECONDS);
+            }
         } else {
             logger.debug("The command '{}' is not supported by this handler.", command.getClass());
         }
@@ -311,8 +313,7 @@ public abstract class VelbusBridgeHandler extends BaseBridgeHandler {
     }
 
     protected void onConnectionLost() {
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                "A network communication error occurred.");
+        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "A network communication error occurred.");
         disconnect();
         startReconnectionHandler();
     }
@@ -381,35 +382,22 @@ public abstract class VelbusBridgeHandler extends BaseBridgeHandler {
     }
 
     protected boolean isAlarmClockChannel(ChannelUID channelUID) {
-        switch (channelUID.getId()) {
-            case CHANNEL_BRIDGE_CLOCK_ALARM1_ENABLED:
-            case CHANNEL_BRIDGE_CLOCK_ALARM1_WAKEUP_HOUR:
-            case CHANNEL_BRIDGE_CLOCK_ALARM1_WAKEUP_MINUTE:
-            case CHANNEL_BRIDGE_CLOCK_ALARM1_BEDTIME_HOUR:
-            case CHANNEL_BRIDGE_CLOCK_ALARM1_BEDTIME_MINUTE:
-            case CHANNEL_BRIDGE_CLOCK_ALARM2_ENABLED:
-            case CHANNEL_BRIDGE_CLOCK_ALARM2_WAKEUP_HOUR:
-            case CHANNEL_BRIDGE_CLOCK_ALARM2_WAKEUP_MINUTE:
-            case CHANNEL_BRIDGE_CLOCK_ALARM2_BEDTIME_HOUR:
-            case CHANNEL_BRIDGE_CLOCK_ALARM2_BEDTIME_MINUTE:
-                return true;
-        }
-        return false;
+        return CHANNEL_GROUP_BRIDGE_CLOCK_ALARM.equals(channelUID.getGroupId());
     }
 
     protected byte determineAlarmNumber(ChannelUID channelUID) {
-        switch (channelUID.getId()) {
-            case CHANNEL_BRIDGE_CLOCK_ALARM1_ENABLED:
-            case CHANNEL_BRIDGE_CLOCK_ALARM1_WAKEUP_HOUR:
-            case CHANNEL_BRIDGE_CLOCK_ALARM1_WAKEUP_MINUTE:
-            case CHANNEL_BRIDGE_CLOCK_ALARM1_BEDTIME_HOUR:
-            case CHANNEL_BRIDGE_CLOCK_ALARM1_BEDTIME_MINUTE:
+        switch (channelUID.getIdWithoutGroup()) {
+            case CHANNEL_CLOCK_ALARM1_ENABLED:
+            case CHANNEL_CLOCK_ALARM1_WAKEUP_HOUR:
+            case CHANNEL_CLOCK_ALARM1_WAKEUP_MINUTE:
+            case CHANNEL_CLOCK_ALARM1_BEDTIME_HOUR:
+            case CHANNEL_CLOCK_ALARM1_BEDTIME_MINUTE:
                 return 1;
-            case CHANNEL_BRIDGE_CLOCK_ALARM2_ENABLED:
-            case CHANNEL_BRIDGE_CLOCK_ALARM2_WAKEUP_HOUR:
-            case CHANNEL_BRIDGE_CLOCK_ALARM2_WAKEUP_MINUTE:
-            case CHANNEL_BRIDGE_CLOCK_ALARM2_BEDTIME_HOUR:
-            case CHANNEL_BRIDGE_CLOCK_ALARM2_BEDTIME_MINUTE:
+            case CHANNEL_CLOCK_ALARM2_ENABLED:
+            case CHANNEL_CLOCK_ALARM2_WAKEUP_HOUR:
+            case CHANNEL_CLOCK_ALARM2_WAKEUP_MINUTE:
+            case CHANNEL_CLOCK_ALARM2_BEDTIME_HOUR:
+            case CHANNEL_CLOCK_ALARM2_BEDTIME_MINUTE:
                 return 2;
         }
 

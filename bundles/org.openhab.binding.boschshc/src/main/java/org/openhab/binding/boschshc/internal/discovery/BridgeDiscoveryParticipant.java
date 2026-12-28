@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -23,19 +23,21 @@ import javax.jmdns.ServiceInfo;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
 import org.openhab.binding.boschshc.internal.devices.BoschSHCBindingConstants;
 import org.openhab.binding.boschshc.internal.devices.bridge.BoschHttpClient;
+import org.openhab.binding.boschshc.internal.devices.bridge.BridgeHandler;
 import org.openhab.binding.boschshc.internal.devices.bridge.dto.PublicInformation;
 import org.openhab.core.cache.ExpiringCacheMap;
 import org.openhab.core.config.discovery.DiscoveryResult;
 import org.openhab.core.config.discovery.DiscoveryResultBuilder;
 import org.openhab.core.config.discovery.mdns.MDNSDiscoveryParticipant;
 import org.openhab.core.io.net.http.HttpClientFactory;
+import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingTypeUID;
 import org.openhab.core.thing.ThingUID;
 import org.osgi.service.component.annotations.Activate;
@@ -77,7 +79,7 @@ public class BridgeDiscoveryParticipant implements MDNSDiscoveryParticipant {
     @Activate
     public BridgeDiscoveryParticipant(@Reference HttpClientFactory httpClientFactory) {
         // create http client upfront to later request public information from SHC
-        SslContextFactory sslContextFactory = new SslContextFactory.Client.Client(true); // Accept all certificates
+        SslContextFactory.Client sslContextFactory = new SslContextFactory.Client(true); // Accept all certificates
         sslContextFactory.setTrustAll(true);
         sslContextFactory.setValidateCerts(false);
         sslContextFactory.setValidatePeerCerts(false);
@@ -145,9 +147,14 @@ public class BridgeDiscoveryParticipant implements MDNSDiscoveryParticipant {
 
         return DiscoveryResultBuilder.create(uid)
                 .withLabel("Bosch Smart Home Controller (" + publicInformation.shcIpAddress + ")")
-                .withProperty("ipAddress", publicInformation.shcIpAddress)
-                .withProperty("shcGeneration", publicInformation.shcGeneration)
-                .withProperty("apiVersions", publicInformation.apiVersions).withTTL(TTL_SECONDS).build();
+                // note: the IP address will become a configuration parameter, not a thing property
+                // refer to https://github.com/openhab/openhab-addons/pull/18391#discussion_r1997703718 for more details
+                .withProperty(BridgeHandler.CONFIGURATION_PARAMETER_IP_ADDRESS, publicInformation.shcIpAddress)
+                .withProperty(Thing.PROPERTY_MAC_ADDRESS, publicInformation.macAddress)
+                .withProperty(BridgeHandler.THING_PROPERTY_SHC_GENERATION, publicInformation.shcGeneration)
+                .withProperty(BridgeHandler.THING_PROPERTY_API_VERSIONS,
+                        publicInformation.getApiVersionsAsCommaSeparatedList())
+                .withRepresentationProperty(Thing.PROPERTY_MAC_ADDRESS).withTTL(TTL_SECONDS).build();
     }
 
     private @Nullable String getFirstIPAddress(ServiceInfo serviceInfo) {
@@ -186,8 +193,11 @@ public class BridgeDiscoveryParticipant implements MDNSDiscoveryParticipant {
             @Nullable
             PublicInformation publicInformation = getOrComputePublicInformation(ipAddress);
             if (publicInformation != null) {
-                String resolvedIpAddress = publicInformation.shcIpAddress;
-                return new ThingUID(BoschSHCBindingConstants.THING_TYPE_SHC, resolvedIpAddress.replace('.', '-'));
+                String macAddress = publicInformation.macAddress;
+                if (macAddress == null) {
+                    return null;
+                }
+                return new ThingUID(BoschSHCBindingConstants.THING_TYPE_SHC, macAddress.replace("-", ""));
             }
         }
         return null;

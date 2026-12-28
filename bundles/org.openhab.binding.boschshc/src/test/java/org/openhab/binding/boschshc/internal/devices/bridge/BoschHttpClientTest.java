@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,10 +12,13 @@
  */
 package org.openhab.binding.boschshc.internal.devices.bridge;
 
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.core.StringStartsWith.startsWith;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -23,9 +26,10 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
+import org.eclipse.jetty.client.ContentResponse;
+import org.eclipse.jetty.client.Request;
 import org.eclipse.jetty.http.HttpMethod;
+import org.eclipse.jetty.io.Content;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -57,9 +61,17 @@ class BoschHttpClientTest {
 
     @BeforeEach
     void beforeEach() throws PairingFailedException {
-        SslContextFactory sslFactory = new BoschSslUtil("127.0.0.1").getSslContextFactory();
+        SslContextFactory.Client sslFactory = new BoschSslUtil("127.0.0.1").getSslContextFactory();
         httpClient = new BoschHttpClient("127.0.0.1", "dummy", sslFactory);
         assertNotNull(httpClient);
+    }
+
+    @Test
+    void usesGivenSslContextFactory() throws PairingFailedException {
+        SslContextFactory.Client sslFactory = new BoschSslUtil("127.0.0.1").getSslContextFactory();
+        BoschHttpClient client = new BoschHttpClient("127.0.0.1", "dummy", sslFactory);
+
+        assertSame(sslFactory, client.getSslContextFactory());
     }
 
     @Test
@@ -99,6 +111,13 @@ class BoschHttpClientTest {
     void getServiceStateUrlForUserState() {
         assertEquals("https://127.0.0.1:8444/smarthome/userdefinedstates/testDevice/state",
                 httpClient.getServiceStateUrl("testService", "testDevice", UserStateServiceState.class));
+    }
+
+    @Test
+    void getServiceStateUrlForChildDevice() {
+        assertEquals(
+                "https://127.0.0.1:8444/smarthome/devices/hdm:ZigBee:70ac08fffe5294ea%233/services/PowerSwitch/state",
+                httpClient.getServiceStateUrl("PowerSwitch", "hdm:ZigBee:70ac08fffe5294ea#3"));
     }
 
     @Test
@@ -171,22 +190,22 @@ class BoschHttpClientTest {
     }
 
     @Test
-    void createRequestWithObject() {
+    void createRequestWithObject() throws IOException {
         UserStateServiceState userState = new UserStateServiceState();
         userState.setState(true);
         Request request = httpClient.createRequest("https://127.0.0.1", HttpMethod.GET, userState);
         assertNotNull(request);
-        assertEquals("true", StandardCharsets.UTF_8.decode(request.getContent().iterator().next()).toString());
+        assertEquals("true", Content.Source.asString(request.getBody(), StandardCharsets.UTF_8));
     }
 
     @Test
-    void createRequestForUserDefinedState() {
+    void createRequestForUserDefinedState() throws IOException {
         BinarySwitchServiceState binarySwitchState = new BinarySwitchServiceState();
         binarySwitchState.on = true;
         Request request = httpClient.createRequest("https://127.0.0.1", HttpMethod.GET, binarySwitchState);
         assertNotNull(request);
         assertEquals("{\"on\":true,\"stateType\":\"binarySwitchState\",\"@type\":\"binarySwitchState\"}",
-                StandardCharsets.UTF_8.decode(request.getContent().iterator().next()).toString());
+                Content.Source.asString(request.getBody(), StandardCharsets.UTF_8));
     }
 
     @Test
@@ -270,8 +289,7 @@ class BoschHttpClientTest {
         when(response.getContentAsString()).thenReturn("{\"@type\": \"JsonRestExceptionResponseEntity}");
         ExecutionException e = assertThrows(ExecutionException.class,
                 () -> httpClient.sendRequest(request, SubscribeResult.class, sr -> false, null));
-        assertEquals(
-                "Received invalid content in response, expected type org.openhab.binding.boschshc.internal.devices.bridge.dto.SubscribeResult: com.google.gson.stream.MalformedJsonException: Unterminated string at line 1 column 44 path $.@type",
-                e.getMessage());
+        assertThat(e.getMessage(), startsWith(
+                "Received invalid content in response, expected type org.openhab.binding.boschshc.internal.devices.bridge.dto.SubscribeResult:"));
     }
 }

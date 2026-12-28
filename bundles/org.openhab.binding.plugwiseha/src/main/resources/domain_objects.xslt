@@ -75,6 +75,12 @@
                     <xsl:apply-templates select="@*|node()"/>
                 </xsl:copy>
             </xsl:for-each>
+
+            <xsl:for-each select="cumulative_log">            
+                <xsl:copy>                
+                    <xsl:apply-templates select="@*|node()"/>
+                </xsl:copy>
+            </xsl:for-each>
         </xsl:template>
 
         <xsl:template match="appliance/location">
@@ -93,6 +99,15 @@
             </xsl:element>
         </xsl:template>
 
+        <xsl:template match="logs/cumulative_log/period">    
+            <xsl:element name="measurement_date">
+                <xsl:value-of select="measurement/@log_date"/>
+            </xsl:element>
+            <xsl:element name="measurement">
+                <xsl:value-of select="measurement/text()"/>
+            </xsl:element>
+        </xsl:template>
+
         <xsl:template match="*[name() = 'location' or name()='appliance']/actuator_functionalities">
             <xsl:for-each select="./*">
                 <xsl:element name="actuator_functionality">
@@ -101,6 +116,11 @@
                             <xsl:when test="local-name()='relay_functionality'">
                                 <xsl:element name="type">
                                     <xsl:text>relay</xsl:text>
+                                </xsl:element>
+                            </xsl:when>
+                            <xsl:when test="local-name()='thermostat_functionality'">
+                                <xsl:element name="type">
+                                    <xsl:text>thermostat</xsl:text>
                                 </xsl:element>
                             </xsl:when>
                             <xsl:otherwise>

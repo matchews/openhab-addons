@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -23,8 +23,10 @@ import java.util.function.Supplier;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.boschshc.internal.devices.bridge.BridgeHandler;
+import org.openhab.binding.boschshc.internal.devices.bridge.dto.Message;
 import org.openhab.binding.boschshc.internal.exceptions.BoschSHCException;
 import org.openhab.binding.boschshc.internal.services.AbstractBoschSHCService;
+import org.openhab.binding.boschshc.internal.services.AbstractStatelessBoschSHCDeviceService;
 import org.openhab.binding.boschshc.internal.services.AbstractStatelessBoschSHCService;
 import org.openhab.binding.boschshc.internal.services.AbstractStatelessBoschSHCServiceWithRequestBody;
 import org.openhab.binding.boschshc.internal.services.BoschSHCService;
@@ -49,6 +51,7 @@ import com.google.gson.JsonElement;
  * @author Stefan Kästle - Initial contribution
  * @author Christian Oeing - refactorings of e.g. server registration
  * @author David Pace - Handler abstraction
+ * @author David Pace - Support for child device updates
  */
 @NonNullByDefault
 public abstract class BoschSHCHandler extends BaseThingHandler {
@@ -121,7 +124,7 @@ public abstract class BoschSHCHandler extends BaseThingHandler {
         try {
             this.initializeServices();
         } catch (BoschSHCException e) {
-            this.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, e.getMessage());
+            this.updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, e.getMessage());
             return;
         }
 
@@ -154,7 +157,7 @@ public abstract class BoschSHCHandler extends BaseThingHandler {
      * @param stateData Current state of device service. Serialized as JSON.
      */
     public void processUpdate(String serviceName, @Nullable JsonElement stateData) {
-        // Check services of device to correctly
+        // Find service(s) with the specified name and propagate new state to them
         for (DeviceService<? extends BoschSHCServiceState> deviceService : this.services) {
             BoschSHCService<? extends BoschSHCServiceState> service = deviceService.service;
             if (serviceName.equals(service.getServiceName())) {
@@ -164,10 +167,31 @@ public abstract class BoschSHCHandler extends BaseThingHandler {
     }
 
     /**
+     * Processes an update for a logical child device.
+     * 
+     * @param childDeviceId the ID of the logical child device
+     * @param serviceName the name of the service this update is targeted at
+     * @param stateData the new service state serialized as JSON
+     */
+    public void processChildUpdate(String childDeviceId, String serviceName, @Nullable JsonElement stateData) {
+        // default implementation is empty, subclasses may override
+    }
+
+    /**
+     * Processes a device-specific message from the Bosch Smart Home Controller.
+     * 
+     * @param message the message published by the controller
+     */
+    public void processMessage(Message message) {
+        // default implementation is empty, subclasses may override
+    }
+
+    /**
      * Use this method to register all services of the device with
      * {@link #registerService(BoschSHCService, Consumer, Collection, boolean)}.
      */
     protected void initializeServices() throws BoschSHCException {
+        // default implementation is empty, subclasses may override
     }
 
     /**
@@ -207,11 +231,11 @@ public abstract class BoschSHCHandler extends BaseThingHandler {
             BridgeHandler bridgeHandler = this.getBridgeHandler();
             return bridgeHandler.getState(deviceId, stateName, classOfT);
         } catch (TimeoutException | ExecutionException | BoschSHCException e) {
-            this.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
+            this.updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
                     String.format("Error when trying to refresh state from service %s: %s", stateName, e.getMessage()));
             return null;
         } catch (InterruptedException e) {
-            this.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
+            this.updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
                     String.format("Interrupted refresh state from service %s: %s", stateName, e.getMessage()));
             Thread.currentThread().interrupt();
             return null;
@@ -365,8 +389,9 @@ public abstract class BoschSHCHandler extends BaseThingHandler {
     }
 
     /**
-     * Updates the state of a device service.
-     * Sets the status of the device to offline if setting the state fails.
+     * Updates the state of a device service using a HTTP <code>PUT</code> request.
+     * <p>
+     * Sets the status of the device to <code>OFFLINE</code> if setting the state fails.
      *
      * @param <TService> Type of service.
      * @param <TState> Type of service state.
@@ -377,19 +402,44 @@ public abstract class BoschSHCHandler extends BaseThingHandler {
             TService service, TState state) {
         try {
             service.setState(state);
-        } catch (TimeoutException | ExecutionException e) {
-            this.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, String.format(
-                    "Error when trying to update state for service %s: %s", service.getServiceName(), e.getMessage()));
+        } catch (TimeoutException | ExecutionException | BoschSHCException e) {
+            this.updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, String.format(
+                    "Error while trying to update state for service %s: %s", service.getServiceName(), e.getMessage()));
         } catch (InterruptedException e) {
-            this.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, String
-                    .format("Interrupted update state for service %s: %s", service.getServiceName(), e.getMessage()));
             Thread.currentThread().interrupt();
+            this.updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, String
+                    .format("Interrupted state update for service %s: %s", service.getServiceName(), e.getMessage()));
+        }
+    }
+
+    /**
+     * Updates the state of a device service using a HTTP <code>POST</code> request.
+     * <p>
+     * Sets the status of the device to <code>OFFLINE</code> if setting the state fails.
+     * 
+     * @param <TService> Type of service.
+     * @param <TState> Type of service state.
+     * @param service Service to set state for.
+     * @param state State to set.
+     */
+    protected <TService extends AbstractStatelessBoschSHCDeviceService<TState>, TState extends BoschSHCServiceState> void postState(
+            TService service, TState state) {
+        try {
+            service.setState(state);
+        } catch (TimeoutException | ExecutionException e) {
+            this.updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, String.format(
+                    "Error while trying to post state for service %s: %s", service.getServiceName(), e.getMessage()));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            this.updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, String
+                    .format("Interrupted state update for service %s: %s", service.getServiceName(), e.getMessage()));
         }
     }
 
     /**
      * Lets a service handle a received command.
-     * Sets the status of the device to offline if handling the command fails.
+     * <p>
+     * Sets the status of the device to <code>OFFLINE</code> if handling the command fails.
      *
      * @param <TService> Type of service.
      * @param <TState> Type of service state.
@@ -406,7 +456,7 @@ public abstract class BoschSHCHandler extends BaseThingHandler {
                 this.updateServiceState(service, state);
             }
         } catch (BoschSHCException e) {
-            this.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
+            this.updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
                     String.format("Error when service %s should handle command %s: %s", service.getServiceName(),
                             command.getClass().getName(), e.getMessage()));
         }
@@ -414,7 +464,8 @@ public abstract class BoschSHCHandler extends BaseThingHandler {
 
     /**
      * Requests a service to refresh its state.
-     * Sets the device offline if request fails.
+     * <p>
+     * Sets the device <code>OFFLINE</code> if request fails.
      *
      * @param <TService> Type of service.
      * @param <TState> Type of service state.
@@ -425,11 +476,11 @@ public abstract class BoschSHCHandler extends BaseThingHandler {
         try {
             service.refreshState();
         } catch (TimeoutException | ExecutionException | BoschSHCException e) {
-            this.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
+            this.updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
                     String.format("Error when trying to refresh state from service %s: %s", service.getServiceName(),
                             e.getMessage()));
         } catch (InterruptedException e) {
-            this.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, String
+            this.updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, String
                     .format("Interrupted refresh state from service %s: %s", service.getServiceName(), e.getMessage()));
             Thread.currentThread().interrupt();
         }
@@ -457,11 +508,11 @@ public abstract class BoschSHCHandler extends BaseThingHandler {
         try {
             service.postAction();
         } catch (ExecutionException | TimeoutException e) {
-            this.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
+            this.updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
                     String.format("Error while triggering action %s", service.getEndpoint()));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            this.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
+            this.updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
                     String.format("Error while triggering action %s", service.getEndpoint()));
         }
     }
@@ -479,11 +530,11 @@ public abstract class BoschSHCHandler extends BaseThingHandler {
         try {
             service.postAction(request);
         } catch (ExecutionException | TimeoutException e) {
-            this.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
+            this.updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
                     String.format("Error while triggering action %s", service.getEndpoint()));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            this.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
+            this.updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
                     String.format("Error while triggering action %s", service.getEndpoint()));
         }
     }

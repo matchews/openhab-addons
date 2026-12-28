@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -15,14 +15,14 @@ package org.openhab.binding.tellstick.internal.handler;
 import static org.openhab.binding.tellstick.internal.TellstickBindingConstants.*;
 
 import java.math.BigDecimal;
-import java.time.ZoneId;
-import java.time.ZonedDateTime;
-import java.util.Calendar;
+import java.time.Instant;
 
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.tellstick.internal.TellstickBindingConstants;
-import org.openhab.binding.tellstick.internal.live.xml.DataTypeValue;
-import org.openhab.binding.tellstick.internal.live.xml.TellstickNetSensor;
-import org.openhab.binding.tellstick.internal.live.xml.TellstickNetSensorEvent;
+import org.openhab.binding.tellstick.internal.live.dto.DataTypeValue;
+import org.openhab.binding.tellstick.internal.live.dto.TellstickNetSensor;
+import org.openhab.binding.tellstick.internal.live.dto.TellstickNetSensorEvent;
 import org.openhab.binding.tellstick.internal.local.dto.LocalDataTypeValueDTO;
 import org.openhab.binding.tellstick.internal.local.dto.TellstickLocalSensorDTO;
 import org.openhab.binding.tellstick.internal.local.dto.TellstickLocalSensorEventDTO;
@@ -60,13 +60,14 @@ import org.tellstick.enums.DeviceType;
  *
  * @author Jarle Hjortland - Initial contribution
  */
+@NonNullByDefault
 public class TelldusDevicesHandler extends BaseThingHandler implements DeviceStatusListener {
 
     private Logger logger = LoggerFactory.getLogger(TelldusDevicesHandler.class);
-    private String deviceId;
+    private @Nullable String deviceId;
     private Boolean isDimmer = Boolean.FALSE;
     private int resend = 1;
-    private TelldusBridgeHandler bridgeHandler = null;
+    private @Nullable TelldusBridgeHandler bridgeHandler;
     private final ChannelUID stateChannel;
     private final ChannelUID dimChannel;
     private final ChannelUID humidityChannel;
@@ -132,7 +133,7 @@ public class TelldusDevicesHandler extends BaseThingHandler implements DeviceSta
                 }
             } catch (TellstickException e) {
                 logger.debug("Failed to send command to tellstick", e);
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
             }
         } else {
             logger.warn("Setting of channel {} not possible. Read-only", channelUID);
@@ -166,11 +167,10 @@ public class TelldusDevicesHandler extends BaseThingHandler implements DeviceSta
             if (bridge != null) {
                 bridgeStatusChanged(bridge.getStatusInfo());
             } else {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "No bridge defined");
+                logger.debug("Bridge unavailable while initializing Thing: {}", thing.getUID());
             }
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "Missing serialNumber configuration");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Missing serialNumber configuration");
         }
     }
 
@@ -205,16 +205,16 @@ public class TelldusDevicesHandler extends BaseThingHandler implements DeviceSta
                             logger.warn(
                                     "Could not find {}, please make sure it is defined and that telldus service is running",
                                     deviceId);
-                            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR);
+                            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR);
                         }
                     }
                 }
             } catch (Exception e) {
                 logger.warn("Failed to init device {}", deviceId, e);
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.HANDLER_INITIALIZING_ERROR);
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR);
             }
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE);
+            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE);
         }
     }
 
@@ -227,7 +227,7 @@ public class TelldusDevicesHandler extends BaseThingHandler implements DeviceSta
         super.dispose();
     }
 
-    private Device getDevice(TelldusBridgeHandler tellHandler, String deviceId) {
+    private @Nullable Device getDevice(TelldusBridgeHandler tellHandler, @Nullable String deviceId) {
         Device dev = null;
         if (deviceId != null) {
             if (isSensor()) {
@@ -269,7 +269,7 @@ public class TelldusDevicesHandler extends BaseThingHandler implements DeviceSta
         }
     }
 
-    private synchronized TelldusBridgeHandler getTellstickBridgeHandler() {
+    private @Nullable synchronized TelldusBridgeHandler getTellstickBridgeHandler() {
         if (this.bridgeHandler == null) {
             logger.debug("No available bridge handler found for {} bridge {} .", deviceId, getBridge());
         }
@@ -292,10 +292,7 @@ public class TelldusDevicesHandler extends BaseThingHandler implements DeviceSta
             } else {
                 logger.debug("Unhandled Device {}.", device.getDeviceType());
             }
-            Calendar cal = Calendar.getInstance();
-            cal.setTimeInMillis(event.getTimestamp());
-            updateState(timestampChannel,
-                    new DateTimeType(ZonedDateTime.ofInstant(cal.toInstant(), ZoneId.systemDefault())));
+            updateState(timestampChannel, new DateTimeType(Instant.ofEpochMilli(event.getTimestamp())));
         }
     }
 
@@ -406,24 +403,25 @@ public class TelldusDevicesHandler extends BaseThingHandler implements DeviceSta
         }
     }
 
-    private void updateDeviceState(Device device) {
+    private void updateDeviceState(@Nullable Device device) {
         if (device != null) {
             logger.debug("Updating state of {} {} ({}) id: {}", device.getDeviceType(), device.getName(),
                     device.getUUId(), getThing().getUID());
             TelldusBridgeHandler bridgeHandler = getTellstickBridgeHandler();
             State st = null;
-            if (bridgeHandler != null && bridgeHandler.getController() != null) {
-                st = bridgeHandler.getController().calcState(device);
+            TelldusDeviceController controller = null;
+            if (bridgeHandler != null && (controller = bridgeHandler.getController()) != null) {
+                st = controller.calcState(device);
             }
-            if (st != null && bridgeHandler != null) {
-                BigDecimal dimValue = bridgeHandler.getController().calcDimValue(device);
+            if (st != null && controller != null) {
+                BigDecimal dimValue = controller.calcDimValue(device);
                 updateState(stateChannel, st);
                 if (device instanceof DimmableDevice) {
                     updateState(dimChannel, new PercentType(dimValue));
                 }
                 updateStatus(ThingStatus.ONLINE);
             } else {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE);
+                updateStatus(ThingStatusDetail.BRIDGE_OFFLINE);
             }
         } else {
             updateStatus(ThingStatus.REMOVED);

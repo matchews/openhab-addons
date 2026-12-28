@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -103,20 +103,19 @@ public class IntesisHomeHandler extends BaseThingHandler {
         updateStatus(ThingStatus.UNKNOWN);
         config = getConfigAs(IntesisHomeConfiguration.class);
         if (config.ipAddress.isEmpty() && config.password.isEmpty()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "IP-Address and password not set");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "IP-Address and password not set");
             return;
         } else if (config.ipAddress.isEmpty()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "IP-Address not set");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "IP-Address not set");
             return;
         } else if (config.password.isEmpty()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "Password not set");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Password not set");
             return;
         } else {
-            logger.trace("trying to log in - current session ID: {}", sessionId);
-            login();
-
             // start background initialization:
             scheduler.submit(() -> {
+                logger.trace("initialize() - trying to log in");
+                login();
                 populateProperties();
                 // query available dataPoints and build dynamic channels
                 postRequestInSession(sessionId -> "{\"command\":\"getavailabledatapoints\",\"data\":{\"sessionID\":\""
@@ -136,7 +135,10 @@ public class IntesisHomeHandler extends BaseThingHandler {
             this.refreshJob = null;
         }
 
-        logout(sessionId);
+        // start background dispose:
+        scheduler.submit(() -> {
+            logout();
+        });
     }
 
     @Override
@@ -230,7 +232,7 @@ public class IntesisHomeHandler extends BaseThingHandler {
                     Data data = gson.fromJson(resp.data, Data.class);
                     ResponseError error = gson.fromJson(resp.error, ResponseError.class);
                     if (error != null) {
-                        logger.debug("Login - Error: {}", error);
+                        logger.debug("login() - error: {}", error);
                     }
                     if (data != null) {
                         Id id = gson.fromJson(data.id, Id.class);
@@ -239,19 +241,25 @@ public class IntesisHomeHandler extends BaseThingHandler {
                         }
                     }
                 });
-        logger.trace("Login - received session ID: {}", sessionId);
+        logger.trace("login() - received session ID: {}", sessionId);
         if (sessionId != null && !sessionId.isEmpty()) {
             updateStatus(ThingStatus.ONLINE);
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "SessionId not received");
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "SessionId not received");
             sessionId = "";
         }
         return sessionId;
     }
 
-    public @Nullable String logout(String sessionId) {
-        String contentString = "{\"command\":\"logout\",\"data\":{\"sessionID\":\"" + sessionId + "\"}}";
-        return api.postRequest(config.ipAddress, contentString);
+    public @Nullable String logout() {
+        if (!sessionId.isEmpty()) { // we have a running session
+            String contentString = "{\"command\":\"logout\",\"data\":{\"sessionID\":\"" + sessionId + "\"}}";
+            logger.trace("logout() - session ID: {}", sessionId);
+            sessionId = ""; // not really necessary as it is called after dispose(), so sessionID is not used anympre,
+                            // but it is a cleaner way
+            return api.postRequest(config.ipAddress, contentString);
+        }
+        return null;
     }
 
     public void populateProperties() {
@@ -300,10 +308,16 @@ public class IntesisHomeHandler extends BaseThingHandler {
     }
 
     public void addChannel(String channelId, String itemType, @Nullable final Collection<String> options) {
+        addChannel(channelId, null, itemType, options != null ? new ArrayList<>(options) : null);
+    }
+
+    public void addChannel(String channelId, @Nullable String channelTypeId, String itemType,
+            @Nullable final Collection<String> options) {
         if (thing.getChannel(channelId) == null) {
             logger.trace("Channel '{}' for UID to be added", channelId);
             ThingBuilder thingBuilder = editThing();
-            final ChannelTypeUID channelTypeUID = new ChannelTypeUID(BINDING_ID, channelId);
+            final ChannelTypeUID channelTypeUID = new ChannelTypeUID(BINDING_ID,
+                    channelTypeId != null ? channelTypeId : channelId);
             Channel channel = ChannelBuilder.create(new ChannelUID(getThing().getUID(), channelId), itemType)
                     .withType(channelTypeUID).withKind(ChannelKind.STATE).build();
             thingBuilder.withChannel(channel);
@@ -333,8 +347,7 @@ public class IntesisHomeHandler extends BaseThingHandler {
                     if (resp.success) {
                         handler.accept(resp);
                     } else {
-                        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                                "Request unsuccessful");
+                        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Request unsuccessful");
                         ResponseError respError = gson.fromJson(resp.error, ResponseError.class);
                         if (respError != null) {
                             logger.warn("postRequest failed - respErrorCode: {} / respErrorMessage: {} / retry {}",
@@ -351,10 +364,10 @@ public class IntesisHomeHandler extends BaseThingHandler {
                     }
                 }
             } else {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "No Response");
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "No Response");
             }
         } catch (JsonSyntaxException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
         }
     }
 
@@ -466,9 +479,9 @@ public class IntesisHomeHandler extends BaseThingHandler {
                                     addChannel(channelId, itemType, null);
                                     break;
                                 case 14:
-                                    channelId = CHANNEL_TYPE_ERRORSTATUS;
+                                    channelId = CHANNEL_ID_ERRORSTATUS;
                                     itemType = "Switch";
-                                    addChannel(channelId, itemType, null);
+                                    addChannel(channelId, CHANNEL_TYPE_ERRORSTATUS_SWITCH, itemType, null);
                                     break;
                                 case 15:
                                     channelId = CHANNEL_TYPE_ERRORCODE;
@@ -486,7 +499,7 @@ public class IntesisHomeHandler extends BaseThingHandler {
                 }
             }
         } catch (JsonSyntaxException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
         }
         logger.trace("Start Refresh Job");
         refreshJob = scheduler.scheduleWithFixedDelay(this::getAllUidValues, 0, config.pollingInterval,
@@ -576,7 +589,7 @@ public class IntesisHomeHandler extends BaseThingHandler {
                                 updateState(CHANNEL_TYPE_AMBIENTTEMP, stateValue);
                                 break;
                             case 14:
-                                updateState(CHANNEL_TYPE_ERRORSTATUS,
+                                updateState(CHANNEL_ID_ERRORSTATUS,
                                         OnOffType.from(!"0".equals(String.valueOf(element.value))));
                                 break;
                             case 15:
@@ -592,7 +605,7 @@ public class IntesisHomeHandler extends BaseThingHandler {
                 }
             }
         } catch (JsonSyntaxException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
         }
     }
 }

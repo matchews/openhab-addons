@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -71,7 +71,7 @@ public class FeicanHandler extends BaseThingHandler {
                 handleString(channelUID, stringCommand);
             }
         } catch (IOException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, e.getMessage());
+            updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, e.getMessage());
         }
     }
 
@@ -79,14 +79,19 @@ public class FeicanHandler extends BaseThingHandler {
     public void initialize() {
         final FeicanConfiguration config = getConfigAs(FeicanConfiguration.class);
 
+        if (config.ipAddress.isBlank()) {
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/configuration-ip-address-not-set");
+            return;
+        }
+
         logger.debug("Initializing Feican Wifi RGWB Bulb on IP address {}", config.ipAddress);
         try {
             connection = new Connection(config.ipAddress);
             updateStatus(ThingStatus.ONLINE);
         } catch (UnknownHostException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, e.getMessage());
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, e.getMessage());
         } catch (SocketException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
         }
     }
 

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -21,14 +21,14 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import javax.ws.rs.core.UriBuilder;
-
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.eclipse.jetty.http.HttpMethod;
 import org.openhab.binding.netatmo.internal.api.data.NetatmoConstants.FeatureArea;
 import org.openhab.binding.netatmo.internal.api.data.NetatmoConstants.Scope;
 import org.openhab.binding.netatmo.internal.handler.ApiBridgeHandler;
+
+import jakarta.ws.rs.core.UriBuilder;
 
 /**
  * Base class for all various rest managers
@@ -56,6 +56,15 @@ public abstract class RestManager {
         return executeUri(uriBuilder, HttpMethod.POST, clazz, payload, payload == null ? null : CONTENT_APP_JSON);
     }
 
+    protected <T extends ApiResponse<?>> T put(UriBuilder uriBuilder, Class<T> clazz, @Nullable String payload)
+            throws NetatmoException {
+        return executeUri(uriBuilder, HttpMethod.PUT, clazz, payload, payload == null ? null : CONTENT_APP_JSON);
+    }
+
+    protected <T extends ApiResponse<?>> T delete(UriBuilder uriBuilder, Class<T> clazz) throws NetatmoException {
+        return executeUri(uriBuilder, HttpMethod.DELETE, clazz, null, null);
+    }
+
     protected <T> T post(URI uri, Class<T> clazz, Map<String, String> entries) throws NetatmoException {
         return apiBridge.executeUri(uri, POST, clazz, toRequest(entries), CONTENT_APP_FORM, 3);
     }
@@ -65,14 +74,14 @@ public abstract class RestManager {
         URI uri = uriBuilder.build();
         T response = apiBridge.executeUri(uri, method, clazz, payload, contentType, 3);
         if (response instanceof ApiResponse.Ok apiResponseOk && apiResponseOk.failed()) {
-            throw new NetatmoException("Command failed : %s for uri : %s", response.getStatus(), uri.toString());
+            throw new NetatmoException("Command failed: %s for uri: %s", response.getStatus(), uri.toString());
         }
         return response;
     }
 
     private static UriBuilder appendParams(UriBuilder builder, @Nullable Object... params) {
         if (params.length % 2 != 0) {
-            throw new IllegalArgumentException("appendParams : params count must be even");
+            throw new IllegalArgumentException("appendParams: params count must be even");
         }
         for (int i = 0; i < params.length; i += 2) {
             Object param1 = params[i];
@@ -82,7 +91,7 @@ public abstract class RestManager {
                     builder.queryParam(query, param2);
                 }
             } else {
-                throw new IllegalArgumentException("appendParams : even parameters must be Strings");
+                throw new IllegalArgumentException("appendParams: even parameters must be Strings");
             }
         }
         return builder;
@@ -90,7 +99,7 @@ public abstract class RestManager {
 
     protected static UriBuilder getApiBaseBuilder(String... paths) {
         UriBuilder builder = UriBuilder.fromUri(URL_API);
-        Stream.of(paths).forEach(path -> builder.path(path));
+        Stream.of(paths).forEach(builder::path);
         return builder;
     }
 

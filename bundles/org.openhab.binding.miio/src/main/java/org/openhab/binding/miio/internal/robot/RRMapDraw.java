@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -275,7 +275,8 @@ public class RRMapDraw {
                 noGo.lineTo(x2, y2);
                 noGo.lineTo(x3, y3);
                 noGo.lineTo(x, y);
-                g2d.setColor(drawOptions.getColorNoGoZones());
+                g2d.setColor(area.getKey() == RRMapFileParser.EXT_ZONES ? drawOptions.getColorExtZones()
+                        : drawOptions.getColorNoGoZones());
                 g2d.fill(noGo);
                 g2d.setColor(area.getKey() == 9 ? Color.RED : Color.WHITE);
                 g2d.draw(noGo);
@@ -417,7 +418,7 @@ public class RRMapDraw {
         g2d.drawString(message, textPos, height - offset * scale - stringHeight / 2);
     }
 
-    private @Nullable String getAvailableFont(String[] preferedFonts) {
+    private @Nullable String getAvailableFont(String[] preferredFonts) {
         final GraphicsEnvironment gEv = GraphicsEnvironment.getLocalGraphicsEnvironment();
         if (gEv == null) {
             return null;
@@ -426,10 +427,10 @@ public class RRMapDraw {
         if (fonts.length == 0) {
             return null;
         }
-        for (int j = 0; j < preferedFonts.length; j++) {
+        for (int j = 0; j < preferredFonts.length; j++) {
             for (int i = 0; i < fonts.length; i++) {
-                if (fonts[i].equalsIgnoreCase(preferedFonts[j])) {
-                    return preferedFonts[j];
+                if (fonts[i].equalsIgnoreCase(preferredFonts[j])) {
+                    return preferredFonts[j];
                 }
             }
         }

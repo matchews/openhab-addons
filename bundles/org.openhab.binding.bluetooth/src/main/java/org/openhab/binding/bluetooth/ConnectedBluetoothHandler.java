@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -42,7 +42,7 @@ import org.slf4j.LoggerFactory;
  * @author Kai Kreuzer - Initial contribution and API
  */
 @NonNullByDefault
-public class ConnectedBluetoothHandler extends BeaconBluetoothHandler {
+public abstract class ConnectedBluetoothHandler extends BeaconBluetoothHandler {
 
     private final Logger logger = LoggerFactory.getLogger(ConnectedBluetoothHandler.class);
     private @Nullable Future<?> reconnectJob;
@@ -93,7 +93,8 @@ public class ConnectedBluetoothHandler extends BeaconBluetoothHandler {
             reconnectJob = connectionTaskExecutor.scheduleWithFixedDelay(() -> {
                 try {
                     if (device.getConnectionState() != ConnectionState.CONNECTED) {
-                        if (device.connect()) {
+                        device.connect();
+                        if (device.awaitConnection(30, TimeUnit.SECONDS)) {
                             if (!alwaysConnected) {
                                 cancel(reconnectJob, false);
                                 reconnectJob = null;
@@ -110,7 +111,7 @@ public class ConnectedBluetoothHandler extends BeaconBluetoothHandler {
                             logger.debug("Error while discovering services");
                         }
                     }
-                } catch (RuntimeException ex) {
+                } catch (RuntimeException | InterruptedException ex) {
                     logger.warn("Unexpected error occurred", ex);
                 }
             }, 0, 30, TimeUnit.SECONDS);
@@ -166,7 +167,7 @@ public class ConnectedBluetoothHandler extends BeaconBluetoothHandler {
                 throw new ConnectionException("Failed to start connecting");
             }
         }
-        if (!device.awaitConnection(1, TimeUnit.SECONDS)) {
+        if (!device.awaitConnection(30, TimeUnit.SECONDS)) {
             throw new TimeoutException("Connection attempt timeout.");
         }
         if (!device.isServicesDiscovered()) {
@@ -217,7 +218,7 @@ public class ConnectedBluetoothHandler extends BeaconBluetoothHandler {
                         return;
                     }
                     if (th instanceof TimeoutException) {
-                        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, th.getMessage());
+                        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, th.getMessage());
                     }
                     if (!alwaysConnected) {
                         scheduleDisconnect();
@@ -274,11 +275,11 @@ public class ConnectedBluetoothHandler extends BeaconBluetoothHandler {
                 if (device.getConnectionState() == ConnectionState.CONNECTED) {
                     updateStatus(ThingStatus.ONLINE);
                 } else {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.NONE, "Device is not connected.");
+                    updateStatus(ThingStatus.OFFLINE, "Device is not connected.");
                 }
             }
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR);
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR);
         }
     }
 
@@ -310,7 +311,7 @@ public class ConnectedBluetoothHandler extends BeaconBluetoothHandler {
             case DISCONNECTED:
                 cancel(pendingDisconnect, false);
                 if (alwaysConnected) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR);
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR);
                 }
                 break;
             default:
@@ -322,7 +323,7 @@ public class ConnectedBluetoothHandler extends BeaconBluetoothHandler {
     public void onCharacteristicUpdate(BluetoothCharacteristic characteristic, byte[] value) {
         super.onCharacteristicUpdate(characteristic, value);
         if (logger.isDebugEnabled()) {
-            logger.debug("Recieved update {} to characteristic {} of device {}", HexUtils.bytesToHex(value),
+            logger.debug("Received update {} to characteristic {} of device {}", HexUtils.bytesToHex(value),
                     characteristic.getUuid(), address);
         }
     }

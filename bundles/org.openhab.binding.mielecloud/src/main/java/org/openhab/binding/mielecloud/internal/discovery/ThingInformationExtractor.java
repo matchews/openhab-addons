@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -14,6 +14,7 @@ package org.openhab.binding.mielecloud.internal.discovery;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -49,7 +50,8 @@ public final class ThingInformationExtractor {
         propertyMap.put(Thing.PROPERTY_MODEL_ID, getModelId(deviceState));
         propertyMap.put(MieleCloudBindingConstants.CONFIG_PARAM_DEVICE_IDENTIFIER, deviceState.getDeviceIdentifier());
 
-        if (MieleCloudBindingConstants.THING_TYPE_HOB.equals(thingTypeUid)) {
+        if (MieleCloudBindingConstants.THING_TYPE_HOB.equals(thingTypeUid)
+                || MieleCloudBindingConstants.THING_TYPE_HOB_WITH_VAPOR_EXTRACTION.equals(thingTypeUid)) {
             deviceState.getPlateStepCount().ifPresent(plateCount -> propertyMap
                     .put(MieleCloudBindingConstants.PROPERTY_PLATE_COUNT, plateCount.toString()));
         }
@@ -58,11 +60,11 @@ public final class ThingInformationExtractor {
     }
 
     private static String getSerialNumber(DeviceState deviceState) {
-        return deviceState.getFabNumber().orElse(deviceState.getDeviceIdentifier());
+        return Objects.requireNonNull(deviceState.getFabNumber().orElse(deviceState.getDeviceIdentifier()));
     }
 
     private static String getModelId(DeviceState deviceState) {
-        return getDeviceAndTechType(deviceState).orElse("Unknown");
+        return Objects.requireNonNull(getDeviceAndTechType(deviceState).orElse("Unknown"));
     }
 
     /**

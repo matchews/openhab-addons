@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -38,13 +38,13 @@ import org.openhab.core.auth.client.oauth2.OAuthResponseException;
 import org.openhab.core.common.ThreadPoolManager;
 import org.openhab.core.config.core.ConfigurableService;
 import org.openhab.core.config.core.Configuration;
-import org.openhab.core.voice.RecognitionStartEvent;
-import org.openhab.core.voice.RecognitionStopEvent;
-import org.openhab.core.voice.STTListener;
-import org.openhab.core.voice.STTService;
-import org.openhab.core.voice.STTServiceHandle;
-import org.openhab.core.voice.SpeechRecognitionErrorEvent;
-import org.openhab.core.voice.SpeechRecognitionEvent;
+import org.openhab.core.voice.stt.RecognitionStartEvent;
+import org.openhab.core.voice.stt.RecognitionStopEvent;
+import org.openhab.core.voice.stt.STTListener;
+import org.openhab.core.voice.stt.STTService;
+import org.openhab.core.voice.stt.STTServiceHandle;
+import org.openhab.core.voice.stt.SpeechRecognitionErrorEvent;
+import org.openhab.core.voice.stt.SpeechRecognitionEvent;
 import org.osgi.framework.Constants;
 import org.osgi.service.cm.ConfigurationAdmin;
 import org.osgi.service.component.annotations.Activate;
@@ -117,6 +117,9 @@ public class GoogleSTTService implements STTService {
     protected void modified(Map<String, Object> config) {
         this.config = new Configuration(config).as(GoogleSTTConfiguration.class);
         updateConfig();
+        if (this.config.clientId.isBlank() && this.config.clientSecret.isBlank()) {
+            oAuthFactory.deleteServiceAndAccessToken(SERVICE_PID);
+        }
     }
 
     @Deactivate
@@ -150,10 +153,9 @@ public class GoogleSTTService implements STTService {
     }
 
     @Override
-    public STTServiceHandle recognize(STTListener sttListener, AudioStream audioStream, Locale locale,
-            Set<String> set) {
+    public STTServiceHandle recognize(STTListener sttListener, AudioStream audioStream, Locale locale) {
         AtomicBoolean aborted = new AtomicBoolean(false);
-        backgroundRecognize(sttListener, audioStream, aborted, locale, set);
+        backgroundRecognize(sttListener, audioStream, aborted, locale);
         return new STTServiceHandle() {
             @Override
             public void abort() {
@@ -215,7 +217,7 @@ public class GoogleSTTService implements STTService {
     }
 
     private Future<?> backgroundRecognize(STTListener sttListener, AudioStream audioStream, AtomicBoolean aborted,
-            Locale locale, Set<String> set) {
+            Locale locale) {
         Credentials credentials = getCredentials();
         return executor.submit(() -> {
             logger.debug("Background recognize starting");
@@ -405,10 +407,8 @@ public class GoogleSTTService implements STTService {
                 String transcript = transcriptBuilder.toString();
                 if (!transcript.isBlank()) {
                     sttListener.sttEventReceived(new SpeechRecognitionEvent(transcript, averageConfidence));
-                } else if (!config.noResultsMessage.isBlank()) {
-                    sttListener.sttEventReceived(new SpeechRecognitionErrorEvent(config.noResultsMessage));
                 } else {
-                    sttListener.sttEventReceived(new SpeechRecognitionErrorEvent("No results"));
+                    sttListener.sttEventReceived(new SpeechRecognitionErrorEvent(config.noResultsMessage));
                 }
             }
         }
@@ -418,13 +418,7 @@ public class GoogleSTTService implements STTService {
             logger.warn("Recognition error: ", t);
             if (!aborted.getAndSet(true)) {
                 sttListener.sttEventReceived(new RecognitionStopEvent());
-                if (!config.errorMessage.isBlank()) {
-                    sttListener.sttEventReceived(new SpeechRecognitionErrorEvent(config.errorMessage));
-                } else {
-                    String errorMessage = t.getMessage();
-                    sttListener.sttEventReceived(
-                            new SpeechRecognitionErrorEvent(errorMessage != null ? errorMessage : "Unknown error"));
-                }
+                sttListener.sttEventReceived(new SpeechRecognitionErrorEvent(config.errorMessage));
             }
         }
 

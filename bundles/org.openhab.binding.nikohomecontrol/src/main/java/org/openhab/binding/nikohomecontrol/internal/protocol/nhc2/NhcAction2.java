@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -35,9 +35,9 @@ public class NhcAction2 extends NhcAction {
     private final Logger logger = LoggerFactory.getLogger(NhcAction2.class);
 
     private volatile boolean booleanState;
-    private String deviceType;
-    private String deviceTechnology;
-    private String deviceModel;
+    private final String deviceType;
+    private final String deviceTechnology;
+    private final String deviceModel;
 
     NhcAction2(String id, String name, String deviceType, String deviceTechnology, String deviceModel,
             @Nullable String location, ActionType type, NikoHomeControlCommunication nhcComm) {
@@ -59,7 +59,7 @@ public class NhcAction2 extends NhcAction {
     }
 
     @Override
-    public int getState() {
+    public long getState() {
         return booleanState ? state : 0;
     }
 
@@ -97,7 +97,7 @@ public class NhcAction2 extends NhcAction {
      *            rollershutter action: between 0 and 100
      */
     @Override
-    public void setState(int state) {
+    public void setState(long state) {
         this.state = state;
         if (getType().equals(ActionType.DIMMER)) { // for dimmers, only send the update to the event
                                                    // handler if on

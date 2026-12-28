@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -15,6 +15,8 @@ package org.openhab.binding.homeconnect.internal.client;
 import static org.openhab.binding.homeconnect.internal.HomeConnectBindingConstants.*;
 import static org.openhab.binding.homeconnect.internal.client.HttpHelper.*;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -25,14 +27,13 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-import javax.ws.rs.core.HttpHeaders;
-
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.StringContentProvider;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.StringRequestContent;
+import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
 import org.openhab.binding.homeconnect.internal.client.exception.ApplianceOfflineException;
@@ -46,6 +47,7 @@ import org.openhab.binding.homeconnect.internal.client.model.HomeAppliance;
 import org.openhab.binding.homeconnect.internal.client.model.HomeConnectRequest;
 import org.openhab.binding.homeconnect.internal.client.model.HomeConnectResponse;
 import org.openhab.binding.homeconnect.internal.client.model.Option;
+import org.openhab.binding.homeconnect.internal.client.model.PowerStateAccess;
 import org.openhab.binding.homeconnect.internal.client.model.Program;
 import org.openhab.binding.homeconnect.internal.configuration.ApiBridgeConfiguration;
 import org.openhab.core.auth.client.oauth2.OAuthClientService;
@@ -53,6 +55,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 /**
@@ -325,6 +328,53 @@ public class HomeConnectApiClient {
     }
 
     /**
+     * Provides information on whether the power state of device can be set or only read.
+     *
+     * @param haId home appliance id
+     * @return {@link PowerStateAccess}
+     * @throws CommunicationException API communication exception
+     * @throws AuthorizationException oAuth authorization exception
+     * @throws ApplianceOfflineException appliance is not connected to the cloud
+     */
+    public PowerStateAccess getPowerStateAccess(String haId)
+            throws CommunicationException, AuthorizationException, ApplianceOfflineException {
+        String powerStateSettings = getRaw(haId, BASE_PATH + haId + "/settings/" + SETTING_POWER_STATE);
+
+        /***
+         * Example response:
+         * {
+         * "data": {
+         * "key": "BSH.Common.Setting.PowerState",
+         * "value": "BSH.Common.EnumType.PowerState.Off",
+         * "type": "BSH.Common.EnumType.PowerState",
+         * "constraints": {
+         * "allowedvalues": [
+         * "BSH.Common.EnumType.PowerState.Off",
+         * "BSH.Common.EnumType.PowerState.On"
+         * ],
+         * "default": "BSH.Common.EnumType.PowerState.On",
+         * "access": "readWrite"
+         * }
+         * }
+         * }
+         */
+
+        if (powerStateSettings != null) {
+            JsonObject responseObject = parseString(powerStateSettings).getAsJsonObject();
+            JsonObject data = responseObject.getAsJsonObject("data");
+            JsonElement jsonConstraints = data.get("constraints");
+            if (jsonConstraints.isJsonObject()) {
+                JsonElement jsonAccess = jsonConstraints.getAsJsonObject().get("access");
+                if (jsonAccess.isJsonPrimitive()) {
+                    return PowerStateAccess.fromString(jsonAccess.getAsString());
+                }
+            }
+        }
+
+        return PowerStateAccess.READ_ONLY;
+    }
+
+    /**
      * Set power state of device.
      *
      * @param haId home appliance id
@@ -467,6 +517,48 @@ public class HomeConnectApiClient {
     }
 
     /**
+     * Get battery level of device.
+     *
+     * @param haId home appliance id
+     * @return {@link Data}
+     * @throws CommunicationException API communication exception
+     * @throws AuthorizationException oAuth authorization exception
+     * @throws ApplianceOfflineException appliance is not connected to the cloud
+     */
+    public Data getBatteryLevel(String haId)
+            throws CommunicationException, AuthorizationException, ApplianceOfflineException {
+        return getStatus(haId, STATUS_BATTERY_LEVEL);
+    }
+
+    /**
+     * Get current map of cleaning robot.
+     *
+     * @param haId home appliance id
+     * @return {@link Data}
+     * @throws CommunicationException API communication exception
+     * @throws AuthorizationException oAuth authorization exception
+     * @throws ApplianceOfflineException appliance is not connected to the cloud
+     */
+    public Data getCurrentMap(String haId)
+            throws CommunicationException, AuthorizationException, ApplianceOfflineException {
+        return getSetting(haId, SETTING_CURRENT_MAP);
+    }
+
+    /**
+     * Set current map of cleaning robot.
+     *
+     * @param haId home appliance id
+     * @param map map value (e.g. ConsumerProducts.CleaningRobot.EnumType.AvailableMaps.Map1)
+     * @throws CommunicationException API communication exception
+     * @throws AuthorizationException oAuth authorization exception
+     * @throws ApplianceOfflineException appliance is not connected to the cloud
+     */
+    public void setCurrentMap(String haId, String map)
+            throws CommunicationException, AuthorizationException, ApplianceOfflineException {
+        putSettings(haId, new Data(SETTING_CURRENT_MAP, map, null));
+    }
+
+    /**
      * Get operation state of device.
      *
      * @param haId home appliance id
@@ -603,6 +695,21 @@ public class HomeConnectApiClient {
         sendDelete(haId, BASE_PATH + haId + "/programs/active");
     }
 
+    /**
+     * Send a command to the active program.
+     *
+     * @param haId home appliance id
+     * @param commandKey the command key (e.g. BSH.Common.Command.PauseCommand)
+     * @throws CommunicationException API communication exception
+     * @throws AuthorizationException oAuth authorization exception
+     * @throws ApplianceOfflineException appliance is not connected to the cloud
+     */
+    public void putCommand(String haId, String commandKey)
+            throws CommunicationException, AuthorizationException, ApplianceOfflineException {
+        putData(haId, BASE_PATH + haId + "/commands/" + commandKey, new Data(commandKey, Boolean.TRUE.toString(), null),
+                VALUE_TYPE_BOOLEAN);
+    }
+
     public List<AvailableProgram> getPrograms(String haId)
             throws CommunicationException, AuthorizationException, ApplianceOfflineException {
         return getAvailablePrograms(haId, BASE_PATH + haId + "/programs");
@@ -706,8 +813,9 @@ public class HomeConnectApiClient {
 
     public String putRaw(String haId, String path, String requestBodyPayload)
             throws CommunicationException, AuthorizationException, ApplianceOfflineException {
-        Request request = createRequest(HttpMethod.PUT, path).content(new StringContentProvider(requestBodyPayload),
-                BSH_JSON_V1);
+        Request request = createRequest(HttpMethod.PUT, path);
+        request.headers(headers -> headers.put(HttpHeader.CONTENT_TYPE, BSH_JSON_V1));
+        request.body(new StringRequestContent(requestBodyPayload));
         try {
             ContentResponse response = sendRequest(request, apiBridgeConfiguration.getClientId());
             checkResponseCode(HttpStatus.NO_CONTENT_204, request, response, haId, requestBodyPayload);
@@ -818,8 +926,9 @@ public class HomeConnectApiClient {
         dataObject.add("data", innerObject);
         String requestBodyPayload = dataObject.toString();
 
-        Request request = createRequest(HttpMethod.PUT, path).content(new StringContentProvider(requestBodyPayload),
-                BSH_JSON_V1);
+        Request request = createRequest(HttpMethod.PUT, path);
+        request.headers(headers -> headers.put(HttpHeader.CONTENT_TYPE, BSH_JSON_V1));
+        request.body(new StringRequestContent(requestBodyPayload));
         try {
             ContentResponse response = sendRequest(request, apiBridgeConfiguration.getClientId());
             checkResponseCode(HttpStatus.NO_CONTENT_204, request, response, haId, requestBodyPayload);
@@ -861,8 +970,9 @@ public class HomeConnectApiClient {
 
         String requestBodyPayload = dataObject.toString();
 
-        Request request = createRequest(HttpMethod.PUT, path).content(new StringContentProvider(requestBodyPayload),
-                BSH_JSON_V1);
+        Request request = createRequest(HttpMethod.PUT, path);
+        request.headers(headers -> headers.put(HttpHeader.CONTENT_TYPE, BSH_JSON_V1));
+        request.body(new StringRequestContent(requestBodyPayload));
         try {
             ContentResponse response = sendRequest(request, apiBridgeConfiguration.getClientId());
             checkResponseCode(HttpStatus.NO_CONTENT_204, request, response, haId, requestBodyPayload);
@@ -902,8 +1012,8 @@ public class HomeConnectApiClient {
             trackAndLogApiRequest(haId, request, requestPayload, response, responseBody);
 
             responseBody = responseBody == null ? "" : responseBody;
-            if (code == HttpStatus.CONFLICT_409 && responseBody.toLowerCase().contains("error")
-                    && responseBody.toLowerCase().contains("offline")) {
+            if (code == HttpStatus.CONFLICT_409 && responseBody.toLowerCase(DEFAULT_LOCALE).contains("error")
+                    && responseBody.toLowerCase(DEFAULT_LOCALE).contains("offline")) {
                 throw new ApplianceOfflineException(code, message, responseBody);
             } else {
                 throw new CommunicationException(code, message, responseBody);
@@ -1030,9 +1140,24 @@ public class HomeConnectApiClient {
 
     private Request createRequest(HttpMethod method, String path)
             throws AuthorizationException, CommunicationException {
-        return client.newRequest(apiUrl + path)
-                .header(HttpHeaders.AUTHORIZATION, getAuthorizationHeader(oAuthClientService))
-                .header(HttpHeaders.ACCEPT, BSH_JSON_V1).method(method).timeout(REQUEST_TIMEOUT_SEC, TimeUnit.SECONDS);
+        URI target;
+        try {
+            target = new URI(path);
+        } catch (URISyntaxException e) {
+            throw new CommunicationException("Invalid Home Connect API path", e);
+        }
+        if (!path.startsWith("/") || path.startsWith("//") || target.getRawFragment() != null) {
+            throw new CommunicationException("Expected a Home Connect API path");
+        }
+
+        String authorizationHeader = getAuthorizationHeader(oAuthClientService);
+        Request request = client.newRequest(apiUrl).path(path).followRedirects(false).method(method)
+                .timeout(REQUEST_TIMEOUT_SEC, TimeUnit.SECONDS);
+        request.headers(headers -> {
+            headers.put(HttpHeader.AUTHORIZATION, authorizationHeader);
+            headers.put(HttpHeader.ACCEPT, BSH_JSON_V1);
+        });
+        return request;
     }
 
     private void trackAndLogApiRequest(@Nullable String haId, Request request, @Nullable String requestBody,
@@ -1081,7 +1206,7 @@ public class HomeConnectApiClient {
 
     private void trackApiRequest(HomeConnectRequest homeConnectRequest,
             @Nullable HomeConnectResponse homeConnectResponse) {
-        communicationQueue.add(new ApiRequest(ZonedDateTime.now(), homeConnectRequest, homeConnectResponse));
+        communicationQueue.add(new ApiRequest(ZonedDateTime.now(ZONE_ID), homeConnectRequest, homeConnectResponse));
     }
 
     private HomeConnectRequest map(Request request, @Nullable String requestBody) {

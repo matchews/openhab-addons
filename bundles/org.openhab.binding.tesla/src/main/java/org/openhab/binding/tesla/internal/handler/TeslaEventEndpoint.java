@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -20,16 +20,16 @@ import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.websocket.api.Callback;
 import org.eclipse.jetty.websocket.api.Session;
 import org.eclipse.jetty.websocket.api.StatusCode;
-import org.eclipse.jetty.websocket.api.WebSocketListener;
-import org.eclipse.jetty.websocket.api.WebSocketPingPongListener;
 import org.eclipse.jetty.websocket.client.WebSocketClient;
-import org.openhab.binding.tesla.internal.protocol.Event;
+import org.openhab.binding.tesla.internal.protocol.dto.Event;
 import org.openhab.core.io.net.http.WebSocketFactory;
 import org.openhab.core.thing.ThingUID;
 import org.openhab.core.thing.util.ThingWebClientUtil;
@@ -46,7 +46,7 @@ import com.google.gson.Gson;
  *
  * @author Karel Goderis - Initial contribution
  */
-public class TeslaEventEndpoint implements WebSocketListener, WebSocketPingPongListener {
+public class TeslaEventEndpoint implements Session.Listener.AutoDemanding {
 
     private static final int TIMEOUT_MILLISECONDS = 3000;
     private static final int IDLE_TIMEOUT_MILLISECONDS = 30000;
@@ -54,25 +54,20 @@ public class TeslaEventEndpoint implements WebSocketListener, WebSocketPingPongL
     private final Logger logger = LoggerFactory.getLogger(TeslaEventEndpoint.class);
 
     private String endpointId;
-    protected WebSocketFactory webSocketFactory;
 
     private WebSocketClient client;
     private ConnectionState connectionState = ConnectionState.CLOSED;
     private @Nullable Session session;
-    private EventHandler eventHandler;
+    private @Nullable EventHandler eventHandler;
     private final Gson gson = new Gson();
 
     public TeslaEventEndpoint(ThingUID uid, WebSocketFactory webSocketFactory) {
-        try {
-            this.endpointId = "TeslaEventEndpoint-" + uid.getAsString();
+        this.endpointId = "TeslaEventEndpoint-" + uid.getAsString();
 
-            String name = ThingWebClientUtil.buildWebClientConsumerName(uid, null);
-            client = webSocketFactory.createWebSocketClient(name);
-            this.client.setConnectTimeout(TIMEOUT_MILLISECONDS);
-            this.client.setMaxIdleTimeout(IDLE_TIMEOUT_MILLISECONDS);
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
+        String name = ThingWebClientUtil.buildWebClientConsumerName(uid, null);
+        client = webSocketFactory.createWebSocketClient(name);
+        this.client.setConnectTimeout(TIMEOUT_MILLISECONDS);
+        this.client.setIdleTimeout(Duration.ofMillis(IDLE_TIMEOUT_MILLISECONDS));
     }
 
     public void close() {
@@ -108,6 +103,12 @@ public class TeslaEventEndpoint implements WebSocketListener, WebSocketPingPongL
             connectionState = ConnectionState.CONNECTING;
             futureConnect = client.connect(this, endpointURI);
             futureConnect.get(TIMEOUT_MILLISECONDS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            // the event thread is stopped by interrupting it, so the interrupt must reach its loop
+            Thread.currentThread().interrupt();
+            if (futureConnect != null) {
+                futureConnect.cancel(true);
+            }
         } catch (Exception e) {
             logger.error("An exception occurred while connecting the Event Endpoint : '{}'", e.getMessage());
             if (futureConnect != null) {
@@ -117,19 +118,22 @@ public class TeslaEventEndpoint implements WebSocketListener, WebSocketPingPongL
     }
 
     @Override
-    public void onWebSocketConnect(Session session) {
-        logger.debug("{} : Connected to {} with hash {}", endpointId, session.getRemoteAddress().getAddress(),
-                session.hashCode());
+    public void onWebSocketOpen(@Nullable Session session) {
+        logger.debug("{} : Connected to {} with hash {}", endpointId,
+                (session != null) ? session.getRemoteSocketAddress() : "Unknown",
+                (session != null) ? session.hashCode() : -1);
         connectionState = ConnectionState.CONNECTED;
         this.session = session;
     }
 
     public void closeConnection() {
+        Session session = this.session;
         try {
             connectionState = ConnectionState.CLOSING;
             if (session != null && session.isOpen()) {
                 logger.debug("{} : Closing the session", endpointId);
-                session.close(StatusCode.NORMAL, "bye");
+                session.close(StatusCode.NORMAL, "bye", Callback.NOOP);
+                this.session = session;
             }
         } catch (Exception e) {
             logger.error("{} : An exception occurred while closing the session : {}", endpointId, e.getMessage());
@@ -138,19 +142,20 @@ public class TeslaEventEndpoint implements WebSocketListener, WebSocketPingPongL
     }
 
     @Override
-    public void onWebSocketClose(int statusCode, String reason) {
+    public void onWebSocketClose(int statusCode, @Nullable String reason) {
         logger.debug("{} : Closed the session with status {} for reason {}", endpointId, statusCode, reason);
         connectionState = ConnectionState.CLOSED;
         this.session = null;
     }
 
     @Override
-    public void onWebSocketText(String message) {
-        // NoOp
+    public void onWebSocketText(@Nullable String message) {
     }
 
     @Override
-    public void onWebSocketBinary(byte[] payload, int offset, int length) {
+    public void onWebSocketBinary(ByteBuffer payloadBuf, Callback callback) {
+        byte[] payload = new byte[payloadBuf.remaining()];
+        payloadBuf.get(payload);
         BufferedReader in = new BufferedReader(
                 new InputStreamReader(new ByteArrayInputStream(payload), StandardCharsets.UTF_8.newDecoder()
                         .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)));
@@ -158,10 +163,13 @@ public class TeslaEventEndpoint implements WebSocketListener, WebSocketPingPongL
         try {
             while ((str = in.readLine()) != null) {
                 logger.trace("{} : Received raw data '{}'", endpointId, str);
-                if (this.eventHandler != null) {
+                EventHandler eventHandler = this.eventHandler;
+                if (eventHandler != null) {
                     try {
                         Event event = gson.fromJson(str, Event.class);
-                        this.eventHandler.handleEvent(event);
+                        if (event != null) {
+                            eventHandler.handleEvent(event);
+                        }
                     } catch (RuntimeException e) {
                         logger.error("{} : An exception occurred while processing raw data : {}", endpointId,
                                 e.getMessage());
@@ -171,57 +179,52 @@ public class TeslaEventEndpoint implements WebSocketListener, WebSocketPingPongL
         } catch (IOException e) {
             logger.error("{} : An exception occurred while receiving raw data : {}", endpointId, e.getMessage());
         }
+        callback.succeed();
     }
 
     @Override
     public void onWebSocketError(Throwable cause) {
         logger.error("{} : An error occurred in the session : {}", endpointId, cause.getMessage());
+        Session session = this.session;
         if (session != null && session.isOpen()) {
-            session.close(StatusCode.ABNORMAL, "Session Error");
+            session.close(StatusCode.ABNORMAL, "Session Error", Callback.NOOP);
         }
     }
 
-    public void sendMessage(String message) throws IOException {
-        try {
-            if (session != null) {
-                logger.debug("{} : Sending raw data '{}'", endpointId, message);
-                session.getRemote().sendString(message);
-            } else {
-                throw new IOException("Session is not initialized");
-            }
-        } catch (IOException e) {
-            if (session != null && session.isOpen()) {
-                session.close(StatusCode.ABNORMAL, "Send Message Error");
-            }
-            throw e;
+    public void sendMessage(String message) {
+        Session session = this.session;
+        if (session != null) {
+            logger.debug("{} : Sending raw data '{}'", endpointId, message);
+            session.sendText(message, Callback.NOOP);
+        } else {
+            logger.warn("{} : Session is not initialized, cannot send message", endpointId);
         }
     }
 
     public void ping() {
-        try {
-            if (session != null) {
-                ByteBuffer buffer = ByteBuffer.allocate(8).putLong(System.nanoTime()).flip();
-                session.getRemote().sendPing(buffer);
-            }
-        } catch (IOException e) {
-            logger.error("{} : An exception occurred while pinging the remote end : {}", endpointId, e.getMessage());
+        Session session = this.session;
+        if (session != null) {
+            ByteBuffer buffer = ByteBuffer.allocate(8).putLong(System.nanoTime()).flip();
+            session.sendPing(buffer, Callback.NOOP);
         }
     }
 
     @Override
-    public void onWebSocketPing(ByteBuffer payload) {
-        ByteBuffer buffer = ByteBuffer.allocate(8).putLong(System.nanoTime()).flip();
-        try {
-            if (session != null) {
-                session.getRemote().sendPing(buffer);
-            }
-        } catch (IOException e) {
-            logger.error("{} : An exception occurred while processing a ping message : {}", endpointId, e.getMessage());
+    public void onWebSocketPing(@Nullable ByteBuffer payload) {
+        Session session = this.session;
+        if (session != null) {
+            // overriding this method disables Jetty's automatic pong reply
+            session.sendPong(payload != null ? payload : ByteBuffer.allocate(0), Callback.NOOP);
+            ByteBuffer buffer = ByteBuffer.allocate(8).putLong(System.nanoTime()).flip();
+            session.sendPing(buffer, Callback.NOOP);
         }
     }
 
     @Override
-    public void onWebSocketPong(ByteBuffer payload) {
+    public void onWebSocketPong(@Nullable ByteBuffer payload) {
+        if (payload == null) {
+            return;
+        }
         long start = payload.getLong();
         long roundTrip = System.nanoTime() - start;
 

@@ -12,13 +12,13 @@ ThingTypeUID: `account`
 
 ### Generator
 
-A Generator thing represents an individual generator linked to an account bridge. Multiple generators are supported.  
+A Generator thing represents an individual generator linked to an account bridge. Multiple generators are supported.
 
 ThingTypeUID: `generator`
 
 ## Discovery
 
-The MobileLink account bridge must be added manually. Once added, generator things will automatically be added to the inbox.  
+The MobileLink account bridge must be added manually. Once added, generator things will automatically be added to the inbox.
 
 ## Thing Configuration
 
@@ -29,6 +29,12 @@ The MobileLink account bridge must be added manually. Once added, generator thin
 | username        | The user name, typically an email address, used to login to the MobileLink service |
 | password        | The password used to login to the MobileLink service                               |
 | refreshInterval | The frequency to poll for generator updates, minimum duration is 30 seconds        |
+
+**MobileLink accounts must have been migrated to the current Generac/ecobee login.**
+If you have not logged in to the MobileLink app or website recently, do so once before configuring the binding.
+Accounts with multi-factor authentication enabled are not supported.
+If the login asks for a captcha, the bridge goes offline and stops retrying.
+Log in once through the MobileLink app or website, then disable and re-enable the bridge.
 
 ## Channels
 
@@ -54,7 +60,6 @@ All channels are read-only.
 | batteryVoltage       | Number:ElectricPotential    | Battery Voltage                   |
 | hoursOfProtection    | Number:Time                 | Number of Hours of Protection     |
 | signalStrength       | Number:Dimensionless        | Signal Strength                   |
-
 
 ## Full Example
 

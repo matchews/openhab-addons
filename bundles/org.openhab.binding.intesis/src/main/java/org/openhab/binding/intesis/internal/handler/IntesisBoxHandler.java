@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -93,11 +93,8 @@ public class IntesisBoxHandler extends BaseThingHandler implements IntesisBoxCha
         if (!config.ipAddress.isEmpty()) {
             updateStatus(ThingStatus.UNKNOWN);
             scheduler.submit(() -> {
-
-                String readerThreadName = "OH-binding-" + getThing().getUID().getAsString();
-
                 IntesisBoxSocketApi intesisLocalApi = intesisBoxSocketApi = new IntesisBoxSocketApi(config.ipAddress,
-                        config.port, readerThreadName);
+                        config.port, "OH-binding-" + getThing().getUID());
                 intesisLocalApi.addIntesisBoxChangeListener(this);
                 try {
                     intesisLocalApi.openConnection();
@@ -105,14 +102,14 @@ public class IntesisBoxHandler extends BaseThingHandler implements IntesisBoxCha
                     intesisLocalApi.sendLimitsQuery();
                     intesisLocalApi.sendAlive();
                 } catch (IOException e) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
                     return;
                 }
                 updateStatus(ThingStatus.ONLINE);
             });
             pollingTask = scheduler.scheduleWithFixedDelay(this::polling, 3, config.pollingInterval, TimeUnit.SECONDS);
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "No IP address specified)");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "No IP address specified)");
         }
     }
 
@@ -140,7 +137,7 @@ public class IntesisBoxHandler extends BaseThingHandler implements IntesisBoxCha
                 try {
                     api.openConnection();
                 } catch (IOException e) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
                 }
             }
             api.sendAlive();
@@ -177,7 +174,9 @@ public class IntesisBoxHandler extends BaseThingHandler implements IntesisBoxCha
                     if (celsiusTemperature != null) {
                         double doubleValue = celsiusTemperature.doubleValue();
                         logger.trace("targetTemp double value = {}", doubleValue);
-                        doubleValue = Math.max(minTemp, Math.min(maxTemp, doubleValue));
+                        if (maxTemp > minTemp) {
+                            doubleValue = Math.max(minTemp, Math.min(maxTemp, doubleValue));
+                        }
                         value = String.format("%.0f", doubleValue * 10);
                         function = "SETPTEMP";
                         logger.trace("targetTemp raw string = {}", value);
@@ -261,10 +260,9 @@ public class IntesisBoxHandler extends BaseThingHandler implements IntesisBoxCha
                 updateState(CHANNEL_TYPE_ERRORCODE, new StringType(value));
                 break;
             case "ERRSTATUS":
-                updateState(CHANNEL_TYPE_ERRORSTATUS, new StringType(value));
+                updateState(CHANNEL_ID_ERRORSTATUS, new StringType(value));
                 if ("ERR".equals(value)) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                            "device reported an error");
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "device reported an error");
                 }
                 break;
         }
@@ -300,7 +298,7 @@ public class IntesisBoxHandler extends BaseThingHandler implements IntesisBoxCha
                         logger.trace("Property target temperatures {} added", message.getValue());
                         properties.put("targetTemperature limits", "[" + minTemp + "," + maxTemp + "]");
                         addChannel(CHANNEL_TYPE_TARGETTEMP, "Number:Temperature");
-                    } else {
+                    } else if (!message.getLimitsValue().isEmpty()) {
                         switch (function) {
                             case "MODE":
                                 properties.put("supported modes", message.getValue());
@@ -323,6 +321,9 @@ public class IntesisBoxHandler extends BaseThingHandler implements IntesisBoxCha
                                 addChannel(CHANNEL_TYPE_VANESLR, "String");
                                 break;
                         }
+                    } else {
+                        logger.trace("Property {} limits {} not added (due to missing limits)", function,
+                                message.getValue());
                     }
                     updateProperties(properties);
                     break;
@@ -362,7 +363,7 @@ public class IntesisBoxHandler extends BaseThingHandler implements IntesisBoxCha
     @Override
     public void connectionStatusChanged(ThingStatus status, @Nullable String message) {
         if (message != null) {
-            this.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, message);
+            this.updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, message);
         }
         this.updateStatus(status);
     }

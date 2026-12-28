@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -26,9 +26,10 @@ import java.util.function.Supplier;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.fineoffsetweatherstation.internal.Utils;
-import org.openhab.binding.fineoffsetweatherstation.internal.domain.ConversionContext;
+import org.openhab.binding.fineoffsetweatherstation.internal.domain.CodeBinding;
 import org.openhab.binding.fineoffsetweatherstation.internal.domain.DebugDetails;
-import org.openhab.binding.fineoffsetweatherstation.internal.domain.Measurand;
+import org.openhab.binding.fineoffsetweatherstation.internal.domain.MeasurandRegistry;
+import org.openhab.binding.fineoffsetweatherstation.internal.domain.ParserCustomizationType;
 import org.openhab.binding.fineoffsetweatherstation.internal.domain.Protocol;
 import org.openhab.binding.fineoffsetweatherstation.internal.domain.SensorGatewayBinding;
 import org.openhab.binding.fineoffsetweatherstation.internal.domain.response.BatteryStatus;
@@ -42,11 +43,13 @@ import org.slf4j.LoggerFactory;
  * Class to Convert the protocol data
  *
  * @author Andreas Berger - Initial contribution
+ * @author Christopher Smith - Unidentifiable outdoor units
  */
 @NonNullByDefault
 public class FineOffsetDataParser {
     private final Logger logger = LoggerFactory.getLogger(FineOffsetDataParser.class);
     private final Protocol protocol;
+    private final MeasurandRegistry registry = MeasurandRegistry.standard();
 
     public FineOffsetDataParser(Protocol protocol) {
         this.protocol = protocol;
@@ -59,7 +62,11 @@ public class FineOffsetDataParser {
         return null;
     }
 
-    public Map<SensorGatewayBinding, SensorDevice> getRegisteredSensors(byte[] data,
+    /**
+     * @return the paired sensors, or {@code null} if the outdoor unit at index 0 cannot be told apart (WH24 or WH65)
+     *         because {@code isUseWh24} has no answer
+     */
+    public @Nullable Map<SensorGatewayBinding, SensorDevice> getRegisteredSensors(byte[] data,
             Supplier<@Nullable Boolean> isUseWh24) {
         /*
          * Pos | Length | Description
@@ -88,27 +95,28 @@ public class FineOffsetDataParser {
                 logger.debug("unknown sensor (id={}) for index {}", id, data[idx]);
                 continue;
             }
+            if (id == 0xFFFFFFFE || id == 0xFFFFFFFF) {
+                // disabled or still registering: checked first, as the slot at index 0 is listed even without an
+                // outdoor unit and must not require telling a WH24 from a WH65
+                logger.trace("sensor at index {} is {}", data[idx], id == 0xFFFFFFFE ? "disabled" : "registering");
+                continue;
+            }
             SensorGatewayBinding sensorGatewayBinding = null;
             if (sensorCandidates.size() == 1) {
-                sensorGatewayBinding = sensorCandidates.get(0);
+                sensorGatewayBinding = sensorCandidates.getFirst();
             } else if (sensorCandidates.size() == 2 && data[idx] == 0) {
-                sensorGatewayBinding = Boolean.TRUE.equals(isUseWh24.get()) ? SensorGatewayBinding.WH24
-                        : SensorGatewayBinding.WH65;
+                Boolean useWh24 = isUseWh24.get();
+                if (useWh24 == null) {
+                    // reporting a WH65 for a WH24 would mark the WH24 Thing as gone
+                    return null;
+                }
+                sensorGatewayBinding = useWh24 ? SensorGatewayBinding.WH24 : SensorGatewayBinding.WH65;
             }
             if (sensorGatewayBinding == null) {
                 logger.debug("too many sensor candidates for (id={}) and index {}: {}", id, data[idx],
                         sensorCandidates);
                 continue;
             }
-            switch (id) {
-                case 0xFFFFFFFE:
-                    logger.trace("sensor {} = disabled", sensorGatewayBinding);
-                    continue;
-                case 0xFFFFFFFF:
-                    logger.trace("sensor {} = registering", sensorGatewayBinding);
-                    continue;
-            }
-
             BatteryStatus batteryStatus = sensorGatewayBinding.getBatteryStatus(data[idx + 5]);
             int signal = Utils.toUInt8(data[idx + 6]);
 
@@ -129,30 +137,22 @@ public class FineOffsetDataParser {
         // 10 - time zone index (?)
         // 11 - DST 0-1 - false/true
         // 12 - 0x?? - checksum
-        Integer frequency = null;
-        switch (data[4]) {
-            case 0:
-                frequency = 433;
-                break;
-            case 1:
-                frequency = 868;
-                break;
-            case 2:
-                frequency = 915;
-                break;
-            case 3:
-                frequency = 920;
-                break;
-
-        }
+        Integer frequency = switch (data[4]) {
+            case 0 -> 433;
+            case 1 -> 868;
+            case 2 -> 915;
+            case 3 -> 920;
+            default -> null;
+        };
         boolean useWh24 = data[5] == 0;
         var unix = toUInt32(data, 6);
         var date = LocalDateTime.ofEpochSecond(unix, 0, ZoneOffset.UTC);
-        var dst = data[11] != 0;
+        // bit 0: DST on, bit 1: manual (vs. automatic) time zone
+        var dst = (data[11] & 0x01) != 0;
         return new SystemInfo(frequency, date, dst, useWh24);
     }
 
-    List<MeasuredValue> getMeasuredValues(byte[] data, ConversionContext context, DebugDetails debugDetails) {
+    List<MeasuredValue> getMeasuredValues(byte[] data, DebugDetails debugDetails) {
         /*
          * Pos| Length | Description
          * -------------------------------------------------
@@ -176,29 +176,30 @@ public class FineOffsetDataParser {
             idx++; // at index 5 there is an additional Byte being set to 0x04
             debugDetails.addDebugDetails(5, 1, "ELV extra byte");
         }
-        return readMeasuredValues(data, idx, context, protocol.getParserCustomizationType(), debugDetails);
+        return readMeasuredValues(data, idx, protocol.getParserCustomizationType(), debugDetails);
     }
 
-    List<MeasuredValue> getRainData(byte[] data, ConversionContext context, DebugDetails debugDetails) {
-        return readMeasuredValues(data, 5, context, Measurand.ParserCustomizationType.RAIN_READING, debugDetails);
+    List<MeasuredValue> getRainData(byte[] data, DebugDetails debugDetails) {
+        return readMeasuredValues(data, 5, ParserCustomizationType.RAIN_READING, debugDetails);
     }
 
-    private List<MeasuredValue> readMeasuredValues(byte[] data, int idx, ConversionContext context,
-            Measurand.@Nullable ParserCustomizationType protocol, DebugDetails debugDetails) {
+    private List<MeasuredValue> readMeasuredValues(byte[] data, int idx, @Nullable ParserCustomizationType protocol,
+            DebugDetails debugDetails) {
         var size = toUInt16(data, 3);
 
         List<MeasuredValue> result = new ArrayList<>();
         while (idx < size) {
             byte code = data[idx++];
-            Measurand.SingleChannelMeasurand measurand = Measurand.getByCode(code);
+            CodeBinding measurand = registry.tcpByCode(code);
             if (measurand == null) {
-                logger.warn("failed to get measurand 0x{}", Integer.toHexString(code));
+                // the size of an unknown item is unknown, so the rest of the data cannot be parsed
+                logger.debug("unknown measurand 0x{}, ignoring the remaining data", Integer.toHexString(code & 0xFF));
                 debugDetails.addDebugDetails(idx - 1, 1, "unknown measurand");
                 return result;
             } else {
                 debugDetails.addDebugDetails(idx - 1, 1, "measurand " + measurand.getDebugString());
             }
-            idx += measurand.extractMeasuredValues(data, idx, context, protocol, result, debugDetails);
+            idx += measurand.extractMeasuredValues(data, idx, protocol, result, debugDetails);
         }
         return result;
     }

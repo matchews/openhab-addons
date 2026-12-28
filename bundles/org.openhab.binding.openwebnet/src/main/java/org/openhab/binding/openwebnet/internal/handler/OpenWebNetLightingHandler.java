@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -14,6 +14,7 @@ package org.openhab.binding.openwebnet.internal.handler;
 
 import static org.openhab.binding.openwebnet.internal.OpenWebNetBindingConstants.*;
 
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
@@ -25,7 +26,6 @@ import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.PercentType;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
-import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.ThingTypeUID;
 import org.openhab.core.types.Command;
@@ -46,7 +46,7 @@ import org.slf4j.LoggerFactory;
  * commands/messages for a Lighting OpenWebNet device.
  * It extends the abstract {@link OpenWebNetThingHandler}.
  *
- * @author Massimo Valla - Initial contribution
+ * @author Massimo Valla - Initial contribution. Added LightAutomHandlersMap.
  */
 @NonNullByDefault
 public class OpenWebNetLightingHandler extends OpenWebNetThingHandler {
@@ -65,17 +65,31 @@ public class OpenWebNetLightingHandler extends OpenWebNetThingHandler {
     private static final int UNKNOWN_STATE = 1000;
 
     private long lastBrightnessChangeSentTS = 0; // timestamp when last brightness change was sent to the device
-
     private long lastStatusRequestSentTS = 0; // timestamp when last status request was sent to the device
-
     private static long lastAllDevicesRefreshTS = 0; // ts when last all device refresh was sent for this handler
-
     private int brightness = UNKNOWN_STATE; // current brightness percent value for this device
-
     private int brightnessBeforeOff = UNKNOWN_STATE; // latest brightness before device was set to off
+
+    @Nullable
+    String areaOwnId = null;
+    int area = -1;
 
     public OpenWebNetLightingHandler(Thing thing) {
         super(thing);
+    }
+
+    @Override
+    public void initialize() {
+        super.initialize();
+        OpenWebNetBridgeHandler bridgeHandler = this.bridgeHandler;
+        if (this.deviceWhere instanceof WhereLightAutom whereLightAutom && bridgeHandler != null
+                && bridgeHandler.isBusGateway()) {
+            area = whereLightAutom.getArea();
+            if (area > 0) {
+                areaOwnId = this.getManagedWho().value() + "." + area;
+            }
+            bridgeHandler.addLight(area, this);
+        }
     }
 
     @Override
@@ -87,7 +101,7 @@ public class OpenWebNetLightingHandler extends OpenWebNetThingHandler {
                 send(Lighting.requestStatus(toWhere(channel.getId())));
             } catch (OWNException e) {
                 logger.debug("Exception while requesting state for channel {}: {} ", channel, e.getMessage());
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
             }
         }
     }
@@ -236,19 +250,72 @@ public class OpenWebNetLightingHandler extends OpenWebNetThingHandler {
     }
 
     @Override
-    protected String ownIdPrefix() {
-        return Who.LIGHTING.value().toString();
+    protected Who getManagedWho() {
+        return Who.LIGHTING;
     }
 
+    /**
+     * Handles incoming OpenWebNet messages for this lighting device.
+     * This method processes lighting state changes and propagates APL (Area/Point Light) messages
+     * to appropriate group handlers for hierarchical control.
+     *
+     * @param msg the OpenWebNet message to handle (should be a Lighting message)
+     */
     @Override
     protected void handleMessage(BaseOpenMessage msg) {
         logger.debug("handleMessage({}) for thing: {}", msg, thing.getUID());
         super.handleMessage(msg);
+
+        // Update device state based on thing type - dimmers handle brightness, switches handle on/off
         ThingTypeUID thingType = thing.getThingTypeUID();
         if (THING_TYPE_ZB_DIMMER.equals(thingType) || THING_TYPE_BUS_DIMMER.equals(thingType)) {
             updateBrightness((Lighting) msg);
         } else {
             updateOnOffState((Lighting) msg);
+        }
+
+        // Handle APL (Area/Point Light) message propagation for BUS gateway devices
+        // APL messages need to be forwarded to area and general handlers for group control
+        OpenWebNetBridgeHandler bridgeHandler = this.bridgeHandler;
+        if (bridgeHandler != null && bridgeHandler.isBusGateway()) {
+            if (deviceWhere instanceof WhereLightAutom whereLightAutom && ownId != null && whereLightAutom.isAPL()) {
+                // First try to propagate to AREA handler (e.g., "1.1" -> area handler for area 1)
+                String areaOwnId = this.areaOwnId;
+                if (areaOwnId != null && bridgeHandler
+                        .getRegisteredDevice(areaOwnId) instanceof OpenWebNetLightingGroupHandler areaHandler) {
+                    logger.debug("Light {} is propagating msg {} to AREA handler {}", whereLightAutom, msg, areaOwnId);
+                    areaHandler.handlePropagatedMessage((Lighting) msg, this.ownId);
+                } else {
+                    // If no area handler exists, try to propagate to GEN (general) handler (e.g., "1.0")
+                    String genOwnId = this.getManagedWho().value() + ".0";
+                    if (bridgeHandler
+                            .getRegisteredDevice(genOwnId) instanceof OpenWebNetLightingGroupHandler genHandler) {
+                        logger.debug("Light {} is propagating msg {} to GEN handler", whereLightAutom, msg);
+                        genHandler.handlePropagatedMessage((Lighting) msg, this.ownId);
+                    }
+                }
+            }
+        }
+    }
+
+    protected void handleMultipleMessage(Lighting msg) {
+        logger.debug("handleMultipleMessage {}", msg);
+        WhereLightAutom whereLightAutom = (WhereLightAutom) msg.getWhere();
+        List<OpenWebNetThingHandler> allLightsHandlers = null;
+        OpenWebNetBridgeHandler bridgeHandler = this.bridgeHandler;
+        if (whereLightAutom.isGeneral() && bridgeHandler != null) {
+            allLightsHandlers = bridgeHandler.getAllLights();
+            if (allLightsHandlers != null) {
+                for (OpenWebNetThingHandler handler : allLightsHandlers) {
+                    handler.handleMessage(msg);
+                }
+            }
+        } else if (whereLightAutom.getArea() > 0) {
+            try {
+                send(Lighting.requestStatus(whereLightAutom.getArea() + ""));
+            } catch (OWNException e) {
+                logger.warn("Excpetion while requesting refresh for light area: {}", e.getMessage());
+            }
         }
     }
 
@@ -291,7 +358,7 @@ public class OpenWebNetLightingHandler extends OpenWebNetThingHandler {
             if (msg.getWhat() != null) {
                 updateBrightnessState(msg);
             } else { // dimension notification
-                if (msg.getDim() == Lighting.DimLighting.DIMMER_LEVEL_100) {
+                if (msg.isDimmerLevel100()) {
                     int newBrightness;
                     try {
                         newBrightness = msg.parseDimmerLevel100();
@@ -400,5 +467,25 @@ public class OpenWebNetLightingHandler extends OpenWebNetThingHandler {
             }
         }
         throw new OWNException("Cannot select channel from WHERE " + w);
+    }
+
+    @Override
+    public void dispose() {
+        OpenWebNetBridgeHandler bridgeHandler = this.bridgeHandler;
+        if (deviceWhere instanceof WhereLightAutom whereLightAutom && bridgeHandler != null
+                && bridgeHandler.isBusGateway()) {
+            String areaOwnId = this.areaOwnId;
+            if (areaOwnId != null && bridgeHandler
+                    .getRegisteredDevice(areaOwnId) instanceof OpenWebNetLightingGroupHandler areaHandler) {
+                // remove light from listOn for Area
+
+                if (areaHandler.listOn.remove(ownId)) {
+                    logger.debug("Removed {} from listOn for {}", ownId, areaOwnId);
+                }
+            }
+            // remove light from lightsMap
+            bridgeHandler.removeLight(whereLightAutom.getArea(), this);
+        }
+        super.dispose();
     }
 }

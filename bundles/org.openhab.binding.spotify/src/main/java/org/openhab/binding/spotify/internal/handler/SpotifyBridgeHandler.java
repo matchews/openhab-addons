@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -13,6 +13,7 @@
 package org.openhab.binding.spotify.internal.handler;
 
 import static org.openhab.binding.spotify.internal.SpotifyBindingConstants.*;
+import static org.openhab.core.library.unit.MetricPrefix.MILLI;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -58,8 +59,10 @@ import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.PercentType;
 import org.openhab.core.library.types.PlayPauseType;
+import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.types.RawType;
 import org.openhab.core.library.types.StringType;
+import org.openhab.core.library.unit.Units;
 import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.Channel;
 import org.openhab.core.thing.ChannelUID;
@@ -178,7 +181,7 @@ public class SpotifyBridgeHandler extends BaseBridgeHandler
                 }
             } catch (final SpotifyException e) {
                 logger.debug("Handle Spotify command failed: ", e);
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.NONE, e.getMessage());
+                updateStatus(ThingStatus.OFFLINE, e.getMessage());
             }
         }
     }
@@ -278,7 +281,7 @@ public class SpotifyBridgeHandler extends BaseBridgeHandler
             startPolling();
             return user;
         } catch (RuntimeException | OAuthException | IOException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, e.getMessage());
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, e.getMessage());
             throw new SpotifyException(e.getMessage(), e);
         } catch (final OAuthResponseException e) {
             throw new SpotifyAuthorizationException(e.getMessage(), e);
@@ -421,18 +424,18 @@ public class SpotifyBridgeHandler extends BaseBridgeHandler
             } catch (final SpotifyAuthorizationException e) {
                 logger.debug("Authorization error during polling: ", e);
 
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, e.getMessage());
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, e.getMessage());
                 cancelSchedulers();
                 devicesCache.invalidateValue();
             } catch (final SpotifyException e) {
                 logger.info("Spotify returned an error during polling: {}", e.getMessage());
 
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
             } catch (final RuntimeException e) {
                 // This only should catch RuntimeException as the apiCall don't throw other exceptions.
                 logger.info("Unexpected error during polling status, please report if this keeps occurring: ", e);
 
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.NONE, e.getMessage());
+                updateStatus(ThingStatus.OFFLINE, e.getMessage());
             }
         }
         return false;
@@ -487,7 +490,8 @@ public class SpotifyBridgeHandler extends BaseBridgeHandler
                 playerInfo.getProgressMs());
         if (!lastTrackId.equals(trackId)) {
             lastTrackId = trackId;
-            updateChannelState(CHANNEL_PLAYED_TRACKDURATION_MS, new DecimalType(item.getDurationMs()));
+            updateChannelState(CHANNEL_PLAYED_TRACKDURATION_MS,
+                    new QuantityType<>(item.getDurationMs(), MILLI(Units.SECOND)));
             final String formattedProgress;
             synchronized (MUSIC_TIME_FORMAT) {
                 // synchronize because SimpleDateFormat is not thread safe
@@ -653,7 +657,7 @@ public class SpotifyBridgeHandler extends BaseBridgeHandler
             synchronized (MUSIC_TIME_FORMAT) {
                 formattedProgress = MUSIC_TIME_FORMAT.format(new Date(progress));
             }
-            updateChannelState(CHANNEL_PLAYED_TRACKPROGRESS_MS, new DecimalType(progress));
+            updateChannelState(CHANNEL_PLAYED_TRACKPROGRESS_MS, new QuantityType<>(progress, MILLI(Units.SECOND)));
             updateChannelState(CHANNEL_PLAYED_TRACKPROGRESS_FMT, formattedProgress);
         }
 

@@ -7,6 +7,7 @@
 	<thing-type id="etherrain">
 		<label>EtherRain</label>
 		<description>This is a stand alone EtherRain device that allows sprinkler control</description>
+		<semantic-equipment-tag>Irrigation</semantic-equipment-tag>
 
 		<channels>
 			<channel id="commandstatus" typeId="commandstatus"/>
@@ -109,6 +110,10 @@
 		<label>Operating Status</label>
 		<description>Current operating status of the Etherrain</description>
 		<category>Water</category>
+		<tags>
+			<point>Status</point>
+			<property>Power</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 
@@ -125,6 +130,10 @@
 		<label>Rain</label>
 		<description>Provides feedback on whether the EtherRain device has detected rain or not</description>
 		<category>Sensor</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Rain</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 

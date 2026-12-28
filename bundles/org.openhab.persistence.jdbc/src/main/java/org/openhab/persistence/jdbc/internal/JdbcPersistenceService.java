@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -22,7 +22,9 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -62,6 +64,7 @@ import org.slf4j.LoggerFactory;
  *
  * @author Helmut Lehmeyer - Initial contribution
  * @author Kai Kreuzer - Migration to 3.x
+ * @author Arne Seime - Release the connection pool and executor on deactivation
  */
 @NonNullByDefault
 @Component(service = { PersistenceService.class,
@@ -71,6 +74,8 @@ import org.slf4j.LoggerFactory;
 public class JdbcPersistenceService extends JdbcMapper implements ModifiablePersistenceService {
 
     private final Logger logger = LoggerFactory.getLogger(JdbcPersistenceService.class);
+
+    private static final int STORE_TERMINATION_TIMEOUT_SECONDS = 5;
 
     private final ItemRegistry itemRegistry;
 
@@ -120,7 +125,18 @@ public class JdbcPersistenceService extends JdbcMapper implements ModifiablePers
     @Deactivate
     public void deactivate(final int reason) {
         logger.debug("JDBC::deactivate:  persistence bundle stopping. Disconnecting from database. reason={}", reason);
-        // closeConnection();
+        // let queued store operations finish with the open pool, within a bounded time
+        scheduler.shutdown();
+        try {
+            if (!scheduler.awaitTermination(STORE_TERMINATION_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                logger.debug("JDBC::deactivate: discarding pending store operations");
+                scheduler.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            scheduler.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
+        closeConnection();
         initialized = false;
     }
 
@@ -137,27 +153,34 @@ public class JdbcPersistenceService extends JdbcMapper implements ModifiablePers
 
     @Override
     public void store(Item item) {
-        scheduler.execute(() -> internalStore(item, null, item.getState()));
+        storeAsync(() -> internalStore(item, null, item.getState(), null));
     }
 
     @Override
     public void store(Item item, @Nullable String alias) {
-        // alias is not supported
-        scheduler.execute(() -> internalStore(item, null, item.getState()));
+        storeAsync(() -> internalStore(item, null, item.getState(), alias));
     }
 
     @Override
     public void store(Item item, ZonedDateTime date, State state) {
-        scheduler.execute(() -> internalStore(item, date, state));
+        storeAsync(() -> internalStore(item, date, state, null));
     }
 
     @Override
     public void store(Item item, ZonedDateTime date, State state, @Nullable String alias) {
-        // alias is not supported
-        scheduler.execute(() -> internalStore(item, null, item.getState()));
+        storeAsync(() -> internalStore(item, date, state, alias));
     }
 
-    private synchronized void internalStore(Item item, @Nullable ZonedDateTime date, State state) {
+    private void storeAsync(Runnable store) {
+        try {
+            scheduler.execute(store);
+        } catch (RejectedExecutionException e) {
+            logger.debug("JDBC::store: service is deactivated, not storing");
+        }
+    }
+
+    private synchronized void internalStore(Item item, @Nullable ZonedDateTime date, State state,
+            @Nullable String alias) {
         // Do not store undefined/uninitialized data
         if (state instanceof UnDefType) {
             logger.debug("JDBC::store: ignore Item '{}' because it is UnDefType", item.getName());
@@ -171,7 +194,7 @@ public class JdbcPersistenceService extends JdbcMapper implements ModifiablePers
         }
         try {
             long timerStart = System.currentTimeMillis();
-            storeItemValue(item, state, date);
+            storeItemValue(item, state, date, alias);
             if (logger.isDebugEnabled()) {
                 logger.debug("JDBC: Stored item '{}' as '{}' in SQL database at {} in {} ms.", item.getName(), state,
                         new Date(), System.currentTimeMillis() - timerStart);
@@ -186,16 +209,37 @@ public class JdbcPersistenceService extends JdbcMapper implements ModifiablePers
         return getItems();
     }
 
+    @Override
+    public @Nullable PersistenceItemInfo getItemInfo(String itemName, @Nullable String alias) {
+        Item item = itemRegistry.get(itemName);
+        if (item == null) {
+            return null;
+        }
+        return getItem(item, alias);
+    }
+
     /**
      * Queries the {@link PersistenceService} for data with a given filter
      * criteria
      *
-     * @param filter
-     *            the filter to apply to the query
+     * @param filter the filter to apply to the query
      * @return a time series of items
      */
     @Override
     public Iterable<HistoricItem> query(FilterCriteria filter) {
+        return query(filter, null);
+    }
+
+    /**
+     * Queries the {@link PersistenceService} for data with a given filter
+     * criteria
+     *
+     * @param filter the filter to apply to the query
+     * @param alias for the item
+     * @return a time series of items
+     */
+    @Override
+    public Iterable<HistoricItem> query(FilterCriteria filter, @Nullable String alias) {
         if (!checkDBAccessability()) {
             logger.warn("JDBC::query: database not connected, query aborted for item '{}'", filter.getItemName());
             return List.of();
@@ -231,9 +275,11 @@ public class JdbcPersistenceService extends JdbcMapper implements ModifiablePers
             }
         }
 
-        String table = itemNameToTableNameMap.get(itemName);
+        String localAlias = alias != null ? alias : itemName;
+        String table = itemNameToTableNameMap.get(localAlias);
         if (table == null) {
-            logger.debug("JDBC::query: unable to find table for item with name: '{}', no data in database.", itemName);
+            logger.debug("JDBC::query: unable to find table for item with name or alias: '{}', no data in database.",
+                    localAlias);
             return List.of();
         }
 
@@ -253,7 +299,7 @@ public class JdbcPersistenceService extends JdbcMapper implements ModifiablePers
         }
     }
 
-    public void updateConfig(Map<Object, Object> configuration) {
+    private void updateConfig(Map<Object, Object> configuration) {
         logger.debug("JDBC::updateConfig");
 
         conf = new JdbcConfiguration(configuration);

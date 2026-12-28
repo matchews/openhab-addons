@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -17,12 +17,13 @@ import static org.eclipse.jetty.http.HttpMethod.*;
 import java.net.URI;
 import java.util.List;
 
-import javax.ws.rs.core.UriBuilder;
-
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.freeboxos.internal.api.FreeboxException;
 import org.openhab.binding.freeboxos.internal.api.PermissionException;
 import org.openhab.binding.freeboxos.internal.api.Response;
+
+import jakarta.ws.rs.core.UriBuilder;
 
 /**
  * Base class for the various rest managers available through the API
@@ -83,7 +84,11 @@ public class RestManager {
     }
 
     protected void post(String... pathElements) throws FreeboxException {
-        session.execute(buildUri(pathElements), POST, GenericResponse.class, null);
+        post(null, pathElements);
+    }
+
+    protected <F> void post(@Nullable F payload, String... pathElements) throws FreeboxException {
+        session.execute(buildUri(pathElements), POST, GenericResponse.class, payload);
     }
 
     protected <F, T extends Response<F>> F put(Class<T> clazz, F payload, String... pathElements)

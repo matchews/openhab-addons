@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -16,6 +16,7 @@ import java.util.Objects;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.io.neeo.internal.NeeoUtil;
 import org.openhab.io.neeo.internal.models.ItemSubType;
 import org.openhab.io.neeo.internal.models.NeeoThingUID;
 
@@ -89,7 +90,7 @@ public class PathInfo {
         // actor/sensor/buttoncmd
         if ("button".equalsIgnoreCase(componentType)) {
             componentSubType = "actor";
-            actionValue = paths[idx++];
+            actionValue = NeeoUtil.decodePathValue(paths[idx++]);
         } else {
             componentSubType = paths[idx++];
             actionValue = paths.length == 9 ? paths[idx + 1] : null;

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -35,6 +35,8 @@ import org.openhab.core.types.Command;
 import org.openhab.core.types.RefreshType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import com.google.gson.JsonSyntaxException;
 
 /**
  * The {@link SolaxCloudHandler} is responsible for handling commands, which are
@@ -91,14 +93,18 @@ public abstract class AbstractSolaxHandler extends BaseThingHandler {
                         updateStatus(ThingStatus.ONLINE);
                     }
                 } else {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR,
                             SolaxBindingConstants.I18N_KEY_OFFLINE_COMMUNICATION_ERROR_JSON_CANNOT_BE_RETRIEVED);
                 }
             } catch (IOException e) {
                 logger.debug("Exception received while attempting to retrieve data via HTTP", e);
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
             } catch (SolaxUpdateException e) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+            } catch (JsonSyntaxException jse) {
+                logger.debug("JsonSyntaxException received.", jse);
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
+                        SolaxBindingConstants.I18N_KEY_OFFLINE_CONFIGURATION_ERROR_JSON_CANNOT_BE_PARSED);
             } finally {
                 retrieveDataCallLock.unlock();
             }
@@ -113,6 +119,14 @@ public abstract class AbstractSolaxHandler extends BaseThingHandler {
             scheduler.execute(this::retrieveData);
         } else {
             logger.debug("Binding {} only supports refresh command", SolaxBindingConstants.BINDING_ID);
+        }
+    }
+
+    @Override
+    protected void updateStatus(ThingStatusDetail statusDetail, @Nullable String description) {
+        super.updateStatus(statusDetail, description);
+        if (statusDetail == ThingStatusDetail.CONFIGURATION_ERROR) {
+            cancelSchedule();
         }
     }
 

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -47,12 +48,16 @@ import org.osgi.service.component.annotations.ReferencePolicy;
  *
  * @author Brian O'Connell - Initial contribution
  * @author Jimmy Tanagra - Add require injection
+ * @author Cody Cutrer - Support consoles with a clean environment
  */
 @NonNullByDefault
-@Component(service = ScriptEngineFactory.class, configurationPid = "org.openhab.automation.jrubyscripting", property = Constants.SERVICE_PID
-        + "=org.openhab.automation.jrubyscripting")
-@ConfigurableService(category = "automation", label = "JRuby Scripting", description_uri = "automation:jrubyscripting")
+@Component(service = { ScriptEngineFactory.class, JRubyScriptEngineFactory.class }, //
+        configurationPid = "org.openhab.automation.jrubyscripting", //
+        property = Constants.SERVICE_PID + "=org.openhab.automation.jrubyscripting")
+@ConfigurableService(category = "automation", label = "JRuby Scripting", description_uri = JRubyScriptEngineFactory.CONFIG_DESCRIPTION_URI)
 public class JRubyScriptEngineFactory extends AbstractScriptEngineFactory {
+    public static final String CONFIG_DESCRIPTION_URI = "automation:jrubyscripting";
+
     private final JRubyScriptEngineConfiguration configuration = new JRubyScriptEngineConfiguration();
 
     private final javax.script.ScriptEngineFactory factory = new org.jruby.embed.jsr223.JRubyEngineFactory();
@@ -61,6 +66,24 @@ public class JRubyScriptEngineFactory extends AbstractScriptEngineFactory {
             Objects.requireNonNull(factory.getMimeTypes()).stream()).toList();
 
     private final JRubyDependencyTracker jrubyDependencyTracker;
+
+    private final ThreadLocal<Boolean> withoutBundle = ThreadLocal.withInitial(() -> false);
+
+    // ScriptEngineManager creates the engine and scopes its default presets synchronously.
+    // Limit the override to that call so other scripts and concurrent consoles are unaffected.
+    <T> T withoutBundle(Supplier<T> createEngine) {
+        boolean previous = withoutBundle.get();
+        withoutBundle.set(true);
+        try {
+            return createEngine.get();
+        } finally {
+            if (previous) {
+                withoutBundle.set(true);
+            } else {
+                withoutBundle.remove();
+            }
+        }
+    }
 
     // Adds $ in front of a set of variables so that Ruby recognizes them as global
     // variables
@@ -132,11 +155,11 @@ public class JRubyScriptEngineFactory extends AbstractScriptEngineFactory {
             scriptEngine.put("$dependencyListener", jrubyDependencyTracker.getTracker(wrapper.getScriptIdentifier()));
         }
 
-        // scopeValues is called twice. The first call only passed 'se'. The second call
-        // passed the rest of the
-        // presets, including 'ir'. We wait for the second call before running the
-        // require statements.
-        if (scopeValues.containsKey("ir")) {
+        // scopeValues is called twice. The first call only passed 'se'.
+        // The second call passed the rest of the presets, including 'ir'.
+        // We wait for the second call before running the require statements.
+        if (scopeValues.containsKey("ir") && !withoutBundle.get()) {
+            configuration.bundlerSetup(scriptEngine);
             configuration.injectRequire(scriptEngine);
         }
     }
@@ -159,7 +182,7 @@ public class JRubyScriptEngineFactory extends AbstractScriptEngineFactory {
             return null;
         }
         ScriptEngine engine = factory.getScriptEngine();
-        configuration.configureRubyEnvironment(engine);
+        configuration.configureRubyEnvironment(engine, !withoutBundle.get());
         return new JRubyEngineWrapper((org.jruby.embed.jsr223.JRubyEngine) engine);
     }
 
@@ -190,8 +213,8 @@ public class JRubyScriptEngineFactory extends AbstractScriptEngineFactory {
         return false;
     }
 
-    public String getGemHome() {
-        return configuration.getSpecificGemHome();
+    public JRubyScriptEngineConfiguration getConfiguration() {
+        return configuration;
     }
 
     public boolean isFileInGemHome(String file) {

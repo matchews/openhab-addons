@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -17,6 +17,7 @@ import static org.openhab.binding.mielecloud.internal.webservice.api.PowerStatus
 import static org.openhab.binding.mielecloud.internal.webservice.api.ProgramStatus.*;
 import static org.openhab.binding.mielecloud.internal.webservice.api.json.ProcessAction.*;
 
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 
@@ -88,8 +89,8 @@ public abstract class AbstractMieleThingHandler extends BaseThingHandler {
     }
 
     protected MieleWebservice getWebservice() {
-        return getMieleBridgeHandler().map(MieleBridgeHandler::getWebservice)
-                .orElse(UnavailableMieleWebservice.INSTANCE);
+        return Objects.requireNonNull(getMieleBridgeHandler().map(MieleBridgeHandler::getWebservice)
+                .orElse(UnavailableMieleWebservice.INSTANCE));
     }
 
     @Override
@@ -160,7 +161,7 @@ public abstract class AbstractMieleThingHandler extends BaseThingHandler {
      * Invoked when the device managed by this handler was removed from the Miele cloud.
      */
     public final void onDeviceRemoved() {
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.GONE, I18NKeys.THING_STATUS_DESCRIPTION_REMOVED);
+        updateStatus(ThingStatusDetail.GONE, I18NKeys.THING_STATUS_DESCRIPTION_REMOVED);
     }
 
     /**
@@ -201,8 +202,7 @@ public abstract class AbstractMieleThingHandler extends BaseThingHandler {
             try {
                 action.run();
             } catch (TooManyRequestsException e) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                        I18NKeys.THING_STATUS_DESCRIPTION_RATELIMIT);
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, I18NKeys.THING_STATUS_DESCRIPTION_RATELIMIT);
                 onError.accept(e);
             } catch (Exception e) {
                 onError.accept(e);
@@ -229,8 +229,7 @@ public abstract class AbstractMieleThingHandler extends BaseThingHandler {
      */
     private void updateThingStatus(DeviceState deviceState) {
         if (deviceState.isInState(StateType.NOT_CONNECTED)) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                    I18NKeys.THING_STATUS_DESCRIPTION_DISCONNECTED);
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, I18NKeys.THING_STATUS_DESCRIPTION_DISCONNECTED);
         } else {
             updateStatus(ThingStatus.ONLINE);
         }

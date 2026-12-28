@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -26,26 +26,30 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.openhab.binding.knx.internal.itests.Back2BackTest;
 import org.openhab.core.library.types.DateTimeType;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.HSBType;
 import org.openhab.core.library.types.IncreaseDecreaseType;
+import org.openhab.core.library.types.PercentType;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.types.StringType;
 import org.openhab.core.library.unit.SIUnits;
 import org.openhab.core.library.unit.Units;
+import org.openhab.core.types.Type;
 import org.openhab.core.util.ColorUtil;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
-import tuwien.auto.calimero.dptxlator.DPTXlator2ByteUnsigned;
-import tuwien.auto.calimero.dptxlator.DPTXlator4ByteFloat;
-import tuwien.auto.calimero.dptxlator.DPTXlator4ByteSigned;
-import tuwien.auto.calimero.dptxlator.DPTXlator4ByteUnsigned;
-import tuwien.auto.calimero.dptxlator.DPTXlator64BitSigned;
-import tuwien.auto.calimero.dptxlator.DPTXlator8BitSigned;
-import tuwien.auto.calimero.dptxlator.DptXlator2ByteSigned;
+import io.calimero.KNXException;
+import io.calimero.dptxlator.DPTXlator;
+import io.calimero.dptxlator.DPTXlator2ByteUnsigned;
+import io.calimero.dptxlator.DPTXlator4ByteFloat;
+import io.calimero.dptxlator.DPTXlator4ByteSigned;
+import io.calimero.dptxlator.DPTXlator4ByteUnsigned;
+import io.calimero.dptxlator.DPTXlator64BitSigned;
+import io.calimero.dptxlator.DPTXlator8BitSigned;
+import io.calimero.dptxlator.DPTXlator8BitUnsigned;
+import io.calimero.dptxlator.DptId;
+import io.calimero.dptxlator.DptXlator2ByteSigned;
+import io.calimero.dptxlator.TranslatorTypes;
 
 /**
  *
@@ -54,8 +58,6 @@ import tuwien.auto.calimero.dptxlator.DptXlator2ByteSigned;
  */
 @NonNullByDefault
 class DPTTest {
-    public static final Logger LOGGER = LoggerFactory.getLogger(Back2BackTest.class);
-
     @Test
     void testDptBroken() {
         assertNull(ValueEncoder.encode(new DecimalType(), "9.042.1"));
@@ -89,6 +91,50 @@ class DPTTest {
     }
 
     @Test
+    void dpt5LowestStepIsNotOff() {
+        assertEquals(PercentType.ZERO, ValueDecoder.decode("5.001", new byte[] { 0 }, PercentType.class));
+        assertEquals(new PercentType("0.4"), ValueDecoder.decode("5.001", new byte[] { 1 }, PercentType.class));
+        assertEquals(PercentType.HUNDRED, ValueDecoder.decode("5.001", new byte[] { (byte) 255 }, PercentType.class));
+        assertEquals(new PercentType("0.4"), ValueDecoder.decode("5.001", new byte[] { 1 }, HSBType.class));
+    }
+
+    @Test
+    void dpt5PercentRoundTripKeepsEveryStep() throws KNXException {
+        DPTXlator8BitUnsigned translator = new DPTXlator8BitUnsigned(DPTXlator8BitUnsigned.DPT_SCALING);
+        for (int raw = 0; raw < 256; raw++) {
+            Type state = ValueDecoder.decode("5.001", new byte[] { (byte) raw }, PercentType.class);
+            translator.setValue(Objects.requireNonNull(ValueEncoder.encode(Objects.requireNonNull(state), "5.001")));
+            assertEquals(raw, translator.getData()[0] & 0xff, "raw " + raw);
+        }
+        for (int percent = 0; percent <= 100; percent++) {
+            translator.setValue(Objects.requireNonNull(ValueEncoder.encode(new PercentType(percent), "5.001")));
+            assertEquals(new PercentType(percent),
+                    ValueDecoder.decode("5.001", translator.getData(), PercentType.class), percent + " %");
+        }
+    }
+
+    @Test
+    void colorRoundTripKeepsEveryStep() throws KNXException {
+        for (int raw = 0; raw < 256; raw++) {
+            byte[] rgb = { (byte) raw, (byte) (255 - raw), (byte) (raw / 2), 0, 0, 0x0e };
+            assertArrayEquals(rgb, roundTrip("251.600", rgb, HSBType.class), "251.600 rgb " + raw);
+            byte[] white = { 0, 0, 0, (byte) raw, 0, 0x01 };
+            assertArrayEquals(white, roundTrip("251.600", white, PercentType.class), "251.600 w " + raw);
+            byte[] xyY = { 0x50, 0, 0x54, 0, (byte) raw, 0x03 };
+            assertEquals(raw, roundTrip("242.600", xyY, HSBType.class)[4] & 0xff, "242.600 Y " + raw);
+        }
+        HSBType off = (HSBType) ValueDecoder.decode("242.600", new byte[] { 0x50, 0, 0x54, 0, 0, 0x03 }, HSBType.class);
+        assertEquals(PercentType.ZERO, Objects.requireNonNull(off).getBrightness());
+    }
+
+    private static byte[] roundTrip(String dpt, byte[] data, Class<? extends Type> type) throws KNXException {
+        Type state = Objects.requireNonNull(ValueDecoder.decode(dpt, data, type));
+        DPTXlator translator = TranslatorTypes.createTranslator(DptId.from(dpt));
+        translator.setValue(Objects.requireNonNull(ValueEncoder.encode(state, dpt)));
+        return translator.getData();
+    }
+
+    @Test
     void testToDPT5ValueFromQuantityType() {
         assertEquals("80", ValueEncoder.encode(new QuantityType<>("80 %"), "5.001"));
 
@@ -117,9 +163,8 @@ class DPTTest {
     @Test
     void testToDPT7ValueFromQuantityType() {
         assertEquals("1000", ValueEncoder.encode(new QuantityType<>("1000 ms"), "7.002"));
-        // according to spec this should be 1000 for 7.003 and 7.004 - 1 is a workaround for Calimero 2.5.1
-        assertEquals("1", ValueEncoder.encode(new QuantityType<>("1000 ms"), "7.003"));
-        assertEquals("1", ValueEncoder.encode(new QuantityType<>("1000 ms"), "7.004"));
+        assertEquals("1000", ValueEncoder.encode(new QuantityType<>("1000 ms"), "7.003"));
+        assertEquals("1000", ValueEncoder.encode(new QuantityType<>("1000 ms"), "7.004"));
         assertEquals("1", ValueEncoder.encode(new QuantityType<>("1000 ms"), "7.005"));
         assertEquals("1", ValueEncoder.encode(new QuantityType<>("60 s"), "7.006"));
         assertEquals("1", ValueEncoder.encode(new QuantityType<>("60 min"), "7.007"));
@@ -129,6 +174,10 @@ class DPTTest {
         assertEquals("1000", ValueEncoder.encode(new QuantityType<>("1000 lx"), "7.013"));
 
         assertEquals("3000", ValueEncoder.encode(new QuantityType<>("3000 K"), "7.600"));
+        // unit for 7.600 is K; special handling for color temperature: make sure °C and mired work as well
+        assertEquals("3273.15", ValueEncoder.encode(new QuantityType<>("3000 °C"), "7.600"));
+        assertEquals("4000", ValueEncoder.encode(new QuantityType<>("250 mired"), "7.600"));
+        assertEquals("4000", ValueEncoder.encode(new QuantityType<>("250 mirek"), "7.600"));
     }
 
     @Test
@@ -202,18 +251,26 @@ class DPTTest {
         ValueEncoder.encode(new QuantityType<>("1"), "9.030");
         // wrong unit
         ValueEncoder.encode(new QuantityType<>("1 kg"), "9.030");
+
+        // MEEE EMMM MMMM MMMM
+        // "the encoded value 7FFFh shall always be used to denote invalid data"
+        // ETS sends 0x7fff if NaN is sent via diagnostics
+        // approach is to ignore data, same as for NaN with DPT14
+        // -> should return null and do not throw an exception
+        assertNull(ValueDecoder.decode("9.001", new byte[] { (byte) 0x7f, (byte) 0xff }, QuantityType.class));
+        assertNull(ValueDecoder.decode("9.001", new byte[] { (byte) 0x7f, (byte) 0xff }, DecimalType.class));
     }
 
     @Test
     void testToDPT10ValueFromQuantityType() {
         // DateTimeType, not QuantityType
-        assertEquals("Wed, 17:30:00", ValueEncoder.encode(new DateTimeType("2019-06-12T17:30:00Z"), "10.001"));
+        assertEquals("Wed, 17:30:00", ValueEncoder.encode(new DateTimeType("2019-06-12T17:30:00"), "10.001"));
     }
 
     @Test
     void testToDPT11ValueFromQuantityType() {
         // DateTimeType, not QuantityType
-        assertEquals("2019-06-12", ValueEncoder.encode(new DateTimeType("2019-06-12T17:30:00Z"), "11.001"));
+        assertEquals("2019-06-12", ValueEncoder.encode(new DateTimeType("2019-06-12T17:30:00"), "11.001"));
     }
 
     @Test
@@ -322,7 +379,15 @@ class DPTTest {
         assertEquals("1", ValueEncoder.encode(new QuantityType<>("1 Pa"), "14.066"));
         assertEquals("1", ValueEncoder.encode(new QuantityType<>("1 N/m"), "14.067"));
         assertEquals("1", ValueEncoder.encode(new QuantityType<>("1 °C"), "14.068"));
+        // unit for 14.068 is °C; special handling for color temperature: make sure °C and mired work as well
+        assertEquals("-272.15", ValueEncoder.encode(new QuantityType<>("1 K"), "14.068"));
+        assertEquals("3726.85", ValueEncoder.encode(new QuantityType<>("250 mired"), "14.068"));
+        assertEquals("3726.85", ValueEncoder.encode(new QuantityType<>("250 mirek"), "14.068"));
         assertEquals("1", ValueEncoder.encode(new QuantityType<>("1 K"), "14.069"));
+        // unit for 14.069 is K; special handling for color temperature: make sure °C and mired work as well
+        assertEquals("274.15", ValueEncoder.encode(new QuantityType<>("1 °C"), "14.069"));
+        assertEquals("4000", ValueEncoder.encode(new QuantityType<>("250 mired"), "14.069"));
+        assertEquals("4000", ValueEncoder.encode(new QuantityType<>("250 mirek"), "14.069"));
         assertEquals("1", ValueEncoder.encode(new QuantityType<>("1 K"), "14.070"));
         assertEquals("1", ValueEncoder.encode(new QuantityType<>("1 J/K"), "14.071"));
         assertEquals("1", ValueEncoder.encode(new QuantityType<>("1 W/m/K"), "14.072"));
@@ -338,12 +403,32 @@ class DPTTest {
 
         assertEquals("1", ValueEncoder.encode(new QuantityType<>("1 m³/h"), "14.1200"));
         assertEquals("1", ValueEncoder.encode(new QuantityType<>("1 l/s"), "14.1201"));
+        // IEEE 754 floating point representation, signaling and and non-signaling +/-NAN and +/-INF
+        // -> should return null and do not throw an exception
+        // ETS sends 0xffc00000 if NaN is sent via diagnostics
+        assertNull(ValueDecoder.decode("14.000", new byte[] { (byte) 0xff, (byte) 0xff, (byte) 0xff, (byte) 0xff },
+                QuantityType.class));
+        assertNull(ValueDecoder.decode("14.000", new byte[] { (byte) 0xff, (byte) 0xbf, (byte) 0xff, (byte) 0xff },
+                QuantityType.class));
+        assertNull(ValueDecoder.decode("14.000", new byte[] { (byte) 0x7f, (byte) 0xff, (byte) 0xff, (byte) 0xff },
+                QuantityType.class));
+        assertNull(ValueDecoder.decode("14.000", new byte[] { (byte) 0x7f, (byte) 0xbf, (byte) 0xff, (byte) 0xff },
+                QuantityType.class));
+        assertNull(ValueDecoder.decode("14.000", new byte[] { (byte) 0x7f, (byte) 0x80, 0, 0 }, QuantityType.class));
+        assertNull(ValueDecoder.decode("14.000", new byte[] { (byte) 0xff, (byte) 0x80, 0, 0 }, QuantityType.class));
+        // same for DecimalType
+        assertNull(ValueDecoder.decode("14.000", new byte[] { (byte) 0xff, (byte) 0xff, (byte) 0xff, (byte) 0xff },
+                DecimalType.class));
+        // and for dimensionless
+        assertNull(ValueDecoder.decode("14.057", new byte[] { (byte) 0xff, (byte) 0x80, 0, 0 }, QuantityType.class));
+        assertNull(ValueDecoder.decode("14.057", new byte[] { (byte) 0xff, (byte) 0xff, (byte) 0xff, (byte) 0xff },
+                DecimalType.class));
     }
 
     @Test
     void testToDPT19ValueFromQuantityType() {
         // DateTimeType, not QuantityType
-        assertEquals("2019-06-12 17:30:00", ValueEncoder.encode(new DateTimeType("2019-06-12T17:30:00Z"), "19.001"));
+        assertEquals("2019-06-12 17:30:00", ValueEncoder.encode(new DateTimeType("2019-06-12T17:30:00"), "19.001"));
         // special: clock fault
         assertNull(ValueDecoder.decode("19.001", new byte[] { (byte) (2019 - 1900), 1, 15, 17, 30, 0, (byte) 0x80, 0 },
                 DateTimeType.class));
@@ -475,9 +560,9 @@ class DPTTest {
         HSBType hsbType = (HSBType) ValueDecoder.decode("251.600", data, HSBType.class);
 
         assertNotNull(hsbType);
-        assertEquals(207, hsbType.getHue().doubleValue(), 0.5);
-        assertEquals(23, hsbType.getSaturation().doubleValue(), 0.5);
-        assertEquals(19, hsbType.getBrightness().doubleValue(), 0.5);
+        assertEquals(212.7, hsbType.getHue().doubleValue(), 0.1);
+        assertEquals(22.45, hsbType.getSaturation().doubleValue(), 0.1);
+        assertEquals(19.2, hsbType.getBrightness().doubleValue(), 0.1);
 
         String enc = ValueEncoder.encode(hsbType, "251.600");
         // white should be "100 100 100 - %", but expect small deviation due to rounding
@@ -499,10 +584,8 @@ class DPTTest {
 
         // two byte unsigned (DPT 7)
         assertNotEquals("", DPTXlator2ByteUnsigned.DPT_VALUE_2_UCOUNT.getUnit()); // counts have no unit
-        assertNotEquals(DPTXlator2ByteUnsigned.DPT_TIMEPERIOD_10.getUnit(), "ms"); // according to spec, it is ms
-        assertNotEquals(DPTXlator2ByteUnsigned.DPT_TIMEPERIOD_100.getUnit(), "ms"); // according to spec, it is ms
 
-        // two byte signed (DPT 8, DPTXlator is missing in calimero 2.5-M1)
+        // two byte signed (DPT 8)
         assertNotEquals("", DptXlator2ByteSigned.DptValueCount.getUnit()); // pulses have no unit
 
         // 4 byte unsigned (DPT 12)
@@ -532,8 +615,14 @@ class DPTTest {
         assertNotEquals(DPTXlator4ByteFloat.DPT_ELECTROMAGNETIC_MOMENT.getUnit(),
                 Units.AMPERE.multiply(SIUnits.SQUARE_METRE).toString());
 
-        // 64 bit signed (DPT 29)
+        // 64-bit signed (DPT 29)
         assertNotEquals(DPTXlator64BitSigned.DPT_REACTIVE_ENERGY.getUnit(), Units.VAR_HOUR.toString());
+
+        // workaround for color temperatures given in MIRED, required as long as toUnit does
+        // not convert MIRED to Kelvin
+        // -> if this test fails, workaround in ValueEncoder can be removed
+        assertNull((new QuantityType<>("1 mired")).toUnit("K"));
+        assertNotNull((new QuantityType<>("1 mired")).toInvertibleUnit("K"));
     }
 
     private static Stream<Map.Entry<String, String>> unitProvider() {
@@ -622,9 +711,16 @@ class DPTTest {
 
         final double tolerance = 0.001;
         if ((Math.abs(dx - rx) > tolerance) || (Math.abs(dy - ry) > tolerance)
-                || (Math.abs(dY - rY) > tolerance * 100)) {
+                || (Math.round(rY * 2.55) != (value[4] & 0xff))) {
             // print failures in a useful format
             Assertions.assertEquals(String.format("(%.4f %.4f) %.1f %%", dx, dy, dY), result);
         }
+    }
+
+    @Test
+    void testRawFormat() {
+        // DPT 0.000: special handling as raw format, should be passed through as a string
+        byte[] data = new byte[] { 0x01, 0x02, 0x03, (byte) 0xff };
+        assertEquals("010203ff", ((StringType) ValueDecoder.decode("0.000", data, StringType.class)).toString());
     }
 }

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -14,6 +14,7 @@ package org.openhab.binding.dwdpollenflug.internal.handler;
 
 import java.net.SocketTimeoutException;
 import java.net.URI;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,11 +24,11 @@ import java.util.concurrent.TimeoutException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.BufferingResponseListener;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.HttpResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.api.Result;
-import org.eclipse.jetty.client.util.BufferingResponseListener;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.Response;
+import org.eclipse.jetty.client.Result;
 import org.eclipse.jetty.http.HttpMethod;
 import org.openhab.binding.dwdpollenflug.internal.DWDPollingException;
 import org.openhab.binding.dwdpollenflug.internal.config.DWDPollenflugBridgeConfiguration;
@@ -89,8 +90,7 @@ public class DWDPollenflugBridgeHandler extends BaseBridgeHandler {
             updateStatus(ThingStatus.UNKNOWN);
             startPolling();
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "Refresh interval has to be at least 15 minutes.");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Refresh interval has to be at least 15 minutes.");
         }
     }
 
@@ -122,10 +122,9 @@ public class DWDPollenflugBridgeHandler extends BaseBridgeHandler {
         requestRefresh().handle((resultPollenflug, pollException) -> {
             if (resultPollenflug == null) {
                 if (pollException == null) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR);
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR);
                 } else {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                            pollException.getMessage());
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, pollException.getMessage());
                 }
             } else {
                 updateStatus(ThingStatus.ONLINE);
@@ -144,7 +143,7 @@ public class DWDPollenflugBridgeHandler extends BaseBridgeHandler {
             @NonNullByDefault({})
             @Override
             public void onComplete(Result result) {
-                final HttpResponse response = (HttpResponse) result.getResponse();
+                final Response response = result.getResponse();
                 if (result.getFailure() != null) {
                     Throwable e = result.getFailure();
                     if (e instanceof SocketTimeoutException || e instanceof TimeoutException) {
@@ -153,7 +152,7 @@ public class DWDPollenflugBridgeHandler extends BaseBridgeHandler {
                         f.completeExceptionally(new DWDPollingException("Request failed", e));
                     }
                 } else if (response.getStatus() != 200) {
-                    f.completeExceptionally(new DWDPollingException(getContentAsString()));
+                    f.completeExceptionally(new DWDPollingException(Objects.requireNonNull(getContentAsString())));
                 } else {
                     try {
                         DWDPollenflug pollenflugJSON = gson.fromJson(getContentAsString(), DWDPollenflug.class);

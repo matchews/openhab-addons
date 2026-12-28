@@ -85,6 +85,12 @@
 				<default>openHAB</default>
 				<advanced>true</advanced>
 			</parameter>
+			<parameter name="instances" type="text" required="false">
+				<label>Instance IDs</label>
+				<description>Comma separated list of Hyperion instance indices to apply commands to (e.g. "0,1"). Leave empty to
+					apply to all instances.</description>
+				<advanced>true</advanced>
+			</parameter>
 		</config-description>
 
 	</thing-type>
@@ -93,11 +99,19 @@
 		<item-type>Dimmer</item-type>
 		<label>Brightness</label>
 		<description>Sets the brightness of the LEDs</description>
+		<tags>
+			<point>Control</point>
+			<property>Brightness</property>
+		</tags>
 	</channel-type>
 	<channel-type id="color">
 		<item-type>Color</item-type>
 		<label>Color</label>
 		<description>Sets the color effect of the LEDs</description>
+		<tags>
+			<point>Control</point>
+			<property>Color</property>
+		</tags>
 	</channel-type>
 
 	<channel-type id="effect">
@@ -116,6 +130,10 @@
 		<item-type>Switch</item-type>
 		<label>Enabled</label>
 		<description>Shows whether Hyperion is currently enabled or not and allows enabling or disabling of Hyperion</description>
+		<tags>
+			<point>Switch</point>
+			<property>Mode</property>
+		</tags>
 	</channel-type>
 
 	<channel-type id="blackborder" advanced="true">

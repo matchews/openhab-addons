@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -18,15 +18,12 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellyOtaCheckResult;
 import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellyRollerStatus;
-import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellySettingsDevice;
 import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellySettingsLogin;
 import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellySettingsStatus;
 import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellySettingsUpdate;
 import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellyShortLightStatus;
 import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellyStatusLight;
-import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellyStatusRelay;
 import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellyStatusSensor;
-import org.openhab.binding.shelly.internal.config.ShellyThingConfiguration;
 
 /**
  * The {@link ShellyApiInterface} Defines device API
@@ -34,25 +31,23 @@ import org.openhab.binding.shelly.internal.config.ShellyThingConfiguration;
  * @author Markus Michels - Initial contribution
  */
 @NonNullByDefault
-public interface ShellyApiInterface {
+public interface ShellyApiInterface extends ShellyDiscoveryInterface {
+    /**
+     * Release the API for good, called when the Thing handler is disposed. In contrast to {@link #close()} the API
+     * is not meant to be re-connected afterwards, so implementations detach every asynchronous callback which could
+     * still reach the disposed handler.
+     */
+    default void dispose() {
+        close();
+    }
+
     boolean isInitialized();
-
-    void initialize() throws ShellyApiException;
-
-    void setConfig(String thingName, ShellyThingConfiguration config);
-
-    ShellySettingsDevice getDeviceInfo() throws ShellyApiException;
-
-    ShellyDeviceProfile getDeviceProfile(String thingType, @Nullable ShellySettingsDevice device)
-            throws ShellyApiException;
 
     ShellySettingsStatus getStatus() throws ShellyApiException;
 
     void setLedStatus(String ledName, boolean value) throws ShellyApiException;
 
     void setSleepTime(int value) throws ShellyApiException;
-
-    ShellyStatusRelay getRelayStatus(int relayIndex) throws ShellyApiException;
 
     void setRelayTurn(int id, String turnMode) throws ShellyApiException;
 
@@ -84,7 +79,7 @@ public interface ShellyApiInterface {
 
     void setValveMode(int id, boolean auto) throws ShellyApiException;
 
-    void setValveTemperature(int valveId, int value) throws ShellyApiException;
+    void setValveTemperature(int valveId, double value) throws ShellyApiException;
 
     void setValveProfile(int valveId, int value) throws ShellyApiException;
 
@@ -94,7 +89,13 @@ public interface ShellyApiInterface {
 
     void startValveBoost(int valveId, int value) throws ShellyApiException;
 
+    void loraSendData(int id, String data) throws ShellyApiException;
+
     void muteSmokeAlarm(int smokeId) throws ShellyApiException;
+
+    void setPresenceSensor(boolean enable) throws ShellyApiException;
+
+    void setFloodConfig(int id, @Nullable String alarmMode, int reportHoldoff) throws ShellyApiException;
 
     ShellyOtaCheckResult checkForUpdate() throws ShellyApiException;
 
@@ -112,11 +113,19 @@ public interface ShellyApiInterface {
 
     boolean setBluetooth(boolean enable) throws ShellyApiException;
 
-    String deviceReboot() throws ShellyApiException;
+    void deviceReboot() throws ShellyApiException;
 
     String setDebug(boolean enabled) throws ShellyApiException;
 
     String getDebugLog(String id) throws ShellyApiException;
+
+    default void setDebugLogEnabled(boolean enable) throws ShellyApiException {
+        // no-op by default; only implemented for Gen2+ devices
+    }
+
+    default boolean isDebugLogEnabled() {
+        return false;
+    }
 
     String setCloud(boolean enabled) throws ShellyApiException;
 
@@ -130,17 +139,17 @@ public interface ShellyApiInterface {
 
     int getTimeoutErrors();
 
+    void resetTimeoutCounters();
+
     String getCoIoTDescription() throws ShellyApiException;
 
     ShellySettingsLogin setCoIoTPeer(String peer) throws ShellyApiException;
 
     void setActionURLs() throws ShellyApiException;
 
-    void sendIRKey(String keyCode) throws ShellyApiException, IllegalArgumentException;
+    void sendIRKey(String keyCode) throws ShellyApiException;
 
     void postEvent(String device, String index, String event, Map<String, String> parms) throws ShellyApiException;
-
-    void close();
 
     void startScan();
 }

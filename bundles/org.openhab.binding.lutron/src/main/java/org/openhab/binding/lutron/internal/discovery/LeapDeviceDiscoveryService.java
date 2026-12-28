@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -68,11 +68,24 @@ public class LeapDeviceDiscoveryService extends AbstractThingHandlerDiscoverySer
         thingHandler.queryDiscoveryData();
     }
 
-    public void processDeviceDefinitions(List<Device> deviceList) {
+    public void processDeviceDefinitions(List<Device> deviceList, Map<Integer, String> zoneIdToName,
+            Map<Integer, String> areaIdToName) {
         for (Device device : deviceList) {
-            // Integer zoneid = device.getZone();
+            Integer zoneId = device.getZone();
             Integer deviceId = device.getDevice();
+            Integer areaId = device.getArea();
+
             String label = device.getFullyQualifiedName();
+            // RA3 doesn't provide a name for the above instead you
+            // need to get the Area and Zone name to have it make sense
+            if (label.isEmpty()) {
+                String areaName = areaIdToName.getOrDefault(areaId, "");
+                if (areaName.isEmpty()) {
+                    label = zoneIdToName.getOrDefault(zoneId, "");
+                } else {
+                    label = String.format("%s - %s", areaName, zoneIdToName.getOrDefault(zoneId, ""));
+                }
+            }
             if (deviceId > 0) {
                 logger.debug("Discovered device: {} type: {} id: {}", label, device.deviceType, deviceId);
                 if (device.deviceType != null) {
@@ -84,14 +97,30 @@ public class LeapDeviceDiscoveryService extends AbstractThingHandlerDiscoverySer
                         case "RadioRa3Processor":
                             notifyDiscovery(THING_TYPE_VIRTUALKEYPAD, deviceId, label, "model", "RadioRA 3");
                             break;
+                        case "HWQSProcessor":
+                            notifyDiscovery(THING_TYPE_VIRTUALKEYPAD, deviceId, label, "model", "Other");
+                            break;
+                        case "AthenaProcessor":
+                            notifyDiscovery(THING_TYPE_VIRTUALKEYPAD, deviceId, label, "model", "Other");
+                            break;
                         case "MaestroDimmer":
                         case "SunnataDimmer":
                         case "WallDimmer":
+                        case "WallDimmerWithPreset":
                         case "PlugInDimmer":
+                        case "InLineDimmer":
+                        case "TempInWallPaddleDimmer":
+                        case "DivaSmartDimmer":
                             notifyDiscovery(THING_TYPE_DIMMER, deviceId, label);
                             break;
                         case "WallSwitch":
                         case "PlugInSwitch":
+                        case "OutdoorPlugInSwitch":
+                        case "InLineSwitch":
+                        case "PowPakSwitch":
+                        case "SunnataSwitch":
+                        case "TempInWallPaddleSwitch":
+                        case "DivaSmartSwitch":
                             notifyDiscovery(THING_TYPE_SWITCH, deviceId, label);
                             break;
                         case "CasetaFanSpeedController":
@@ -99,26 +128,44 @@ public class LeapDeviceDiscoveryService extends AbstractThingHandlerDiscoverySer
                             notifyDiscovery(THING_TYPE_FAN, deviceId, label);
                             break;
                         case "Pico2Button":
+                        case "PaddleSwitchPico":
                             notifyDiscovery(THING_TYPE_PICO, deviceId, label, "model", "2B");
                             break;
                         case "Pico2ButtonRaiseLower":
                             notifyDiscovery(THING_TYPE_PICO, deviceId, label, "model", "2BRL");
                             break;
+                        case "Pico3Button":
+                            notifyDiscovery(THING_TYPE_PICO, deviceId, label, "model", "3B");
+                            break;
                         case "Pico3ButtonRaiseLower":
                             notifyDiscovery(THING_TYPE_PICO, deviceId, label, "model", "3BRL");
                             break;
+                        case "Pico4Button":
+                        case "Pico4ButtonScene":
+                        case "Pico4ButtonZone":
+                            notifyDiscovery(THING_TYPE_PICO, deviceId, label, "model", "4B");
+                            break;
                         case "SerenaRollerShade":
+                        case "SerenaEssentialsRollerShade":
                         case "SerenaHoneycombShade":
                         case "TriathlonRollerShade":
+                        case "TriathlonEssentialsRollerShade":
                         case "TriathlonHoneycombShade":
                         case "QsWirelessShade":
+                        case "PalladiomWireFreeShade":
                             notifyDiscovery(THING_TYPE_SHADE, deviceId, label);
+                            break;
+                        case "RPSWallMountedOccupancySensor":
+                        case "RPSCeilingMountedOccupancySensor":
+                            // TODO: Handle ra3 OccupancySensors, will need to get area
+                            // that the sensor is associated with to get at the sensor
+                            // status
                             break;
                         case "RPSOccupancySensor":
                             // Don't discover sensors. Using occupancy groups instead.
                             break;
                         default:
-                            logger.info("Unrecognized device type: {}", device.deviceType);
+                            logger.info("Unrecognized device type: {} id: {}", device.deviceType, deviceId);
                             break;
                     }
                 }

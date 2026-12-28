@@ -85,18 +85,30 @@
 	<channel-type id="output">
 		<item-type>Dimmer</item-type>
 		<label>Output</label>
+		<tags>
+			<point>Control</point>
+			<property>Brightness</property>
+		</tags>
 		<autoUpdatePolicy>veto</autoUpdatePolicy>
 	</channel-type>
 
 	<channel-type id="color" advanced="true">
 		<item-type>Color</item-type>
 		<label>Color</label>
+		<tags>
+			<point>Control</point>
+			<property>Color</property>
+		</tags>
 		<autoUpdatePolicy>veto</autoUpdatePolicy>
 	</channel-type>
 
 	<channel-type id="tunablewhite">
 		<item-type>String</item-type>
 		<label>Tunable White Mode</label>
+		<tags>
+			<point>Control</point>
+			<property>Light</property>
+		</tags>
 		<state>
 			<options>
 				<option value="DISABLE">Tunable White Disabled</option>
@@ -132,6 +144,10 @@
 	<channel-type id="relay">
 		<item-type>Switch</item-type>
 		<label>Relay</label>
+		<tags>
+			<point>Switch</point>
+			<property>Power</property>
+		</tags>
 		<autoUpdatePolicy>veto</autoUpdatePolicy>
 	</channel-type>
 
@@ -168,6 +184,10 @@
 	<channel-type id="rollershutter">
 		<item-type>Rollershutter</item-type>
 		<label>Roller Shutter</label>
+		<tags>
+			<point>Control</point>
+			<property>OpenLevel</property>
+		</tags>
 		<autoUpdatePolicy>veto</autoUpdatePolicy><!-- The position messages come as the shutter moves -->
 		<config-description>
 			<parameter name="invertUpDown" type="boolean">
@@ -312,6 +332,10 @@
 	<channel-type id="binarysensor">
 		<item-type>Contact</item-type>
 		<label>Binary Sensor</label>
+		<tags>
+			<point>Alarm</point>
+			<property>OpenState</property>
+		</tags>
 		<autoUpdatePolicy>veto</autoUpdatePolicy>
 		<config-description>
 			<parameter name="invertState" type="boolean">

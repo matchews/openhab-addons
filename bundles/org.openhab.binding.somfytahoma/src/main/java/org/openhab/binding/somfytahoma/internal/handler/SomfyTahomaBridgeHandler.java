@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -32,15 +32,14 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import javax.jmdns.JmDNS;
-import javax.ws.rs.core.MediaType;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.StringRequestContent;
 import org.eclipse.jetty.client.WWWAuthenticationProtocolHandler;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.StringContentProvider;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
@@ -83,17 +82,22 @@ import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonSyntaxException;
 
+import jakarta.ws.rs.core.MediaType;
+
 /**
  * The {@link SomfyTahomaBridgeHandler} is responsible for handling commands, which are
  * sent to one of the channels.
  *
  * @author Ondrej Pecta - Initial contribution
  * @author Laurent Garnier - Other portals integration
+ * @author Arne Seime - Keep the local token when refreshing the cloud access token
  */
 @NonNullByDefault
 public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
 
     private final Logger logger = LoggerFactory.getLogger(SomfyTahomaBridgeHandler.class);
+
+    private static final int TOKEN_REFRESH_RETRY_SECONDS = 60;
 
     /**
      * The shared HttpClient
@@ -119,6 +123,19 @@ public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
      * Future for postponed login
      */
     private @Nullable ScheduledFuture<?> loginFuture;
+
+    /**
+     * Future for token refresh
+     */
+    private @Nullable ScheduledFuture<?> tokenRefreshFuture;
+
+    // Guards tokenRefreshFuture and tokenLifecycle. Unlike the handler monitor, it is not held during requests, so
+    // cleanup() does not wait for a running login.
+    private final Object tokenRefreshLock = new Object();
+
+    // Incremented by cleanup(). A login or token refresh that was started before only publishes its access token
+    // and schedules a refresh if no cleanup happened since.
+    private int tokenLifecycle;
 
     // List of futures used for command retries
     private Collection<ScheduledFuture<?>> retryFutures = new ConcurrentLinkedQueue<>();
@@ -157,6 +174,8 @@ public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
     private String eventsId = "";
 
     private String localToken = "";
+
+    private String accessToken = "";
 
     private Map<String, SomfyTahomaDevice> devicePlaces = new HashMap<>();
 
@@ -242,10 +261,14 @@ public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
 
     public synchronized void login() {
         if (thingConfig.getEmail().isEmpty() || thingConfig.getPassword().isEmpty()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "Can not access device as username and/or password are null");
-            return;
+            if (!thingConfig.isDevMode() || (thingConfig.isDevMode() && thingConfig.getToken().isEmpty())) {
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
+                        "Can not access device as username and/or password are null");
+                return;
+            }
         }
+
+        cancelTokenRefresh();
 
         if (tooManyRequests || Instant.now().minusSeconds(LOGIN_LIMIT_TIME).isBefore(lastLoginTimestamp)) {
             logger.debug("Postponing login to avoid throttling");
@@ -261,75 +284,76 @@ public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
         cloudFallback = false;
 
         try {
-            String urlParameters = "";
-
-            // if cozytouch, must use oauth server
-            if (thingConfig.getCloudPortal().equalsIgnoreCase(COZYTOUCH_PORTAL)) {
-                logger.debug("CozyTouch Oauth2 authentication flow");
-                urlParameters = "jwt=" + loginCozytouch();
-            } else {
-                urlParameters = "userId=" + urlEncode(thingConfig.getEmail()) + "&userPassword="
-                        + urlEncode(thingConfig.getPassword());
-            }
-
-            ContentResponse response = sendRequestBuilder("login", HttpMethod.POST)
-                    .content(new StringContentProvider(urlParameters),
-                            "application/x-www-form-urlencoded; charset=UTF-8")
-                    .send();
-
-            if (logger.isTraceEnabled()) {
-                logger.trace("Login response: {}", response.getContentAsString());
-            }
-
-            SomfyTahomaLoginResponse data = gson.fromJson(response.getContentAsString(),
-                    SomfyTahomaLoginResponse.class);
-
             lastLoginTimestamp = Instant.now();
 
-            if (data == null) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                        "Received invalid data (login)");
-            } else if (!data.getErrorCode().isEmpty()) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, data.getError());
-                if (data.getError().startsWith(TOO_MANY_REQUESTS)) {
-                    setTooManyRequests();
+            if (thingConfig.getCloudPortal().equalsIgnoreCase(COZYTOUCH_PORTAL)) {
+                // make sure all requests will be sent to cloud
+                thingConfig.setDevMode(false);
+                if (!loginCozyTouch()) {
+                    return;
                 }
             } else {
                 if (thingConfig.isDevMode()) {
                     initializeLocalMode();
-                }
-
-                String id = registerEvents();
-                if (id != null && !UNAUTHORIZED.equals(id)) {
-                    eventsId = id;
-                    logger.debug("Events id: {}", eventsId);
-                    updateStatus(ThingStatus.ONLINE, ThingStatusDetail.NONE,
-                            isDevModeReady() ? "LAN mode" : cloudFallback ? "Cloud mode fallback" : "Cloud mode");
                 } else {
-                    logger.debug("Events id error: {}", id);
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                            "unable to register events");
+                    loginTahoma();
                 }
+            }
+
+            String id = registerEvents();
+            if (id != null && !UNAUTHORIZED.equals(id)) {
+                eventsId = id;
+                logger.debug("Events id: {}", eventsId);
+                updateStatus(ThingStatus.ONLINE,
+                        isDevModeReady() ? "LAN mode" : cloudFallback ? "Cloud mode fallback" : "Cloud mode");
+            } else {
+                logger.debug("Events id error: {}", id);
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "unable to register events");
             }
         } catch (JsonSyntaxException e) {
             logger.debug("Received invalid data (login)", e);
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "Received invalid data (login)");
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Received invalid data (login)");
         } catch (ExecutionException e) {
             if (isOAuthGrantError(e)) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                        "Error logging in (check your credentials)");
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Error logging in (check your credentials)");
                 setTooManyRequests();
             } else {
                 logger.debug("Cannot get login cookie", e);
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "Cannot get login cookie");
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Cannot get login cookie");
             }
         } catch (TimeoutException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "Getting login cookie timeout");
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Getting login cookie timeout");
         } catch (InterruptedException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                    "Getting login cookie interrupted");
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Getting login cookie interrupted");
             Thread.currentThread().interrupt();
         }
+    }
+
+    private boolean loginCozyTouch()
+            throws ExecutionException, InterruptedException, TimeoutException, JsonSyntaxException {
+        logger.debug("CozyTouch Oauth2 authentication flow");
+        String urlParameters = "jwt=" + getCozytouchJWT();
+        ContentResponse response = sendRequestBuilder("login", HttpMethod.POST)
+                .body(new StringRequestContent("application/x-www-form-urlencoded; charset=UTF-8", urlParameters))
+                .send();
+
+        if (logger.isTraceEnabled()) {
+            logger.trace("Login response: {}", response.getContentAsString());
+        }
+
+        SomfyTahomaLoginResponse data = gson.fromJson(response.getContentAsString(), SomfyTahomaLoginResponse.class);
+
+        if (data == null) {
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Received invalid data (login)");
+            return false;
+        } else if (!data.getErrorCode().isEmpty()) {
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, data.getError());
+            if (data.getError().startsWith(TOO_MANY_REQUESTS)) {
+                setTooManyRequests();
+            }
+            return false;
+        }
+        return true;
     }
 
     public boolean isDevModeReady() {
@@ -344,13 +368,13 @@ public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
         if (!thingConfig.getIp().isEmpty() && !thingConfig.getPin().isEmpty()) {
             try {
                 if (thingConfig.getToken().isEmpty()) {
+                    loginTahoma();
                     localToken = getNewLocalToken();
                     logger.debug("Local token retrieved");
                     activateLocalToken();
                     updateConfiguration();
                 } else {
                     localToken = thingConfig.getToken();
-                    activateLocalToken();
                 }
                 logger.debug("Local mode initialized, waiting for cloud sync");
                 Thread.sleep(3000);
@@ -460,8 +484,8 @@ public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
 
     @Override
     public void handleRemoval() {
-        super.handleRemoval();
         logout();
+        super.handleRemoval();
     }
 
     @Override
@@ -488,6 +512,12 @@ public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
             loginFuture = null;
         }
 
+        synchronized (tokenRefreshLock) {
+            // a login or token refresh that is still running must not publish a token or schedule a refresh
+            tokenLifecycle++;
+            cancelTokenRefresh();
+        }
+
         HttpClient localHttpClient = httpClient;
         if (localHttpClient != null) {
             try {
@@ -500,6 +530,7 @@ public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
 
         // Clean access data
         localToken = "";
+        accessToken = "";
     }
 
     @Override
@@ -590,6 +621,29 @@ public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
         }
     }
 
+    private synchronized void refreshToken(int lifecycle) {
+        if (!isCurrentTokenLifecycle(lifecycle)) {
+            return;
+        }
+        if (isDevModeReady()) {
+            // The local token and the events registration do not depend on the cloud access token, so they are kept.
+            // A full login would clear the local token, and a poll in the meantime would then send the local events
+            // id to the cloud and put the bridge offline.
+            logger.debug("The access token expires soon, refreshing the cloud access token for LAN mode");
+            try {
+                loginTahoma();
+            } catch (ExecutionException | TimeoutException | JsonSyntaxException e) {
+                logger.debug("Cannot refresh the cloud access token, retrying in {} s", TOKEN_REFRESH_RETRY_SECONDS, e);
+                scheduleTokenRefresh(lifecycle, TOKEN_REFRESH_RETRY_SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return;
+        }
+        logger.debug("The access token expires soon, refreshing the cloud access token");
+        reLogin();
+    }
+
     private void processEvent(SomfyTahomaEvent event) {
         logger.debug("Got event: {}", event.getName());
         switch (event.getName()) {
@@ -655,8 +709,7 @@ public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
             invalidData = true;
         }
         if (invalidData) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                    "Received invalid data (execution registered)");
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Received invalid data (execution registered)");
         }
     }
 
@@ -807,7 +860,7 @@ public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
         logger.debug("Sending {} to url: {} with data: {}", method.asString(), getApiFullUrl(url), urlParameters);
         Request request = sendRequestBuilder(url, method);
         if (!urlParameters.isEmpty()) {
-            request = request.content(new StringContentProvider(urlParameters), "application/json");
+            request = request.body(new StringRequestContent("application/json", urlParameters));
         }
 
         ContentResponse response = request.send();
@@ -845,15 +898,24 @@ public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
     }
 
     private Request sendRequestBuilderCloud(String subUrl, HttpMethod method) {
-        return httpClient.newRequest(getApiFullUrl(subUrl)).method(method)
-                .header(HttpHeader.ACCEPT_LANGUAGE, "en-US,en").header(HttpHeader.ACCEPT_ENCODING, "gzip, deflate")
-                .header("X-Requested-With", "XMLHttpRequest").timeout(TAHOMA_TIMEOUT, TimeUnit.SECONDS)
-                .agent(TAHOMA_AGENT);
+        Request request = httpClient.newRequest(getApiFullUrl(subUrl)).method(method).headers(h -> {
+            h.add(HttpHeader.ACCEPT_LANGUAGE, "en-US,en");
+            h.add(HttpHeader.ACCEPT_ENCODING, "gzip, deflate");
+            h.add("X-Requested-With", "XMLHttpRequest");
+        }).timeout(TAHOMA_TIMEOUT, TimeUnit.SECONDS).agent(TAHOMA_AGENT);
+
+        if (!thingConfig.getCloudPortal().equalsIgnoreCase(COZYTOUCH_PORTAL)) {
+            final String authHeader = "Bearer " + accessToken;
+            request = request.headers(h -> h.add(HttpHeader.AUTHORIZATION, authHeader));
+        }
+        return request;
     }
 
     private Request sendRequestBuilderLocal(String subUrl, HttpMethod method) {
+        final String localAuthHeader = "Bearer " + localToken;
         return httpClient.newRequest(getApiFullUrl(subUrl)).method(method).accept("application/json")
-                .timeout(TAHOMA_TIMEOUT, TimeUnit.SECONDS).header(HttpHeader.AUTHORIZATION, "Bearer " + localToken);
+                .timeout(TAHOMA_TIMEOUT, TimeUnit.SECONDS)
+                .headers(h -> h.add(HttpHeader.AUTHORIZATION, localAuthHeader));
     }
 
     /**
@@ -865,7 +927,7 @@ public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
      * @throws InterruptedException
      * @throws JsonSyntaxException
      */
-    private String loginCozytouch()
+    private String getCozytouchJWT()
             throws InterruptedException, TimeoutException, ExecutionException, JsonSyntaxException {
         String authBaseUrl = "https://" + COZYTOUCH_OAUTH2_URL;
 
@@ -873,11 +935,13 @@ public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
                 + urlEncode(thingConfig.getPassword());
 
         ContentResponse response = httpClient.newRequest(authBaseUrl + COZYTOUCH_OAUTH2_TOKEN_URL)
-                .method(HttpMethod.POST).header(HttpHeader.ACCEPT_LANGUAGE, "en-US,en")
-                .header(HttpHeader.ACCEPT_ENCODING, "gzip, deflate").header("X-Requested-With", "XMLHttpRequest")
-                .header(HttpHeader.AUTHORIZATION, "Basic " + COZYTOUCH_OAUTH2_BASICAUTH)
-                .timeout(TAHOMA_TIMEOUT, TimeUnit.SECONDS).agent(TAHOMA_AGENT)
-                .content(new StringContentProvider(urlParameters), "application/x-www-form-urlencoded; charset=UTF-8")
+                .method(HttpMethod.POST).headers(h -> {
+                    h.add(HttpHeader.ACCEPT_LANGUAGE, "en-US,en");
+                    h.add(HttpHeader.ACCEPT_ENCODING, "gzip, deflate");
+                    h.add("X-Requested-With", "XMLHttpRequest");
+                    h.add(HttpHeader.AUTHORIZATION, "Basic " + COZYTOUCH_OAUTH2_BASICAUTH);
+                }).timeout(TAHOMA_TIMEOUT, TimeUnit.SECONDS).agent(TAHOMA_AGENT)
+                .body(new StringRequestContent("application/x-www-form-urlencoded; charset=UTF-8", urlParameters))
                 .send();
 
         if (response.getStatus() != 200) {
@@ -900,8 +964,9 @@ public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
 
         logger.debug("OAuth2 Access Token: {}", oauth2response.getAccessToken());
 
+        final String oauth2AuthHeader = "Bearer " + oauth2response.getAccessToken();
         response = httpClient.newRequest(authBaseUrl + COZYTOUCH_OAUTH2_JWT_URL).method(HttpMethod.GET)
-                .header(HttpHeader.AUTHORIZATION, "Bearer " + oauth2response.getAccessToken())
+                .headers(h -> h.add(HttpHeader.AUTHORIZATION, oauth2AuthHeader))
                 .timeout(TAHOMA_TIMEOUT, TimeUnit.SECONDS).send();
 
         if (response.getStatus() == 200) {
@@ -910,6 +975,88 @@ public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
         } else {
             throw new ExecutionException(String.format("Failed to retrieve JWT token. ResponseCode=%d, ResponseText=%s",
                     response.getStatus(), response.getContentAsString()), null);
+        }
+    }
+
+    private void loginTahoma() throws InterruptedException, TimeoutException, ExecutionException, JsonSyntaxException {
+        int lifecycle = currentTokenLifecycle();
+        String authBaseUrl = "https://" + SOMFY_OAUTH2_URL;
+
+        String urlParameters = "client_id=" + SOMFY_OAUTH2_CLIENT_ID + "&client_secret=" + SOMFY_OAUTH2_CLIENT_SECRET
+                + "&grant_type=password&username=" + urlEncode(thingConfig.getEmail()) + "&password="
+                + urlEncode(thingConfig.getPassword());
+
+        ContentResponse response = httpClient.newRequest(authBaseUrl).method(HttpMethod.POST).headers(h -> {
+            h.add(HttpHeader.ACCEPT_LANGUAGE, "en-US,en");
+            h.add(HttpHeader.ACCEPT_ENCODING, "gzip, deflate");
+            h.add("X-Requested-With", "XMLHttpRequest");
+        }).timeout(TAHOMA_TIMEOUT, TimeUnit.SECONDS).agent(TAHOMA_AGENT)
+                .body(new StringRequestContent("application/x-www-form-urlencoded; charset=UTF-8", urlParameters))
+                .send();
+
+        if (response.getStatus() != 200) {
+            // Login error
+            if (response.getHeaders().getField(HttpHeader.CONTENT_TYPE).getValue()
+                    .equalsIgnoreCase(MediaType.APPLICATION_JSON)) {
+                try {
+                    SomfyTahomaOauth2Error error = gson.fromJson(response.getContentAsString(),
+                            SomfyTahomaOauth2Error.class);
+                    throw new ExecutionException(error.getErrorDescription(), null);
+                } catch (JsonSyntaxException e) {
+                }
+            }
+            throw new ExecutionException("Unknown error while attempting to log in.", null);
+        }
+
+        SomfyTahomaOauth2Reponse oauth2response = gson.fromJson(response.getContentAsString(),
+                SomfyTahomaOauth2Reponse.class);
+
+        Instant tokenExpirationTime = Instant.now().plusSeconds(oauth2response.getExpiresIn());
+        logger.debug("OAuth2 Access Token: {}, expires: {}", oauth2response.getAccessToken(), tokenExpirationTime);
+
+        synchronized (tokenRefreshLock) {
+            if (lifecycle != tokenLifecycle) {
+                logger.debug("Discarding the access token of a login that was started before the cleanup");
+                return;
+            }
+            accessToken = oauth2response.getAccessToken();
+            scheduleTokenRefresh(lifecycle, oauth2response.getExpiresIn() - SECONDS_BEFORE_EXPIRATION);
+        }
+    }
+
+    private int currentTokenLifecycle() {
+        synchronized (tokenRefreshLock) {
+            return tokenLifecycle;
+        }
+    }
+
+    private boolean isCurrentTokenLifecycle(int lifecycle) {
+        return lifecycle == currentTokenLifecycle();
+    }
+
+    /**
+     * Schedules the token refresh, unless a cleanup happened since the given lifecycle started.
+     */
+    private void scheduleTokenRefresh(int lifecycle, int refreshIn) {
+        synchronized (tokenRefreshLock) {
+            if (lifecycle != tokenLifecycle) {
+                logger.debug("Not scheduling a token refresh after the cleanup");
+                return;
+            }
+            cancelTokenRefresh();
+            logger.debug("Scheduling token refresh at: {}", Instant.now().plusSeconds(refreshIn));
+            tokenRefreshFuture = scheduler.schedule(() -> refreshToken(lifecycle), refreshIn, TimeUnit.SECONDS);
+        }
+    }
+
+    private void cancelTokenRefresh() {
+        synchronized (tokenRefreshLock) {
+            ScheduledFuture<?> localTokenRefreshFuture = tokenRefreshFuture;
+            if (localTokenRefreshFuture != null) {
+                // do not interrupt: the token refresh itself logs in again, and would interrupt its own requests
+                localTokenRefreshFuture.cancel(false);
+                tokenRefreshFuture = null;
+            }
         }
     }
 
@@ -1029,6 +1176,7 @@ public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
         logger.debug("Doing relogin");
         reLoginNeeded = true;
         localToken = "";
+        accessToken = "";
         login();
         return ThingStatus.OFFLINE != thing.getStatus();
     }
@@ -1136,10 +1284,10 @@ public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
             return classOfT != null ? gson.fromJson(response, classOfT) : null;
         } catch (JsonSyntaxException e) {
             logger.debug("Received data: {} is not JSON", response, e);
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "Received invalid data");
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Received invalid data");
         } catch (ExecutionException e) {
             if (isTempBanned(e)) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "Temporarily banned");
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Temporarily banned");
                 setTooManyRequests();
             } else if (isEventListenerTimeout(e)) {
                 logger.debug("Event listener timeout occurred", e);
@@ -1150,21 +1298,20 @@ public class SomfyTahomaBridgeHandler extends BaseBridgeHandler {
                 logger.debug("Local gateway communication error", e);
                 discoverGateway();
                 if (errorsCounter > MAX_ERRORS) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                            "Too many communication errors");
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Too many communication errors");
                 }
             } else {
                 logger.debug("Cannot call url: {} with params: {}!", getApiFullUrl(url), urlParameters, e);
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR);
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR);
             }
         } catch (TimeoutException e) {
             errorsCounter++;
             logger.debug("Timeout when calling url: {} with params: {}!", getApiFullUrl(url), urlParameters, e);
             if (errorsCounter > MAX_ERRORS) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "Too many timeouts");
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Too many timeouts");
             }
         } catch (InterruptedException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR);
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR);
             Thread.currentThread().interrupt();
         }
         return null;

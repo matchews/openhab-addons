@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -85,6 +85,12 @@ public final class MieleCloudBindingConstants {
      * The {@link ThingTypeUID} of Miele hobs.
      */
     public static final ThingTypeUID THING_TYPE_HOB = new ThingTypeUID(BINDING_ID, "hob");
+
+    /**
+     * The {@link ThingTypeUID} of Miele hobs with vapor extraction.
+     */
+    public static final ThingTypeUID THING_TYPE_HOB_WITH_VAPOR_EXTRACTION = new ThingTypeUID(BINDING_ID,
+            "hob_with_vapor_extraction");
 
     /**
      * The {@link ThingTypeUID} of Miele wine storages.
@@ -227,6 +233,7 @@ public final class MieleCloudBindingConstants {
         }
 
         public static final String BRIDGE_STATUS_DESCRIPTION_ACCESS_TOKEN_NOT_CONFIGURED = "@text/mielecloud.bridge.status.access.token.not.configured";
+        public static final String BRIDGE_STATUS_DESCRIPTION_EMAIL_NOT_CONFIGURED = "@text/mielecloud.bridge.status.email.not.configured";
         public static final String BRIDGE_STATUS_DESCRIPTION_ACCOUNT_NOT_AUTHORIZED = "@text/mielecloud.bridge.status.account.not.authorized";
         public static final String BRIDGE_STATUS_DESCRIPTION_ACCESS_TOKEN_REFRESH_FAILED = "@text/mielecloud.bridge.status.access.token.refresh.failed";
         public static final String BRIDGE_STATUS_DESCRIPTION_TRANSIENT_HTTP_ERROR = "@text/mielecloud.bridge.status.transient.http.error";

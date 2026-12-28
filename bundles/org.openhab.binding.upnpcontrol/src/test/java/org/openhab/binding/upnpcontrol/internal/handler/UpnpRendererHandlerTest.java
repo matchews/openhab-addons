@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -206,7 +206,8 @@ public class UpnpRendererHandlerTest extends UpnpHandlerTest {
 
         handler = spy(new UpnpRendererHandler(requireNonNull(thing), requireNonNull(upnpIOService),
                 requireNonNull(audioSinkReg), requireNonNull(upnpStateDescriptionProvider),
-                requireNonNull(upnpCommandDescriptionProvider), configuration));
+                requireNonNull(upnpCommandDescriptionProvider), configuration, requireNonNull(translationProvider),
+                requireNonNull(localeProvider)));
 
         initHandler(requireNonNull(handler));
 

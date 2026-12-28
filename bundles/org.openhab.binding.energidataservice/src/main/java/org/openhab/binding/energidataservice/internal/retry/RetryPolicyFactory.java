@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -20,6 +20,7 @@ import java.time.ZoneId;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jetty.http.HttpStatus;
 import org.openhab.binding.energidataservice.internal.exception.DataServiceException;
+import org.openhab.binding.energidataservice.internal.exception.DataServiceRateLimitException;
 import org.openhab.binding.energidataservice.internal.retry.strategy.ExponentialBackoff;
 import org.openhab.binding.energidataservice.internal.retry.strategy.FixedTime;
 import org.openhab.binding.energidataservice.internal.retry.strategy.Linear;
@@ -40,16 +41,16 @@ public class RetryPolicyFactory {
      * @return retry strategy
      */
     public static RetryStrategy fromThrowable(Throwable e) {
-        if (e instanceof DataServiceException dse) {
-            switch (dse.getHttpStatus()) {
-                case HttpStatus.TOO_MANY_REQUESTS_429:
-                    return new ExponentialBackoff().withMinimum(Duration.ofMinutes(30));
-                default:
-                    return new ExponentialBackoff().withMinimum(Duration.ofMinutes(1)).withJitter(0.2);
-            }
-        }
+        ExponentialBackoff strategy = switch (e) {
+            case DataServiceRateLimitException rle -> new ExponentialBackoff().withMinimum(rle.getRetryAfter());
 
-        return new ExponentialBackoff().withMinimum(Duration.ofMinutes(1)).withJitter(0.2);
+            case DataServiceException dse when dse.getHttpStatus() == HttpStatus.TOO_MANY_REQUESTS_429 ->
+                new ExponentialBackoff().withMinimum(Duration.ofMinutes(30));
+
+            default -> new ExponentialBackoff().withMinimum(Duration.ofMinutes(1));
+        };
+
+        return strategy.withJitter(0.2);
     }
 
     /**
@@ -76,15 +77,10 @@ public class RetryPolicyFactory {
     /**
      * Determine {@link RetryStrategy} when expected spot price data is missing.
      *
-     * @param localTime the time of daily data request
-     * @param zoneId time-zone
      * @return retry strategy
      */
-    public static RetryStrategy whenExpectedSpotPriceDataMissing(LocalTime localTime, ZoneId zoneId) {
-        LocalTime now = LocalTime.now(zoneId);
-        if (now.isAfter(localTime)) {
-            return new ExponentialBackoff().withMinimum(Duration.ofMinutes(10)).withJitter(0.2);
-        }
-        return atFixedTime(localTime, zoneId);
+    public static RetryStrategy whenExpectedSpotPriceDataMissing() {
+        return new ExponentialBackoff().withMinimum(Duration.ofMinutes(10)).withMaximum(Duration.ofHours(1))
+                .withJitter(0.2);
     }
 }

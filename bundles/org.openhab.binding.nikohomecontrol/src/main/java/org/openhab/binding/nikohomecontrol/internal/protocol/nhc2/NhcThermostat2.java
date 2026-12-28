@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -33,9 +33,9 @@ public class NhcThermostat2 extends NhcThermostat {
 
     private final Logger logger = LoggerFactory.getLogger(NhcThermostat2.class);
 
-    private String deviceType;
-    private String deviceTechnology;
-    private String deviceModel;
+    private final String deviceType;
+    private final String deviceTechnology;
+    private final String deviceModel;
 
     protected NhcThermostat2(String id, String name, String deviceType, String deviceTechnology, String deviceModel,
             @Nullable String location, NikoHomeControlCommunication nhcComm) {
@@ -54,7 +54,7 @@ public class NhcThermostat2 extends NhcThermostat {
     }
 
     @Override
-    public void executeOverrule(int overrule, int overruletime) {
+    public void executeOverrule(long overrule, long overruletime) {
         logger.debug("execute thermostat overrule {} during {} min for {}", overrule, overruletime, id);
 
         nhcComm.executeThermostat(id, overrule, overruletime);

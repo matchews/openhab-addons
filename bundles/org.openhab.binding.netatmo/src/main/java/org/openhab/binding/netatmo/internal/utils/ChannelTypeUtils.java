@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -15,7 +15,6 @@ package org.openhab.binding.netatmo.internal.utils;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.ZonedDateTime;
-import java.util.Optional;
 
 import javax.measure.Unit;
 
@@ -25,6 +24,7 @@ import org.openhab.binding.netatmo.internal.api.data.NetatmoConstants.Measure;
 import org.openhab.binding.netatmo.internal.api.data.NetatmoConstants.MeasureClass;
 import org.openhab.core.io.net.http.HttpUtil;
 import org.openhab.core.library.types.DateTimeType;
+import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.types.RawType;
 import org.openhab.core.library.types.StringType;
@@ -40,6 +40,7 @@ import org.openhab.core.types.UnDefType;
  */
 @NonNullByDefault
 public class ChannelTypeUtils {
+    private static final int DEFAULT_TIMEOUT_MS = 30000;
 
     public static @Nullable QuantityType<?> commandToQuantity(Command command, MeasureClass measureClass) {
         Measure measureDef = measureClass.measureDefinition;
@@ -58,6 +59,10 @@ public class ChannelTypeUtils {
         return toStringType(String.format(pattern, parms));
     }
 
+    public static State toSwitchType(@Nullable Boolean value) {
+        return (value == null) ? UnDefType.NULL : OnOffType.from(value);
+    }
+
     public static State toStringType(@Nullable Enum<?> value) {
         return (value == null) ? UnDefType.NULL : new StringType(value.name());
     }
@@ -68,10 +73,6 @@ public class ChannelTypeUtils {
 
     public static State toDateTimeType(@Nullable ZonedDateTime zonedDateTime) {
         return (zonedDateTime == null) ? UnDefType.NULL : new DateTimeType(zonedDateTime);
-    }
-
-    public static State toDateTimeType(Optional<ZonedDateTime> zonedDateTime) {
-        return zonedDateTime.map(zdt -> (State) new DateTimeType(zdt)).orElse(UnDefType.NULL);
     }
 
     public static State toQuantityType(@Nullable Double value, MeasureClass measureClass) {
@@ -90,7 +91,8 @@ public class ChannelTypeUtils {
 
     public static State toRawType(@Nullable String pictureUrl) {
         if (pictureUrl != null) {
-            RawType picture = HttpUtil.downloadImage(pictureUrl);
+            // Retrieving local picture can be quite long then extend the timeout.
+            RawType picture = HttpUtil.downloadImage(pictureUrl, DEFAULT_TIMEOUT_MS);
             if (picture != null) {
                 return picture;
             }

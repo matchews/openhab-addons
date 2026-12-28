@@ -26,6 +26,10 @@
 	<channel-type id="status">
 		<item-type>Switch</item-type>
 		<label>Wifi Status</label>
+		<tags>
+			<point>Status</point>
+			<property>Power</property>
+		</tags>
 	</channel-type>
 	<channel-type id="ssid">
 		<item-type>String</item-type>

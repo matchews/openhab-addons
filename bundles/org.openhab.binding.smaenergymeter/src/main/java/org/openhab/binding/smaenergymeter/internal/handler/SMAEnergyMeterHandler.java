@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -15,10 +15,19 @@ package org.openhab.binding.smaenergymeter.internal.handler;
 import static org.openhab.binding.smaenergymeter.internal.SMAEnergyMeterBindingConstants.*;
 
 import java.io.IOException;
-import java.util.concurrent.ScheduledFuture;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.smaenergymeter.internal.configuration.EnergyMeterConfig;
+import org.openhab.binding.smaenergymeter.internal.packet.FilteringPayloadHandler;
+import org.openhab.binding.smaenergymeter.internal.packet.PacketListener;
+import org.openhab.binding.smaenergymeter.internal.packet.PacketListenerRegistry;
+import org.openhab.binding.smaenergymeter.internal.packet.PayloadHandler;
+import org.openhab.binding.smaenergymeter.internal.packet.ThrottlingPayloadHandler;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingStatus;
@@ -26,6 +35,7 @@ import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.binding.BaseThingHandler;
 import org.openhab.core.types.Command;
 import org.openhab.core.types.RefreshType;
+import org.openhab.core.types.State;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -34,22 +44,30 @@ import org.slf4j.LoggerFactory;
  * sent to one of the channels.
  *
  * @author Osman Basha - Initial contribution
+ * @author Marcel Goerentz - Add unit-aware state handling
  */
-public class SMAEnergyMeterHandler extends BaseThingHandler {
+@NonNullByDefault
+public class SMAEnergyMeterHandler extends BaseThingHandler implements PayloadHandler {
 
     private final Logger logger = LoggerFactory.getLogger(SMAEnergyMeterHandler.class);
-    private EnergyMeter energyMeter;
-    private ScheduledFuture<?> pollingJob;
+    private final PacketListenerRegistry listenerRegistry;
+    private @Nullable PacketListener listener;
+    private @Nullable PayloadHandler handler;
+    private String serialNumber = "";
 
-    public SMAEnergyMeterHandler(Thing thing) {
+    public SMAEnergyMeterHandler(Thing thing, PacketListenerRegistry listenerRegistry) {
         super(thing);
+        this.listenerRegistry = listenerRegistry;
     }
 
     @Override
     public void handleCommand(ChannelUID channelUID, Command command) {
         if (command == RefreshType.REFRESH) {
             logger.debug("Refreshing {}", channelUID);
-            updateData();
+            PacketListener listener = this.listener;
+            if (listener != null) {
+                listener.request();
+            }
         } else {
             logger.warn("This binding is a read-only binding and cannot handle commands");
         }
@@ -61,68 +79,76 @@ public class SMAEnergyMeterHandler extends BaseThingHandler {
 
         EnergyMeterConfig config = getConfigAs(EnergyMeterConfig.class);
 
-        int port = (config.getPort() == null) ? EnergyMeter.DEFAULT_MCAST_PORT : config.getPort();
-        energyMeter = new EnergyMeter(config.getMcastGroup(), port);
         try {
-            energyMeter.update();
+            serialNumber = Objects.requireNonNullElse(config.getSerialNumber(), "");
+            if (serialNumber.isBlank()) {
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Meter serial number missing");
+                return;
+            }
+            String mcastGroup = config.getMcastGroup();
+            if (mcastGroup == null) {
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "mcast group is missing");
+                return;
+            }
+            PacketListener listener = listenerRegistry.getListener(mcastGroup, config.getPort());
+            updateStatus(ThingStatus.UNKNOWN);
+            logger.debug("Activated handler for SMA Energy Meter with S/N '{}'", serialNumber);
 
-            updateProperty(Thing.PROPERTY_VENDOR, "SMA");
-            updateProperty(Thing.PROPERTY_SERIAL_NUMBER, energyMeter.getSerialNumber());
-            logger.debug("Found a SMA Energy Meter with S/N '{}'", energyMeter.getSerialNumber());
+            if (config.getPollingPeriod() <= 1) {
+                listener.addPayloadHandler(handler = new FilteringPayloadHandler(this, serialNumber));
+            } else {
+                listener.addPayloadHandler(handler = new FilteringPayloadHandler(
+                        new ThrottlingPayloadHandler(this, TimeUnit.SECONDS.toMillis(config.getPollingPeriod())),
+                        serialNumber));
+            }
+            this.listener = listener;
+            logger.debug("Polling job scheduled to run every {} sec. for '{}'", config.getPollingPeriod(),
+                    getThing().getUID());
+            // we do not set online status here, it will be set only when data is received
         } catch (IOException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR, e.getMessage());
-            return;
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, e.getMessage());
         }
-
-        int pollingPeriod = (config.getPollingPeriod() == null) ? 30 : config.getPollingPeriod();
-        pollingJob = scheduler.scheduleWithFixedDelay(this::updateData, 0, pollingPeriod, TimeUnit.SECONDS);
-        logger.debug("Polling job scheduled to run every {} sec. for '{}'", pollingPeriod, getThing().getUID());
-
-        updateStatus(ThingStatus.ONLINE);
     }
 
     @Override
     public void dispose() {
         logger.debug("Disposing SMAEnergyMeter handler '{}'", getThing().getUID());
-
-        if (pollingJob != null) {
-            pollingJob.cancel(true);
-            pollingJob = null;
+        PacketListener listener = this.listener;
+        PayloadHandler handler = this.handler;
+        if (listener != null && handler != null) {
+            listener.removePayloadHandler(handler);
+            this.listener = null;
         }
-        energyMeter = null;
     }
 
-    private synchronized void updateData() {
-        logger.debug("Update SMAEnergyMeter data '{}'", getThing().getUID());
+    @Override
+    public void handle(EnergyMeter energyMeter) {
+        updateStatus(ThingStatus.ONLINE);
+        updateThingProperties(energyMeter.getSerialNumber());
 
-        try {
-            energyMeter.update();
+        logger.debug("Update SMAEnergyMeter {} data '{}'", serialNumber, getThing().getUID());
 
-            updateState(CHANNEL_POWER_IN, energyMeter.getPowerIn());
-            updateState(CHANNEL_POWER_OUT, energyMeter.getPowerOut());
-            updateState(CHANNEL_ENERGY_IN, energyMeter.getEnergyIn());
-            updateState(CHANNEL_ENERGY_OUT, energyMeter.getEnergyOut());
-
-            updateState(CHANNEL_POWER_IN_L1, energyMeter.getPowerInL1());
-            updateState(CHANNEL_POWER_OUT_L1, energyMeter.getPowerOutL1());
-            updateState(CHANNEL_ENERGY_IN_L1, energyMeter.getEnergyInL1());
-            updateState(CHANNEL_ENERGY_OUT_L1, energyMeter.getEnergyOutL1());
-
-            updateState(CHANNEL_POWER_IN_L2, energyMeter.getPowerInL2());
-            updateState(CHANNEL_POWER_OUT_L2, energyMeter.getPowerOutL2());
-            updateState(CHANNEL_ENERGY_IN_L2, energyMeter.getEnergyInL2());
-            updateState(CHANNEL_ENERGY_OUT_L2, energyMeter.getEnergyOutL2());
-
-            updateState(CHANNEL_POWER_IN_L3, energyMeter.getPowerInL3());
-            updateState(CHANNEL_POWER_OUT_L3, energyMeter.getPowerOutL3());
-            updateState(CHANNEL_ENERGY_IN_L3, energyMeter.getEnergyInL3());
-            updateState(CHANNEL_ENERGY_OUT_L3, energyMeter.getEnergyOutL3());
-
-            if (getThing().getStatus().equals(ThingStatus.OFFLINE)) {
-                updateStatus(ThingStatus.ONLINE);
+        CHANNEL_TO_OBIS.forEach((channelId, obisId) -> {
+            @Nullable
+            State state = energyMeter.getState(obisId);
+            if (state == null) {
+                return;
             }
-        } catch (IOException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, e.getMessage());
+            updateState(channelId, state);
+        });
+    }
+
+    private void updateThingProperties(String actualSerialNumber) {
+        Map<String, String> currentProperties = editProperties();
+        String currentSerialNumber = currentProperties.get(Thing.PROPERTY_SERIAL_NUMBER);
+        String currentVendor = currentProperties.get(Thing.PROPERTY_VENDOR);
+        if (actualSerialNumber.equals(currentSerialNumber) && "SMA".equals(currentVendor)) {
+            return;
         }
+
+        Map<String, String> updatedProperties = new HashMap<>(currentProperties);
+        updatedProperties.put(Thing.PROPERTY_SERIAL_NUMBER, actualSerialNumber);
+        updatedProperties.put(Thing.PROPERTY_VENDOR, "SMA");
+        updateProperties(updatedProperties);
     }
 }

@@ -7,12 +7,20 @@
 	<channel-type id="sw-btn">
 		<item-type>Switch</item-type>
 		<label>Button Switch</label>
+		<tags>
+			<point>Switch</point>
+			<property>Mode</property>
+		</tags>
 	</channel-type>
 
 	<channel-type id="curtainControl">
 		<item-type>Rollershutter</item-type>
 		<label>Curtain</label>
 		<category>Blinds</category>
+		<tags>
+			<point>Control</point>
+			<property>OpenLevel</property>
+		</tags>
 		<state max="100" min="0" step="1" pattern="%d %%" readOnly="false"></state>
 	</channel-type>
 
@@ -29,8 +37,8 @@
 			light on and off.</description>
 		<category>Light</category>
 		<tags>
-			<tag>Control</tag>
-			<tag>Light</tag>
+			<point>Control</point>
+			<property>Brightness</property>
 		</tags>
 		<state max="100" min="0" step="1" pattern="%d %%" readOnly="false"></state>
 	</channel-type>
@@ -41,6 +49,10 @@
 		<description>
 			This channel shows the brightness of the environment of the device.
 		</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Illuminance</property>
+		</tags>
 		<state readOnly="true"></state>
 	</channel-type>
 
@@ -50,8 +62,8 @@
 		<description>Control the color of light.</description>
 		<category>ColorLight</category>
 		<tags>
-			<tag>Control</tag>
-			<tag>Light</tag>
+			<point>Control</point>
+			<property>Color</property>
 		</tags>
 	</channel-type>
 
@@ -60,8 +72,8 @@
 		<label>Color Temperature</label>
 		<description>Allows to control the color temperature of light.</description>
 		<tags>
-			<tag>Control</tag>
-			<tag>ColorTemperature</tag>
+			<point>Control</point>
+			<property>ColorTemperature</property>
 		</tags>
 		<state pattern="%d K"/>
 	</channel-type>
@@ -76,12 +88,20 @@
 		<label>Sound Volume</label>
 		<description>This channel controls the volume of the gateway for playing sounds</description>
 		<category>SoundVolume</category>
+		<tags>
+			<point>Control</point>
+			<property>SoundVolume</property>
+		</tags>
 		<state max="100" min="0" step="1" pattern="%d %%" readOnly="false"></state>
 	</channel-type>
 
 	<channel-type id="enableSound">
 		<item-type>Switch</item-type>
 		<label>Switch to Turn Sound Off When Playing</label>
+		<tags>
+			<point>Switch</point>
+			<property>SoundVolume</property>
+		</tags>
 	</channel-type>
 
 	<channel-type id="rotationAngle">
@@ -93,6 +113,10 @@
 	<channel-type id="rotationTime">
 		<item-type>Number:Time</item-type>
 		<label>Cube Rotation Time</label>
+		<tags>
+			<point>Control</point>
+			<property>Duration</property>
+		</tags>
 		<state readOnly="false" pattern="%d %unit%"></state>
 	</channel-type>
 
@@ -100,12 +124,20 @@
 		<item-type>Switch</item-type>
 		<label>Gas Detected</label>
 		<category>Gas</category>
+		<tags>
+			<point>Alarm</point>
+			<property>Gas</property>
+		</tags>
 		<state readOnly="true"></state>
 	</channel-type>
 
 	<channel-type id="leak">
 		<item-type>Switch</item-type>
 		<label>Leak Detected</label>
+		<tags>
+			<point>Alarm</point>
+			<property>Water</property>
+		</tags>
 		<state readOnly="true"></state>
 	</channel-type>
 
@@ -119,14 +151,22 @@
 		<item-type>Number:Temperature</item-type>
 		<label>Temperature</label>
 		<category>Temperature</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Temperature</property>
+		</tags>
 		<state pattern="%.1f %unit%" readOnly="true">
 		</state>
 	</channel-type>
 
 	<channel-type id="humidity">
-		<item-type>Number:Dimensionless</item-type>
+		<item-type unitHint="%">Number:Dimensionless</item-type>
 		<label>Humidity</label>
 		<category>Humidity</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Humidity</property>
+		</tags>
 		<state pattern="%.1f %unit%" readOnly="true">
 		</state>
 	</channel-type>
@@ -135,6 +175,10 @@
 		<item-type>Number:Pressure</item-type>
 		<label>Pressure</label>
 		<category>Pressure</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Pressure</property>
+		</tags>
 		<state pattern="%.1f %unit%" readOnly="true">
 		</state>
 	</channel-type>
@@ -143,6 +187,10 @@
 		<item-type>Contact</item-type>
 		<label>Open Status</label>
 		<category>Contact</category>
+		<tags>
+			<point>Status</point>
+			<property>OpenState</property>
+		</tags>
 		<state readOnly="true"></state>
 	</channel-type>
 
@@ -175,6 +223,10 @@
 		<item-type>Switch</item-type>
 		<label>Motion Status</label>
 		<category>Motion</category>
+		<tags>
+			<point>Status</point>
+			<property>Motion</property>
+		</tags>
 		<state readOnly="true"></state>
 	</channel-type>
 
@@ -204,6 +256,10 @@
 		<item-type>Switch</item-type>
 		<label>Power</label>
 		<category>PowerOutlet</category>
+		<tags>
+			<point>Switch</point>
+			<property>Power</property>
+		</tags>
 	</channel-type>
 
 	<channel-type id="inUse">
@@ -215,18 +271,30 @@
 	<channel-type id="loadPower">
 		<item-type>Number</item-type>
 		<label>Provided Power</label>
+		<tags>
+			<point>Measurement</point>
+			<property>Power</property>
+		</tags>
 		<state pattern="%.1f W" readOnly="true"></state>
 	</channel-type>
 
 	<channel-type id="powerConsumed">
 		<item-type>Number</item-type>
 		<label>Power Consumed</label>
+		<tags>
+			<point>Measurement</point>
+			<property>Energy</property>
+		</tags>
 		<state pattern="%.3f kWh" readOnly="true"></state>
 	</channel-type>
 
 	<channel-type id="density">
 		<item-type>Number</item-type>
 		<label>Particle Density</label>
+		<tags>
+			<point>Measurement</point>
+			<property>ParticulateMatter</property>
+		</tags>
 		<state readOnly="true"></state>
 	</channel-type>
 
@@ -234,6 +302,10 @@
 		<item-type>Switch</item-type>
 		<label>Smoke Detected</label>
 		<category>Smoke</category>
+		<tags>
+			<point>Alarm</point>
+			<property>Smoke</property>
+		</tags>
 		<state readOnly="true"></state>
 	</channel-type>
 

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -18,13 +18,11 @@ import static org.mockito.Mockito.*;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.time.ZoneId;
 import java.util.stream.Collectors;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.HttpContentResponse;
-import org.eclipse.jetty.client.HttpResponse;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,7 +33,6 @@ import org.openhab.binding.groupepsa.internal.rest.api.GroupePSAConnectApi;
 import org.openhab.binding.groupepsa.internal.rest.exceptions.GroupePSACommunicationException;
 import org.openhab.core.auth.client.oauth2.OAuthFactory;
 import org.openhab.core.config.core.Configuration;
-import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.library.types.DateTimeType;
 import org.openhab.core.library.types.StringType;
 import org.openhab.core.thing.Bridge;
@@ -60,14 +57,13 @@ public class GroupePSAHandlerTest {
     private @NonNullByDefault({}) GroupePSABridgeHandler bridgeHandler;
     private @NonNullByDefault({}) GroupePSAHandler thingHandler;
 
-    private @NonNullByDefault({}) @Mock ThingHandlerCallback thingCallback;
-    private @NonNullByDefault({}) @Mock ThingHandlerCallback bridgeCallback;
-    private @NonNullByDefault({}) @Mock Thing thing;
-    private @NonNullByDefault({}) @Mock Bridge bridge;
+    private @Mock @NonNullByDefault({}) ThingHandlerCallback thingCallback;
+    private @Mock @NonNullByDefault({}) ThingHandlerCallback bridgeCallback;
+    private @Mock @NonNullByDefault({}) Thing thing;
+    private @Mock @NonNullByDefault({}) Bridge bridge;
 
-    private @NonNullByDefault({}) @Mock OAuthFactory oAuthFactory;
-    private @NonNullByDefault({}) @Mock HttpClient httpClient;
-    private @NonNullByDefault({}) @Mock TimeZoneProvider timeZoneProvider;
+    private @Mock @NonNullByDefault({}) OAuthFactory oAuthFactory;
+    private @Mock @NonNullByDefault({}) HttpClient httpClient;
 
     static String getResourceFileAsString(String fileName) throws GroupePSACommunicationException {
         try (InputStream is = GroupePSAConnectApi.class.getResourceAsStream(fileName)) {
@@ -79,9 +75,11 @@ public class GroupePSAHandlerTest {
         }
     }
 
-    static HttpContentResponse createHttpResponse(String file) throws GroupePSACommunicationException {
-        return new HttpContentResponse(new HttpResponse(null, null).status(200),
-                getResourceFileAsString("/" + file).getBytes(), "json", "UTF-8");
+    static ContentResponse createHttpResponse(String file) throws GroupePSACommunicationException {
+        ContentResponse response = mock(ContentResponse.class);
+        doReturn(200).when(response).getStatus();
+        doReturn(getResourceFileAsString("/" + file)).when(response).getContentAsString();
+        return response;
     }
 
     @BeforeEach
@@ -90,7 +88,7 @@ public class GroupePSAHandlerTest {
 
         // Create real objects
         bridgeHandler = spy(new GroupePSABridgeHandler(bridge, oAuthFactory, httpClient));
-        thingHandler = spy(new GroupePSAHandler(thing, timeZoneProvider));
+        thingHandler = spy(new GroupePSAHandler(thing));
         api = spy(new GroupePSAConnectApi(httpClient, bridgeHandler, "clientId", "realm"));
 
         // Setup API mock
@@ -124,7 +122,6 @@ public class GroupePSAHandlerTest {
         thingHandler.setCallback(thingCallback);
         doReturn(bridge).when(thingHandler).getBridge();
         doNothing().when(thingHandler).buildDoorChannels(any());
-        doReturn(ZoneId.systemDefault()).when(timeZoneProvider).getTimeZone();
     }
 
     @AfterEach

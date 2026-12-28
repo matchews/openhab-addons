@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -13,8 +13,8 @@
 package org.openhab.binding.hue.internal.api.dto.clip2;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
-import java.util.stream.Collectors;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -40,13 +40,13 @@ public class Alerts {
     public List<ActionType> getActionValues() {
         List<String> actionValues = this.actionValues;
         if (Objects.nonNull(actionValues)) {
-            return actionValues.stream().map(ActionType::of).collect(Collectors.toList());
+            return actionValues.stream().map(ActionType::of).toList();
         }
         return List.of();
     }
 
     public Alerts setAction(ActionType actionType) {
-        this.action = actionType.name().toLowerCase();
+        this.action = actionType.name().toLowerCase(Locale.ROOT);
         return this;
     }
 }

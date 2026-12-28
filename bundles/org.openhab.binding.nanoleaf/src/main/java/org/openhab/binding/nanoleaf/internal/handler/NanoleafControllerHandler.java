@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -32,10 +32,10 @@ import java.util.concurrent.TimeoutException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.StringContentProvider;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.StringRequestContent;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
 import org.openhab.binding.nanoleaf.internal.NanoleafBadRequestException;
@@ -94,6 +94,7 @@ import org.openhab.core.thing.binding.ThingHandlerService;
 import org.openhab.core.thing.util.ThingWebClientUtil;
 import org.openhab.core.types.Command;
 import org.openhab.core.types.RefreshType;
+import org.openhab.core.types.UnDefType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -118,6 +119,7 @@ public class NanoleafControllerHandler extends BaseBridgeHandler implements Nano
     private final Logger logger = LoggerFactory.getLogger(NanoleafControllerHandler.class);
     private final HttpClientFactory httpClientFactory;
     private final HttpClient httpClient;
+    private final NanoLeafStateDescriptionProvider stateDescriptionProvider;
 
     private @Nullable HttpClient httpClientSSETouchEvent;
     private @Nullable Request sseTouchjobRequest;
@@ -141,10 +143,12 @@ public class NanoleafControllerHandler extends BaseBridgeHandler implements Nano
 
     private boolean touchJobRunning = false;
 
-    public NanoleafControllerHandler(Bridge bridge, HttpClientFactory httpClientFactory) {
+    public NanoleafControllerHandler(Bridge bridge, HttpClientFactory httpClientFactory,
+            NanoLeafStateDescriptionProvider nanoLeafStateDescriptionProvider) {
         super(bridge);
         this.httpClientFactory = httpClientFactory;
         this.httpClient = httpClientFactory.getCommonHttpClient();
+        this.stateDescriptionProvider = nanoLeafStateDescriptionProvider;
     }
 
     private void initializeTouchHttpClient() {
@@ -161,7 +165,7 @@ public class NanoleafControllerHandler extends BaseBridgeHandler implements Nano
             logger.error(
                     "Long running HttpClient for Nanoleaf controller handler {} cannot be started. Creating Handler failed.",
                     httpClientName);
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
         }
 
         logger.debug("Using long SSE httpClient={} for {}}", httpClientSSETouchEvent, httpClientName);
@@ -196,7 +200,7 @@ public class NanoleafControllerHandler extends BaseBridgeHandler implements Nano
                         .checkRequiredFirmware(properties.get(Thing.PROPERTY_MODEL_ID), propertyFirmwareVersion)) {
                     logger.warn("Nanoleaf controller firmware is too old: {}. Must be equal or higher than {}",
                             propertyFirmwareVersion, API_MIN_FW_VER_LIGHTPANELS);
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
+                    updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
                             "@text/error.nanoleaf.controller.incompatibleFirmware");
                     stopAllJobs();
                 } else if (authToken != null && !authToken.isEmpty()) {
@@ -205,22 +209,19 @@ public class NanoleafControllerHandler extends BaseBridgeHandler implements Nano
                     startTouchJob();
                 } else {
                     logger.debug("No token found. Start pairing background job");
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_PENDING,
-                            "@text/error.nanoleaf.controller.noToken");
+                    updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/error.nanoleaf.controller.noToken");
                     startPairingJob();
                     stopUpdateJob();
                 }
             } else {
                 logger.warn("No IP address and port configured for the Nanoleaf controller");
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_PENDING,
-                        "@text/error.nanoleaf.controller.noIp");
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/error.nanoleaf.controller.noIp");
                 stopAllJobs();
             }
         } catch (IllegalArgumentException iae) {
             logger.warn("Nanoleaf controller firmware version not in format x.y.z: {}",
                     getThing().getProperties().get(Thing.PROPERTY_FIRMWARE_VERSION));
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/error.nanoleaf.controller.incompatibleFirmware");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/error.nanoleaf.controller.incompatibleFirmware");
         }
     }
 
@@ -254,12 +255,10 @@ public class NanoleafControllerHandler extends BaseBridgeHandler implements Nano
             } catch (NanoleafUnauthorizedException nue) {
                 logger.debug("Authorization for command {} to channelUID {} failed: {}", command, channelUID,
                         nue.getMessage());
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                        "@text/error.nanoleaf.controller.invalidToken");
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/error.nanoleaf.controller.invalidToken");
             } catch (NanoleafException ne) {
                 logger.debug("Handling command {} to channelUID {} failed: {}", command, channelUID, ne.getMessage());
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                        "@text/error.nanoleaf.controller.communication");
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/error.nanoleaf.controller.communication");
             }
         }
     }
@@ -364,8 +363,7 @@ public class NanoleafControllerHandler extends BaseBridgeHandler implements Nano
                         TimeUnit.SECONDS);
             }
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_PENDING,
-                    "@text/error.nanoleaf.controller.noToken");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/error.nanoleaf.controller.noToken");
         }
     }
 
@@ -437,20 +435,17 @@ public class NanoleafControllerHandler extends BaseBridgeHandler implements Nano
             updateStatus(ThingStatus.ONLINE);
         } catch (NanoleafUnauthorizedException nae) {
             logger.debug("Status update unauthorized for controller {}: {}", getThing().getUID(), nae.getMessage());
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                    "@text/error.nanoleaf.controller.invalidToken");
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/error.nanoleaf.controller.invalidToken");
             final String localAuthToken = getAuthToken();
             if (localAuthToken == null || localAuthToken.isEmpty()) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_PENDING,
-                        "@text/error.nanoleaf.controller.noToken");
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/error.nanoleaf.controller.noToken");
             }
         } catch (NanoleafException ne) {
             logger.debug("Status update failed for controller {} : {}", getThing().getUID(), ne.getMessage());
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                    "@text/error.nanoleaf.controller.communication");
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/error.nanoleaf.controller.communication");
         } catch (RuntimeException e) {
             logger.debug("Update job failed", e);
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.NONE, "@text/error.nanoleaf.controller.runtime");
+            updateStatus(ThingStatus.OFFLINE, "@text/error.nanoleaf.controller.runtime");
         }
     }
 
@@ -484,7 +479,7 @@ public class NanoleafControllerHandler extends BaseBridgeHandler implements Nano
                 authTokenObject = (authTokenObject != null) ? authTokenObject : new AuthToken();
                 if (authTokenObject.getAuthToken().isEmpty()) {
                     logger.debug("No auth token found in response: {}", authTokenResponseString);
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR,
                             "@text/error.nanoleaf.controller.pairingFailed");
                     throw new NanoleafException(authTokenResponseString);
                 }
@@ -504,22 +499,18 @@ public class NanoleafControllerHandler extends BaseBridgeHandler implements Nano
             }
         } catch (JsonSyntaxException e) {
             logger.warn("Received invalid data", e);
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                    "@text/error.nanoleaf.controller.invalidData");
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/error.nanoleaf.controller.invalidData");
         } catch (NanoleafException ne) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/error.nanoleaf.controller.noTokenReceived");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/error.nanoleaf.controller.noTokenReceived");
         } catch (ExecutionException | TimeoutException | InterruptedException e) {
             logger.debug("Cannot send authorization request to controller: ", e);
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                    "@text/error.nanoleaf.controller.authRequest");
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/error.nanoleaf.controller.authRequest");
         } catch (RuntimeException e) {
             logger.warn("Pairing job failed", e);
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.NONE, "@text/error.nanoleaf.controller.runtime");
+            updateStatus(ThingStatus.OFFLINE, "@text/error.nanoleaf.controller.runtime");
         } catch (Exception e) {
             logger.warn("Cannot start http client", e);
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                    "@text/error.nanoleaf.controller.noClient");
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/error.nanoleaf.controller.noClient");
         }
     }
 
@@ -648,28 +639,33 @@ public class NanoleafControllerHandler extends BaseBridgeHandler implements Nano
 
         OnOffType powerState = state.getOnOff();
 
+        org.openhab.core.types.State colorTemperatureState = UnDefType.UNDEF;
+        org.openhab.core.types.State colorTemperatureAbsoluteState = UnDefType.UNDEF;
         Ct colorTemperature = state.getColorTemperature();
-
-        float colorTempPercent = 0.0F;
-        int hue;
-        int saturation;
         if (colorTemperature != null) {
-            updateState(CHANNEL_COLOR_TEMPERATURE_ABS, new QuantityType(colorTemperature.getValue(), Units.KELVIN));
             Integer min = colorTemperature.getMin();
-            hue = min == null ? 0 : min;
             Integer max = colorTemperature.getMax();
-            saturation = max == null ? 0 : max;
-            colorTempPercent = (colorTemperature.getValue() - hue) / (saturation - hue)
-                    * PercentType.HUNDRED.intValue();
+            int minKelvin = min == null ? 1000 : min;
+            int maxKelvin = max == null ? 10000 : max;
+            if (maxKelvin > minKelvin) {
+                stateDescriptionProvider.setMinMaxKelvin(new ChannelUID(thing.getUID(), CHANNEL_COLOR_TEMPERATURE_ABS),
+                        minKelvin, maxKelvin);
+                colorTemperatureState = new PercentType(
+                        Float.toString(100.0f * (colorTemperature.getValue() - minKelvin) / (maxKelvin - minKelvin)));
+                colorTemperatureAbsoluteState = QuantityType.valueOf(colorTemperature.getValue(), Units.KELVIN);
+            } else {
+                logger.warn("Thing {} invalid color temperature range {} .. {}", thing.getUID(), minKelvin, maxKelvin);
+            }
         }
+        updateState(CHANNEL_COLOR_TEMPERATURE, colorTemperatureState);
+        updateState(CHANNEL_COLOR_TEMPERATURE_ABS, colorTemperatureAbsoluteState);
 
-        updateState(CHANNEL_COLOR_TEMPERATURE, new PercentType(Float.toString(colorTempPercent)));
         updateState(CHANNEL_EFFECT, new StringType(controllerInfo.getEffects().getSelect()));
         Hue stateHue = state.getHue();
-        hue = stateHue != null ? stateHue.getValue() : 0;
+        int hue = stateHue != null ? stateHue.getValue() : 0;
 
         Sat stateSaturation = state.getSaturation();
-        saturation = stateSaturation != null ? stateSaturation.getValue() : 0;
+        int saturation = stateSaturation != null ? stateSaturation.getValue() : 0;
 
         Brightness stateBrightness = state.getBrightness();
         int brightness = stateBrightness != null ? stateBrightness.getValue() : 0;
@@ -914,8 +910,8 @@ public class NanoleafControllerHandler extends BaseBridgeHandler implements Nano
                 IntegerState state = new Ct();
                 if (command instanceof DecimalType) {
                     state.setValue(((DecimalType) command).intValue());
-                } else if (command instanceof QuantityType) {
-                    QuantityType<?> tempKelvin = ((QuantityType) command).toInvertibleUnit(Units.KELVIN);
+                } else if (command instanceof QuantityType<?> quantityType) {
+                    QuantityType<?> tempKelvin = quantityType.toInvertibleUnit(Units.KELVIN);
                     if (tempKelvin == null) {
                         logger.warn("Cannot convert color temperature {} to Kelvin.", command);
                         return;
@@ -935,7 +931,7 @@ public class NanoleafControllerHandler extends BaseBridgeHandler implements Nano
 
         Request setNewStateRequest = OpenAPIUtils.requestBuilder(httpClient, getControllerConfig(), API_SET_VALUE,
                 HttpMethod.PUT);
-        setNewStateRequest.content(new StringContentProvider(gson.toJson(stateObject)), "application/json");
+        setNewStateRequest.body(new StringRequestContent("application/json", gson.toJson(stateObject)));
         OpenAPIUtils.sendOpenAPIRequest(setNewStateRequest);
     }
 
@@ -947,7 +943,7 @@ public class NanoleafControllerHandler extends BaseBridgeHandler implements Nano
                     HttpMethod.PUT);
             String content = gson.toJson(effects);
             logger.debug("sending effect command from controller {}: {}", getThing().getUID(), content);
-            setNewEffectRequest.content(new StringContentProvider(content), "application/json");
+            setNewEffectRequest.body(new StringRequestContent("application/json", content));
             OpenAPIUtils.sendOpenAPIRequest(setNewEffectRequest);
         } else {
             logger.warn("Unhandled command type: {}", command.getClass().getName());
@@ -960,7 +956,7 @@ public class NanoleafControllerHandler extends BaseBridgeHandler implements Nano
             rhythm.setRhythmMode(((DecimalType) command).intValue());
             Request setNewRhythmRequest = OpenAPIUtils.requestBuilder(httpClient, getControllerConfig(),
                     API_RHYTHM_MODE, HttpMethod.PUT);
-            setNewRhythmRequest.content(new StringContentProvider(gson.toJson(rhythm)), "application/json");
+            setNewRhythmRequest.body(new StringRequestContent("application/json", gson.toJson(rhythm)));
             OpenAPIUtils.sendOpenAPIRequest(setNewRhythmRequest);
         } else {
             logger.warn("Unhandled command type: {}", command.getClass().getName());
@@ -1019,7 +1015,7 @@ public class NanoleafControllerHandler extends BaseBridgeHandler implements Nano
             NanoleafControllerConfig config = getControllerConfig();
             logger.debug("Sending Request from Panel for getColor()");
             Request setPanelUpdateRequest = OpenAPIUtils.requestBuilder(httpClient, config, API_EFFECT, HttpMethod.PUT);
-            setPanelUpdateRequest.content(new StringContentProvider(gson.toJson(effects)), "application/json");
+            setPanelUpdateRequest.body(new StringRequestContent("application/json", gson.toJson(effects)));
             ContentResponse panelData = OpenAPIUtils.sendOpenAPIRequest(setPanelUpdateRequest);
             // parse panel data
             parsePanelData(config, panelData);
@@ -1032,8 +1028,7 @@ public class NanoleafControllerHandler extends BaseBridgeHandler implements Nano
                     "Panel data could not be retrieved as request not expected(static type missing / dynamic type on) : {}",
                     nfe.getMessage());
         } catch (NanoleafException nue) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                    "@text/error.nanoleaf.panel.communication");
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/error.nanoleaf.panel.communication");
             logger.debug("Panel data could not be retrieved: {}", nue.getMessage());
         }
     }

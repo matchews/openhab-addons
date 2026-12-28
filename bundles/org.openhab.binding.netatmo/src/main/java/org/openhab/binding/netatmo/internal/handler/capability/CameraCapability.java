@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -13,14 +13,11 @@
 package org.openhab.binding.netatmo.internal.handler.capability;
 
 import static org.openhab.binding.netatmo.internal.NetatmoBindingConstants.*;
-import static org.openhab.binding.netatmo.internal.utils.ChannelTypeUtils.*;
+import static org.openhab.binding.netatmo.internal.utils.ChannelTypeUtils.toRawType;
 
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
-
-import javax.ws.rs.core.UriBuilder;
-import javax.ws.rs.core.UriBuilderException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -30,7 +27,6 @@ import org.openhab.binding.netatmo.internal.api.dto.HomeDataPerson;
 import org.openhab.binding.netatmo.internal.api.dto.HomeEvent;
 import org.openhab.binding.netatmo.internal.api.dto.HomeStatusModule;
 import org.openhab.binding.netatmo.internal.api.dto.NAObject;
-import org.openhab.binding.netatmo.internal.api.dto.WebhookEvent;
 import org.openhab.binding.netatmo.internal.deserialization.NAObjectMap;
 import org.openhab.binding.netatmo.internal.handler.CommonInterface;
 import org.openhab.binding.netatmo.internal.handler.channelhelper.CameraChannelHelper;
@@ -40,11 +36,13 @@ import org.openhab.core.config.core.Configuration;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.types.Command;
-import org.openhab.core.types.State;
+import org.openhab.core.types.RefreshType;
 import org.openhab.core.types.StateOption;
-import org.openhab.core.types.UnDefType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import jakarta.ws.rs.core.UriBuilder;
+import jakarta.ws.rs.core.UriBuilderException;
 
 /**
  * {@link CameraCapability} give to handle Welcome Camera specifics
@@ -63,84 +61,46 @@ public class CameraCapability extends HomeSecurityThingCapability {
 
     protected @Nullable String localUrl;
     protected @Nullable String vpnUrl;
-    private boolean hasSubEventGroup;
-    private boolean hasLastEventGroup;
 
     public CameraCapability(CommonInterface handler, NetatmoDescriptionProvider descriptionProvider,
             List<ChannelHelper> channelHelpers) {
         super(handler, descriptionProvider, channelHelpers);
         this.personChannelUID = new ChannelUID(thingUID, GROUP_LAST_EVENT, CHANNEL_EVENT_PERSON_ID);
-        this.cameraHelper = (CameraChannelHelper) channelHelpers.stream().filter(c -> c instanceof CameraChannelHelper)
-                .findFirst().orElseThrow(() -> new IllegalArgumentException(
+        this.cameraHelper = channelHelpers.stream().filter(CameraChannelHelper.class::isInstance)
+                .map(CameraChannelHelper.class::cast).findFirst().orElseThrow(() -> new IllegalArgumentException(
                         "CameraCapability must find a CameraChannelHelper, please file a bug report."));
     }
 
     @Override
-    public void initialize() {
-        hasSubEventGroup = !thing.getChannelsOfGroup(GROUP_SUB_EVENT).isEmpty();
-        hasLastEventGroup = !thing.getChannelsOfGroup(GROUP_LAST_EVENT).isEmpty();
-    }
-
-    @Override
-    public void updateHomeStatusModule(HomeStatusModule newData) {
-        super.updateHomeStatusModule(newData);
-        // Per documentation vpn_url expires every 3 hours and on camera reboot. So useless to reping it if not changed
-        String newVpnUrl = newData.getVpnUrl();
-        if (newVpnUrl != null && !newVpnUrl.equals(vpnUrl)) {
-            // This will also decrease the number of requests emitted toward Netatmo API.
-            localUrl = newData.isLocal() ? ping(newVpnUrl) : null;
-            logger.debug("localUrl set to {} for camera {}", localUrl, thingUID);
-            cameraHelper.setUrls(newVpnUrl, localUrl);
-            eventHelper.setUrls(newVpnUrl, localUrl);
+    protected void internalSetNewData(Object newData) {
+        super.internalSetNewData(newData);
+        if (newData instanceof HomeStatusModule homeStatus) {
+            // Per documentation vpn_url expires every 3 hours and on camera reboot. So useless to reping it if not
+            // changed
+            String newVpnUrl = homeStatus.getVpnUrl();
+            if (newVpnUrl != null && !newVpnUrl.equals(vpnUrl)) {
+                // This will also decrease the number of requests emitted toward Netatmo API.
+                localUrl = homeStatus.isLocal() ? ping(newVpnUrl) : null;
+                logger.debug("localUrl set to {} for camera {}", localUrl, thingUID);
+                cameraHelper.setUrls(newVpnUrl, localUrl);
+                eventHelper.setUrls(newVpnUrl, localUrl);
+            }
+            vpnUrl = newVpnUrl;
+            if (!SdCardStatus.SD_CARD_WORKING.equals(homeStatus.getSdStatus())) {
+                statusReason = homeStatus.getSdStatus().toString();
+            } else if (!AlimentationStatus.ALIM_CORRECT_POWER.equals(homeStatus.getAlimStatus())) {
+                statusReason = homeStatus.getAlimStatus().toString();
+            }
         }
-        vpnUrl = newVpnUrl;
-        if (!SdCardStatus.SD_CARD_WORKING.equals(newData.getSdStatus())
-                || !AlimentationStatus.ALIM_CORRECT_POWER.equals(newData.getAlimStatus())) {
-            statusReason = "%s, %s".formatted(newData.getSdStatus(), newData.getAlimStatus());
-        }
-    }
-
-    @Override
-    protected void updateWebhookEvent(WebhookEvent event) {
-        super.updateWebhookEvent(event);
-
-        if (hasSubEventGroup) {
-            updateSubGroup(event, GROUP_SUB_EVENT);
-        }
-
-        if (hasLastEventGroup) {
-            updateSubGroup(event, GROUP_LAST_EVENT);
-        }
-
-        // The channel should get triggered at last (after super and sub methods), because this allows rules to access
-        // the new updated data from the other channels.
-        final String eventType = event.getEventType().name();
-        handler.recurseUpToHomeHandler(handler)
-                .ifPresent(homeHandler -> homeHandler.triggerChannel(CHANNEL_HOME_EVENT, eventType));
-        handler.triggerChannel(CHANNEL_HOME_EVENT, eventType);
-    }
-
-    private void updateSubGroup(WebhookEvent event, String group) {
-        handler.updateState(group, CHANNEL_EVENT_TYPE, toStringType(event.getEventType()));
-        handler.updateState(group, CHANNEL_EVENT_TIME, toDateTimeType(event.getTime()));
-        handler.updateState(group, CHANNEL_EVENT_SNAPSHOT, toRawType(event.getSnapshotUrl()));
-        handler.updateState(group, CHANNEL_EVENT_SNAPSHOT_URL, toStringType(event.getSnapshotUrl()));
-        handler.updateState(group, CHANNEL_EVENT_VIGNETTE, toRawType(event.getVignetteUrl()));
-        handler.updateState(group, CHANNEL_EVENT_VIGNETTE_URL, toStringType(event.getVignetteUrl()));
-        handler.updateState(group, CHANNEL_EVENT_SUBTYPE,
-                event.getSubTypeDescription().map(d -> toStringType(d)).orElse(UnDefType.NULL));
-        final String message = event.getName();
-        handler.updateState(group, CHANNEL_EVENT_MESSAGE,
-                message == null || message.isBlank() ? UnDefType.NULL : toStringType(message));
-        State personId = event.getPersons().isEmpty() ? UnDefType.NULL
-                : toStringType(event.getPersons().values().iterator().next().getId());
-        handler.updateState(personChannelUID, personId);
     }
 
     @Override
     public void handleCommand(String channelName, Command command) {
         if (command instanceof OnOffType && CHANNEL_MONITORING.equals(channelName)) {
             getSecurityCapability().ifPresent(cap -> cap.changeStatus(localUrl, OnOffType.ON.equals(command)));
+        } else if (command instanceof RefreshType && CHANNEL_LIVEPICTURE.equals(channelName)) {
+            handler.updateState(GROUP_CAM_LIVE, CHANNEL_LIVEPICTURE,
+                    toRawType(cameraHelper.getLivePictureURL(localUrl != null, true)));
         } else {
             super.handleCommand(channelName, command);
         }
@@ -163,7 +123,7 @@ public class CameraCapability extends HomeSecurityThingCapability {
             HomeEvent event = cap.getDeviceLastEvent(handler.getId(), moduleType.apiName);
             if (event != null) {
                 result.add(event);
-                result.addAll(event.getSubevents());
+                result.addAll(event.getSubEvents());
             }
         });
         return result;
@@ -171,28 +131,32 @@ public class CameraCapability extends HomeSecurityThingCapability {
 
     public @Nullable String ping(String vpnUrl) {
         return getSecurityCapability().map(cap -> {
-            UriBuilder builder = UriBuilder.fromPath(cap.ping(vpnUrl));
-            URI apiLocalUrl = null;
-            try {
-                apiLocalUrl = builder.build();
-                if (apiLocalUrl.getHost().startsWith("169.254.")) {
-                    logger.warn("Suspicious local IP address received: {}", apiLocalUrl);
-                    Configuration config = handler.getThing().getConfiguration();
-                    if (config.containsKey(IP_ADDRESS)) {
-                        String provided = (String) config.get(IP_ADDRESS);
-                        apiLocalUrl = builder.host(provided).build();
-                        logger.info("Using {} as local url for '{}'", apiLocalUrl, thingUID);
-                    } else {
-                        logger.debug("No alternative ip Address provided, keeping API answer");
+            URI apiLocalUri = null;
+            String localUrl = cap.ping(vpnUrl);
+            if (localUrl != null) {
+                try {
+                    UriBuilder builder = UriBuilder.fromPath(localUrl);
+                    apiLocalUri = builder.build();
+                    if (apiLocalUri.getHost().startsWith("169.254.")) {
+                        logger.warn("Suspicious local IP address received: {}", apiLocalUri);
+                        Configuration config = getThing().getConfiguration();
+                        if (config.containsKey(IP_ADDRESS)) {
+                            String provided = (String) config.get(IP_ADDRESS);
+                            apiLocalUri = builder.host(provided).build();
+                            logger.info("Using {} as local url for '{}'", apiLocalUri, thingUID);
+                        } else {
+                            logger.debug("No alternative IP address provided, keeping API answer");
+                        }
                     }
+                } catch (UriBuilderException e) { // Crashed at first URI build
+                    logger.warn("API returned a badly formatted local url address for '{}': {}", thingUID,
+                            e.getMessage());
+                } catch (IllegalArgumentException e) {
+                    logger.warn("Invalid fallback address provided in configuration for '{}' keeping API answer: {}",
+                            thingUID, e.getMessage());
                 }
-            } catch (UriBuilderException e) { // Crashed at first URI build
-                logger.warn("API returned a badly formatted local url address for '{}': {}", thingUID, e.getMessage());
-            } catch (IllegalArgumentException e) {
-                logger.warn("Invalid fallback address provided in configuration for '{}' keeping API answer: {}",
-                        thingUID, e.getMessage());
             }
-            return apiLocalUrl != null ? apiLocalUrl.toString() : null;
+            return apiLocalUri != null ? apiLocalUri.toString() : null;
         }).orElse(null);
     }
 }

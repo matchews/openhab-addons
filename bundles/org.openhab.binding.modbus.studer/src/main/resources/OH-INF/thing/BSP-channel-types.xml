@@ -7,18 +7,30 @@
 	<channel-type id="Pbat">
 		<item-type>Number:Power</item-type>
 		<label>Power</label>
+		<tags>
+			<point>Measurement</point>
+			<property>Power</property>
+		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
 	<!-- State of charge Channel Type -->
 	<channel-type id="SOC">
 		<item-type>Number:Dimensionless</item-type>
 		<label>State of Charge</label>
+		<tags>
+			<point>Status</point>
+			<property>Energy</property>
+		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
 	<!-- Battery temperature Channel Type -->
 	<channel-type id="Tbat">
 		<item-type>Number:Temperature</item-type>
 		<label>Battery Temperature</label>
+		<tags>
+			<point>Measurement</point>
+			<property>Temperature</property>
+		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
 </thing:thing-descriptions>

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -13,6 +13,7 @@
 package org.openhab.binding.hue.internal.api.dto.clip2.enums;
 
 import java.util.EnumSet;
+import java.util.Locale;
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -28,33 +29,48 @@ public enum ResourceType {
     AUTH_V1,
     BEHAVIOR_INSTANCE,
     BEHAVIOR_SCRIPT,
+    BELL_BUTTON,
     BRIDGE,
     BRIDGE_HOME,
     BUTTON,
     CAMERA_MOTION,
+    CLIP,
     CONTACT,
+    CONVENIENCE_AREA_MOTION,
     DEVICE,
     DEVICE_POWER,
+    DEVICE_SOFTWARE_UPDATE,
     ENTERTAINMENT,
     ENTERTAINMENT_CONFIGURATION,
-    GEOFENCE,
     GEOFENCE_CLIENT,
     GEOLOCATION,
     GROUPED_LIGHT,
+    GROUPED_LIGHT_LEVEL,
+    GROUPED_MOTION,
     HOMEKIT,
     LIGHT,
     LIGHT_LEVEL,
+    MATTER,
+    MATTER_FABRIC,
     MOTION,
+    MOTION_AREA_CANDIDATE,
+    MOTION_AREA_CONFIGURATION,
     PUBLIC_IMAGE,
-    ROOM,
     RELATIVE_ROTARY,
+    ROOM,
     SCENE,
-    TAMPER,
+    SECURITY_AREA_MOTION,
+    SERVICE_GROUP,
     SMART_SCENE,
+    SPEAKER,
+    TAMPER,
     TEMPERATURE,
+    WIFI_CONNECTIVITY,
     ZGP_CONNECTIVITY,
     ZIGBEE_CONNECTIVITY,
+    ZIGBEE_DEVICE_DISCOVERY,
     ZONE,
+    // === special types ===
     UPDATE,
     ADD,
     DELETE,
@@ -65,7 +81,7 @@ public enum ResourceType {
     public static ResourceType of(@Nullable String value) {
         if (value != null) {
             try {
-                return valueOf(value.toUpperCase());
+                return valueOf(value.toUpperCase(Locale.ROOT));
             } catch (IllegalArgumentException e) {
                 // fall through
             }
@@ -83,7 +99,7 @@ public enum ResourceType {
     @Override
     public String toString() {
         String s = this.name().replace("_", " ");
-        s = s.substring(0, 1).toUpperCase() + s.substring(1).toLowerCase();
+        s = Character.toUpperCase(s.charAt(0)) + s.substring(1).toLowerCase(Locale.ROOT);
         return unknownTypeId == null ? s : s + String.format(" (%s)", unknownTypeId);
     }
 }

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -19,6 +19,8 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Map;
 
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.library.types.DateTimeType;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.OnOffType;
@@ -33,6 +35,7 @@ import org.openhab.core.library.unit.SIUnits;
 import org.openhab.core.library.unit.Units;
 import org.openhab.core.types.State;
 import org.openhab.core.types.Type;
+import org.openhab.core.types.UnDefType;
 
 /**
  * The {@link TeslaChannelSelectorProxy} class is a helper class to instantiate
@@ -40,6 +43,7 @@ import org.openhab.core.types.Type;
  *
  * @author Karel Goderis - Initial contribution
  */
+@NonNullByDefault
 public class TeslaChannelSelectorProxy {
 
     public enum TeslaChannelSelector {
@@ -385,6 +389,18 @@ public class TeslaChannelSelectorProxy {
         },
         FAST_CHARGER_TYPE("fast_charger_type", "fastchargertype", StringType.class, true),
         FAST_CHARGER_BRAND("fast_charger_brand", "fastchargerbrand", StringType.class, true),
+        FD_WINDOW("fd_window", "driverfrontwindow", OpenClosedType.class, false) {
+            @Override
+            public State getState(String s, TeslaChannelSelectorProxy proxy, Map<String, String> properties) {
+                return windowState(s);
+            }
+        },
+        FP_WINDOW("fp_window", "passengerfrontwindow", OpenClosedType.class, false) {
+            @Override
+            public State getState(String s, TeslaChannelSelectorProxy proxy, Map<String, String> properties) {
+                return windowState(s);
+            }
+        },
         FLASH(null, "flashlights", OnOffType.class, false) {
             @Override
             public State getState(String s, TeslaChannelSelectorProxy proxy, Map<String, String> properties) {
@@ -556,6 +572,12 @@ public class TeslaChannelSelectorProxy {
             }
         },
         MANAGED_CHARGING_START("managed_charging_start_time", "managedchargingstart", StringType.class, false),
+        MINUTES_TO_FULL_CHARGE("minutes_to_full_charge", "minutestofullcharge", DecimalType.class, false) {
+            @Override
+            public State getState(String s, TeslaChannelSelectorProxy proxy, Map<String, String> properties) {
+                return new QuantityType<>(new BigDecimal(s), Units.MINUTE);
+            }
+        },
         MOBILE_ENABLED("mobile_enabled", "mobileenabled", OnOffType.class, false) {
             @Override
             public State getState(String s, TeslaChannelSelectorProxy proxy, Map<String, String> properties) {
@@ -754,6 +776,12 @@ public class TeslaChannelSelectorProxy {
                 }
             }
         },
+        RD_WINDOW("rd_window", "driverrearwindow", OpenClosedType.class, false) {
+            @Override
+            public State getState(String s, TeslaChannelSelectorProxy proxy, Map<String, String> properties) {
+                return windowState(s);
+            }
+        },
         REAR_DEFROSTER("is_rear_defroster_on", "reardefroster", OnOffType.class, false) {
             @Override
             public State getState(String s, TeslaChannelSelectorProxy proxy, Map<String, String> properties) {
@@ -840,6 +868,12 @@ public class TeslaChannelSelectorProxy {
         },
         RIGHT_TEMP_DIR("right_temp_direction", "righttempdirection", DecimalType.class, false),
         ROOF_COLOR("roof_color", "roof", StringType.class, true),
+        RP_WINDOW("rp_window", "passengerrearwindow", OpenClosedType.class, false) {
+            @Override
+            public State getState(String s, TeslaChannelSelectorProxy proxy, Map<String, String> properties) {
+                return windowState(s);
+            }
+        },
         RT("rt", "reartrunk", OnOffType.class, false) {
             @Override
             public State getState(String s, TeslaChannelSelectorProxy proxy, Map<String, String> properties) {
@@ -907,6 +941,7 @@ public class TeslaChannelSelectorProxy {
                 return super.getState(s);
             }
         },
+        SHARE(null, "share", StringType.class, false),
         SHIFTSTATE("shift_state", "shiftstate", StringType.class, false),
         SIDEMIRROR_HEATING("side_mirror_heaters", "sidemirrorheaters", OnOffType.class, false) {
             @Override
@@ -939,16 +974,16 @@ public class TeslaChannelSelectorProxy {
             @Override
             public State getState(String s, TeslaChannelSelectorProxy proxy, Map<String, String> properties) {
                 State someState = super.getState(s);
-                if (someState != null) {
+                if (someState != UnDefType.UNDEF) {
                     BigDecimal value = ((DecimalType) someState).toBigDecimal();
                     return new QuantityType<>(value, ImperialUnits.MILES_PER_HOUR);
                 } else {
-                    return null;
+                    return UnDefType.UNDEF;
                 }
             }
         },
         STATE("state", "state", StringType.class, false),
-        STEERINGWHEEL_HEATER("steering_wheel_heater", "steeringwheelheater", OnOffType.class, true) {
+        STEERINGWHEEL_HEATER("steering_wheel_heater", "steeringwheelheater", OnOffType.class, false) {
             @Override
             public State getState(String s, TeslaChannelSelectorProxy proxy, Map<String, String> properties) {
                 if ("true".equals(s) || "1".equals(s)) {
@@ -991,6 +1026,32 @@ public class TeslaChannelSelectorProxy {
                 return super.getState(dateFormatter.format(date));
             }
         },
+        TPMS_PRESSURE_FL("tpms_pressure_fl", "tirepressurefrontleft", DecimalType.class, false) {
+            @Override
+            public State getState(String s, TeslaChannelSelectorProxy proxy, Map<String, String> properties) {
+                return new QuantityType<>(new BigDecimal(s), Units.BAR);
+            }
+        },
+        TPMS_PRESSURE_FR("tpms_pressure_fr", "tirepressurefrontright", DecimalType.class, false) {
+            @Override
+            public State getState(String s, TeslaChannelSelectorProxy proxy, Map<String, String> properties) {
+                return new QuantityType<>(new BigDecimal(s), Units.BAR);
+            }
+        },
+        TPMS_PRESSURE_RL("tpms_pressure_rl", "tirepressurerearleft", DecimalType.class, false) {
+            @Override
+            public State getState(String s, TeslaChannelSelectorProxy proxy, Map<String, String> properties) {
+                return new QuantityType<>(new BigDecimal(s), Units.BAR);
+            }
+        },
+        TPMS_PRESSURE_RR("tpms_pressure_rr", "tirepressurerearright", DecimalType.class, false) {
+            @Override
+            public State getState(String s, TeslaChannelSelectorProxy proxy, Map<String, String> properties) {
+                return new QuantityType<>(new BigDecimal(s), Units.BAR);
+            }
+        },
+        // updated by the vehicle handler from the warnings of all tires
+        TIRE_PRESSURE_WARNING(null, "tirepressurewarning", OnOffType.class, false),
         TRIP_CARGING("trip_charging", "tripcharging", OnOffType.class, false) {
             @Override
             public State getState(String s, TeslaChannelSelectorProxy proxy, Map<String, String> properties) {
@@ -1005,6 +1066,18 @@ public class TeslaChannelSelectorProxy {
         },
         USABLE_BATTERY_LEVEL("usable_battery_level", "usablebatterylevel", DecimalType.class, false),
         USER_CHARGE_ENABLE_REQUEST("user_charge_enable_request", "userchargeenablerequest", StringType.class, false),
+        USER_PRESENT("is_user_present", "userpresent", OnOffType.class, false) {
+            @Override
+            public State getState(String s, TeslaChannelSelectorProxy proxy, Map<String, String> properties) {
+                if ("true".equals(s) || "1".equals(s)) {
+                    return super.getState("ON");
+                }
+                if ("false".equals(s) || "0".equals(s)) {
+                    return super.getState("OFF");
+                }
+                return super.getState(s);
+            }
+        },
         VEHICLE_NAME("vehicle_name", "name", StringType.class, true) {
             @Override
             public State getState(String s, TeslaChannelSelectorProxy proxy, Map<String, String> properties) {
@@ -1062,12 +1135,12 @@ public class TeslaChannelSelectorProxy {
         },
         WHEEL_TYPE("wheel_type", "wheeltype", StringType.class, true);
 
-        private final String restID;
+        private final @Nullable String restID;
         private final String channelID;
         private Class<? extends Type> typeClass;
         private final boolean isProperty;
 
-        private TeslaChannelSelector(String restID, String channelID, Class<? extends Type> typeClass,
+        private TeslaChannelSelector(@Nullable String restID, String channelID, Class<? extends Type> typeClass,
                 boolean isProperty) {
             this.restID = restID;
             this.channelID = channelID;
@@ -1077,7 +1150,8 @@ public class TeslaChannelSelectorProxy {
 
         @Override
         public String toString() {
-            return restID;
+            String restID = this.restID;
+            return restID != null ? restID : "null";
         }
 
         public String getChannelID() {
@@ -1107,7 +1181,7 @@ public class TeslaChannelSelectorProxy {
                     | InvocationTargetException e) {
             }
 
-            return null;
+            return UnDefType.UNDEF;
         }
 
         public static TeslaChannelSelector getValueSelectorFromChannelID(String valueSelectorText)
@@ -1124,7 +1198,8 @@ public class TeslaChannelSelectorProxy {
         public static TeslaChannelSelector getValueSelectorFromRESTID(String valueSelectorText)
                 throws IllegalArgumentException {
             for (TeslaChannelSelector c : TeslaChannelSelector.values()) {
-                if (c.restID != null && c.restID.equals(valueSelectorText)) {
+                String restID = c.restID;
+                if (restID != null && restID.equals(valueSelectorText)) {
                     return c;
                 }
             }
@@ -1140,6 +1215,15 @@ public class TeslaChannelSelectorProxy {
     public String nativeLongitude = "0";
     public String arLatitude = "0";
     public String arLongitude = "0";
+
+    // The vehicle reports 0 for a closed window and a positive value if the window is vented or open
+    static State windowState(String value) {
+        try {
+            return Integer.parseInt(value) == 0 ? OpenClosedType.CLOSED : OpenClosedType.OPEN;
+        } catch (NumberFormatException e) {
+            return UnDefType.UNDEF;
+        }
+    }
 
     public State getState(String s, TeslaChannelSelector selector, Map<String, String> properties) {
         return selector.getState(s, this, properties);

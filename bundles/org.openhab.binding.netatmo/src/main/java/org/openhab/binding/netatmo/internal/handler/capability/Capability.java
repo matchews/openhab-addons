@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,28 +12,17 @@
  */
 package org.openhab.binding.netatmo.internal.handler.capability;
 
-import static org.openhab.binding.netatmo.internal.NetatmoBindingConstants.*;
-import static org.openhab.core.thing.Thing.*;
-
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.netatmo.internal.api.data.ModuleType;
-import org.openhab.binding.netatmo.internal.api.dto.Device;
-import org.openhab.binding.netatmo.internal.api.dto.Event;
-import org.openhab.binding.netatmo.internal.api.dto.HomeData;
-import org.openhab.binding.netatmo.internal.api.dto.HomeEvent;
-import org.openhab.binding.netatmo.internal.api.dto.HomeStatusModule;
 import org.openhab.binding.netatmo.internal.api.dto.NAError;
-import org.openhab.binding.netatmo.internal.api.dto.NAHomeStatus.HomeStatus;
-import org.openhab.binding.netatmo.internal.api.dto.NAMain;
 import org.openhab.binding.netatmo.internal.api.dto.NAObject;
-import org.openhab.binding.netatmo.internal.api.dto.NAThing;
-import org.openhab.binding.netatmo.internal.api.dto.WebhookEvent;
 import org.openhab.binding.netatmo.internal.handler.CommonInterface;
 import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingUID;
@@ -48,116 +37,49 @@ import org.openhab.core.types.Command;
  */
 @NonNullByDefault
 public class Capability {
-    protected final Thing thing;
     protected final CommonInterface handler;
     protected final ModuleType moduleType;
     protected final ThingUID thingUID;
 
-    protected boolean firstLaunch;
-    protected Map<String, String> properties = Map.of();
+    protected boolean firstLaunch = true;
     protected @Nullable String statusReason;
+
+    private Map<String, String> properties = Map.of();
+    private boolean propertiesModified = false;
 
     Capability(CommonInterface handler) {
         this.handler = handler;
-        this.thing = handler.getThing();
-        this.thingUID = thing.getUID();
-        this.moduleType = ModuleType.from(thing.getThingTypeUID());
+        this.thingUID = getThing().getUID();
+        this.moduleType = ModuleType.from(getThing().getThingTypeUID());
     }
 
-    public final @Nullable String setNewData(NAObject newData) {
+    public final @Nullable String setNewData(Object newData) {
         beforeNewData();
         if (newData instanceof NAError error) {
             updateErrors(error);
         } else {
-            if (newData instanceof HomeData homeData) {
-                updateHomeData(homeData);
-            }
-            if (newData instanceof HomeStatus homeStatus) {
-                updateHomeStatus(homeStatus);
-            }
-            if (newData instanceof HomeStatusModule homeStatusModule) {
-                updateHomeStatusModule(homeStatusModule);
-            }
-
-            if (newData instanceof HomeEvent homeEvent) {
-                updateHomeEvent(homeEvent);
-            } else if (newData instanceof WebhookEvent webhookEvent
-                    && webhookEvent.getEventType().validFor(moduleType)) {
-                updateWebhookEvent(webhookEvent);
-            } else if (newData instanceof Event event) {
-                updateEvent(event);
-            }
-
-            if (newData instanceof NAThing naThing) {
-                updateNAThing(naThing);
-            }
-            if (newData instanceof NAMain naMain) {
-                updateNAMain(naMain);
-            }
-            if (newData instanceof Device device) {
-                updateNADevice(device);
-            }
+            internalSetNewData(newData);
         }
         afterNewData(newData);
         return statusReason;
     }
 
     protected void beforeNewData() {
-        properties = new HashMap<>(thing.getProperties());
-        firstLaunch = properties.isEmpty();
-        if (firstLaunch) {
-            properties.put(PROPERTY_THING_TYPE_VERSION, moduleType.thingTypeVersion);
-            if (!moduleType.isLogical()) {
-                String name = moduleType.apiName.isBlank() ? moduleType.name() : moduleType.apiName;
-                properties.put(PROPERTY_MODEL_ID, name);
-                properties.put(PROPERTY_VENDOR, VENDOR);
-            }
-        }
+        properties = new HashMap<>(getThing().getProperties());
+        propertiesModified = false;
         statusReason = null;
     }
 
-    protected void afterNewData(@Nullable NAObject newData) {
-        if (!properties.equals(thing.getProperties())) {
-            thing.setProperties(properties);
+    protected void internalSetNewData(Object newData) {
+        // do nothing by default, can be overridden by subclasses
+    }
+
+    protected void afterNewData(Object newData) {
+        if (propertiesModified) {
+            getThing().setProperties(properties);
+            propertiesModified = false;
         }
-    }
-
-    protected void updateNAThing(NAThing newData) {
-        String firmware = newData.getFirmware();
-        if (firmware != null && !firmware.isBlank()) {
-            properties.put(PROPERTY_FIRMWARE_VERSION, firmware);
-        }
-        if (!newData.isReachable()) {
-            statusReason = "@text/device-not-connected";
-        }
-    }
-
-    protected void updateNAMain(NAMain newData) {
-        // do nothing by default, can be overridden by subclasses
-    }
-
-    protected void updateHomeEvent(HomeEvent newData) {
-        // do nothing by default, can be overridden by subclasses
-    }
-
-    protected void updateHomeStatus(HomeStatus newData) {
-        // do nothing by default, can be overridden by subclasses
-    }
-
-    protected void updateHomeData(HomeData newData) {
-        // do nothing by default, can be overridden by subclasses
-    }
-
-    protected void updateEvent(Event newData) {
-        // do nothing by default, can be overridden by subclasses
-    }
-
-    protected void updateWebhookEvent(WebhookEvent newData) {
-        // do nothing by default, can be overridden by subclasses
-    }
-
-    protected void updateNADevice(Device newData) {
-        // do nothing by default, can be overridden by subclasses
+        firstLaunch = false;
     }
 
     protected void updateErrors(NAError error) {
@@ -169,19 +91,13 @@ public class Capability {
     }
 
     public void expireData() {
-        if (!handler.getCapabilities().containsKey(RefreshCapability.class)) {
-            CommonInterface bridgeHandler = handler.getBridgeHandler();
-            if (bridgeHandler != null) {
-                bridgeHandler.expireData();
-            }
+        CommonInterface bridgeHandler = handler.getBridgeHandler();
+        if (bridgeHandler != null && handler.getCapabilities().getOrDescendant(RefreshCapability.class).isEmpty()) {
+            bridgeHandler.expireData();
         }
     }
 
     public void dispose() {
-        // do nothing by default, can be overridden by subclasses
-    }
-
-    public void updateHomeStatusModule(HomeStatusModule newData) {
         // do nothing by default, can be overridden by subclasses
     }
 
@@ -195,5 +111,27 @@ public class Capability {
 
     public List<NAObject> updateReadings() {
         return List.of();
+    }
+
+    public boolean inPushMode() {
+        return false;
+    }
+
+    protected Thing getThing() {
+        return handler.getThing();
+    }
+
+    protected void setProperty(String key, Object value) {
+        String sVal = value.toString();
+        if (!properties.containsKey(key) || !sVal.equals(properties.get(key))) {
+            properties.put(key, sVal);
+            propertiesModified = true;
+        }
+    }
+
+    protected void setProperty(String key, Optional<?> value) {
+        if (value.isPresent()) {
+            setProperty(key, value.get());
+        }
     }
 }

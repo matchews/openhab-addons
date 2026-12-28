@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -19,20 +19,19 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.ByteBuffer;
-import java.time.ZonedDateTime;
 import java.util.Calendar;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.TimeZone;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
+import org.eclipse.jetty.websocket.api.Callback;
 import org.eclipse.jetty.websocket.api.Session;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketClose;
-import org.eclipse.jetty.websocket.api.annotations.OnWebSocketConnect;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketError;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketMessage;
+import org.eclipse.jetty.websocket.api.annotations.OnWebSocketOpen;
 import org.eclipse.jetty.websocket.api.annotations.WebSocket;
 import org.eclipse.jetty.websocket.client.ClientUpgradeRequest;
 import org.eclipse.jetty.websocket.client.WebSocketClient;
@@ -104,7 +103,7 @@ public class ValloxMVWebSocket {
 
     public void connectionError(Exception e) {
         logger.debug("Error connecting vallox unit.", e);
-        voHandler.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR);
+        voHandler.updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR);
     }
 
     @WebSocket
@@ -121,15 +120,12 @@ public class ValloxMVWebSocket {
             this.channelUID = channelUID;
         }
 
-        @OnWebSocketConnect
+        @OnWebSocketOpen
         public void onConnect(Session session) {
-            try {
-                logger.debug("Connected to: {}", session.getRemoteAddress().getAddress());
-                ByteBuffer buf = generateRequest();
-                session.getRemote().sendBytes(buf);
-            } catch (IOException e) {
-                connectionError(e);
-            }
+            logger.debug("Connected to: {}", session.getRemoteSocketAddress());
+            ByteBuffer buf = generateRequest();
+            session.sendBinary(buf, Callback.from(() -> {
+            }, e -> connectionError(e instanceof Exception ex ? ex : new Exception(e))));
         }
 
         /**
@@ -333,7 +329,7 @@ public class ValloxMVWebSocket {
 
         @OnWebSocketError
         public void onError(Throwable cause) {
-            voHandler.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR);
+            voHandler.updateStatus(ThingStatusDetail.COMMUNICATION_ERROR);
             logger.debug("Connection failed: {}", cause.getMessage());
         }
 
@@ -512,8 +508,8 @@ public class ValloxMVWebSocket {
                 updateChannel(ValloxMVBindingConstants.CHANNEL_UPTIME_HOURS, new DecimalType(iUptimeHours));
                 updateChannel(ValloxMVBindingConstants.CHANNEL_UPTIME_HOURS_CURRENT,
                         new DecimalType(iUptimeHoursCurrent));
-                updateChannel(ValloxMVBindingConstants.CHANNEL_FILTER_CHANGED_DATE, new DateTimeType(
-                        ZonedDateTime.ofInstant(cFilterChangedDate.toInstant(), TimeZone.getDefault().toZoneId())));
+                updateChannel(ValloxMVBindingConstants.CHANNEL_FILTER_CHANGED_DATE,
+                        new DateTimeType(cFilterChangedDate.toInstant()));
                 updateChannel(ValloxMVBindingConstants.CHANNEL_REMAINING_FILTER_DAYS,
                         new QuantityType<>(iRemainingTimeForFilter, Units.DAY));
                 updateChannel(ValloxMVBindingConstants.CHANNEL_EXTR_FAN_BALANCE_BASE,

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -16,9 +16,11 @@ import static org.openhab.binding.verisure.internal.VerisureBindingConstants.THI
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.binding.verisure.internal.dto.VerisureInstallationInfoDTO.VacationMode;
 import org.openhab.core.thing.ThingTypeUID;
 
 /**
@@ -30,6 +32,31 @@ import org.openhab.core.thing.ThingTypeUID;
 @NonNullByDefault
 public class VerisureAlarmsDTO extends VerisureBaseThingDTO {
 
+    private @Nullable String systemHealth;
+    private @Nullable String systemHealthAlerts;
+    private @Nullable VacationMode vacationMode;
+
+    public @Nullable VacationMode getVacationMode() {
+        return vacationMode;
+    }
+
+    public void setVacationMode(@Nullable VacationMode vacationMode) {
+        this.vacationMode = vacationMode;
+    }
+
+    public @Nullable String getSystemHealth() {
+        return systemHealth;
+    }
+
+    public @Nullable String getSystemHealthAlerts() {
+        return systemHealthAlerts;
+    }
+
+    public void setSystemHealth(@Nullable String systemHealth, @Nullable String systemHealthAlerts) {
+        this.systemHealth = systemHealth;
+        this.systemHealthAlerts = systemHealthAlerts;
+    }
+
     @Override
     public ThingTypeUID getThingTypeUID() {
         return THING_TYPE_ALARM;
@@ -40,7 +67,6 @@ public class VerisureAlarmsDTO extends VerisureBaseThingDTO {
         return super.hashCode();
     }
 
-    @SuppressWarnings("PMD.SimplifyBooleanReturns")
     @Override
     public boolean equals(@Nullable Object obj) {
         if (this == obj) {
@@ -55,7 +81,10 @@ public class VerisureAlarmsDTO extends VerisureBaseThingDTO {
         if (getClass() != obj.getClass()) {
             return false;
         }
-        return true;
+        VerisureAlarmsDTO other = (VerisureAlarmsDTO) obj;
+        return Objects.equals(systemHealth, other.systemHealth)
+                && Objects.equals(systemHealthAlerts, other.systemHealthAlerts)
+                && Objects.equals(vacationMode, other.vacationMode);
     }
 
     public static class ArmState {
@@ -67,7 +96,7 @@ public class VerisureAlarmsDTO extends VerisureBaseThingDTO {
         private @Nullable String changedVia;
         private boolean allowedForFirstLine;
         private boolean allowed;
-        private List<Object> errorCodes = new ArrayList<>();
+        private @Nullable List<Object> errorCodes = new ArrayList<>();
         private @Nullable String typename;
 
         public @Nullable String getType() {
@@ -102,7 +131,7 @@ public class VerisureAlarmsDTO extends VerisureBaseThingDTO {
             return allowed;
         }
 
-        public List<Object> getErrorCodes() {
+        public @Nullable List<Object> getErrorCodes() {
             return errorCodes;
         }
 
@@ -120,7 +149,7 @@ public class VerisureAlarmsDTO extends VerisureBaseThingDTO {
             result = prime * result + ((localChangedVia == null) ? 0 : localChangedVia.hashCode());
             String localDate = date;
             result = prime * result + ((localDate == null) ? 0 : localDate.hashCode());
-            result = prime * result + errorCodes.hashCode();
+            result = prime * result + ((errorCodes == null) ? 0 : errorCodes.hashCode());
             String localName = name;
             result = prime * result + ((localName == null) ? 0 : localName.hashCode());
             String localStatusType = statusType;
@@ -166,7 +195,11 @@ public class VerisureAlarmsDTO extends VerisureBaseThingDTO {
             } else if (!localdate.equals(other.date)) {
                 return false;
             }
-            if (!errorCodes.equals(other.errorCodes)) {
+            if (this.errorCodes == null) {
+                if (other.errorCodes != null) {
+                    return false;
+                }
+            } else if (this.errorCodes != null && !this.errorCodes.equals(other.errorCodes)) {
                 return false;
             }
             String localName = name;

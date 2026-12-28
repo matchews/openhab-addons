@@ -82,7 +82,7 @@
 	</channel-group-type>
 
 	<channel-group-type id="sensorsGroup">
-		<label>Sensor</label>
+		<label>Sensors</label>
 		<description>Sensor parameters</description>
 		<channels>
 			<channel id="cpuTemp" typeId="cpuTemp"/>
@@ -107,6 +107,8 @@
 		<channels>
 			<channel id="name" typeId="name"/>
 			<channel id="description" typeId="description"/>
+			<channel id="maxfreq" typeId="maxfreq"/>
+			<channel id="freq" typeId="freq"/>
 			<channel id="load" typeId="load"/>
 			<channel id="load1" typeId="loadAverage"/>
 			<channel id="load5" typeId="loadAverage"/>
@@ -308,6 +310,22 @@
 		<config-description-ref uri="channel-type:systeminfo:mediumpriority"/>
 	</channel-type>
 
+	<channel-type id="maxfreq" advanced="true">
+		<item-type>Number:Frequency</item-type>
+		<label>Maximum Frequency</label>
+		<description>CPU maximum frequency</description>
+		<state readOnly="true" pattern="%.0f MHz"/>
+		<config-description-ref uri="channel-type:systeminfo:lowpriority"/>
+	</channel-type>
+
+	<channel-type id="freq" advanced="true">
+		<item-type>Number:Frequency</item-type>
+		<label>Current Frequency</label>
+		<description>Logical processor frequency</description>
+		<state readOnly="true" pattern="%.0f MHz"/>
+		<config-description-ref uri="channel-type:systeminfo:highpriority"/>
+	</channel-type>
+
 	<channel-type id="load">
 		<item-type>Number:Dimensionless</item-type>
 		<label>Load</label>
@@ -374,8 +392,8 @@
 
 	<channel-type id="mac" advanced="true">
 		<item-type>String</item-type>
-		<label>Mac Address</label>
-		<description>Mac address of the network</description>
+		<label>MAC Address</label>
+		<description>MAC address of the network</description>
 		<state readOnly="true" pattern="%s"/>
 		<config-description-ref uri="channel-type:systeminfo:lowpriority"/>
 	</channel-type>

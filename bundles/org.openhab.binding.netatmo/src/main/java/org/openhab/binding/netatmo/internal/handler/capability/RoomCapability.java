@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.netatmo.internal.action.RoomActions;
 import org.openhab.binding.netatmo.internal.api.data.NetatmoConstants.MeasureClass;
 import org.openhab.binding.netatmo.internal.api.data.NetatmoConstants.SetpointMode;
@@ -39,17 +40,17 @@ import org.slf4j.LoggerFactory;
 @NonNullByDefault
 public class RoomCapability extends Capability {
     private final Logger logger = LoggerFactory.getLogger(RoomCapability.class);
-    private Optional<EnergyCapability> energyCapability = Optional.empty();
+    private @Nullable EnergyCapability energyCapability;
 
     public RoomCapability(CommonInterface handler) {
         super(handler);
     }
 
     protected Optional<EnergyCapability> getEnergyCapability() {
-        if (energyCapability.isEmpty()) {
-            energyCapability = handler.getHomeCapability(EnergyCapability.class);
+        if (energyCapability == null) {
+            energyCapability = handler.getHomeCapability(EnergyCapability.class).orElse(null);
         }
-        return energyCapability;
+        return Optional.ofNullable(energyCapability);
     }
 
     @Override
@@ -57,7 +58,7 @@ public class RoomCapability extends Capability {
         if (CHANNEL_SETPOINT_MODE.equals(channelName)) {
             try {
                 SetpointMode targetMode = SetpointMode.valueOf(command.toString());
-                if (targetMode == SetpointMode.MANUAL) {
+                if (SetpointMode.MANUAL.equals(targetMode)) {
                     logger.info("Switch to 'Manual' mode is done by setting a setpoint temp, command ignored");
                 } else {
                     getEnergyCapability().ifPresent(cap -> cap.setRoomThermMode(handler.getId(), targetMode));

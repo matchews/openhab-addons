@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -14,14 +14,14 @@ package org.openhab.binding.netatmo.internal.handler;
 
 import static java.util.Comparator.*;
 import static org.openhab.binding.netatmo.internal.NetatmoBindingConstants.*;
+import static org.openhab.binding.netatmo.internal.utils.ChannelTypeUtils.toSwitchType;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.lang.reflect.Constructor;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDateTime;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Deque;
@@ -36,19 +36,18 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BiFunction;
 
-import javax.ws.rs.core.UriBuilder;
-
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.BytesRequestContent;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.InputStreamContentProvider;
+import org.eclipse.jetty.client.Request;
 import org.eclipse.jetty.http.HttpField;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
 import org.eclipse.jetty.http.HttpStatus.Code;
+import org.openhab.binding.netatmo.internal.NetatmoHandlerFactory;
 import org.openhab.binding.netatmo.internal.api.AircareApi;
 import org.openhab.binding.netatmo.internal.api.ApiError;
 import org.openhab.binding.netatmo.internal.api.AuthenticationApi;
@@ -56,8 +55,8 @@ import org.openhab.binding.netatmo.internal.api.HomeApi;
 import org.openhab.binding.netatmo.internal.api.ListBodyResponse;
 import org.openhab.binding.netatmo.internal.api.NetatmoException;
 import org.openhab.binding.netatmo.internal.api.RestManager;
-import org.openhab.binding.netatmo.internal.api.SecurityApi;
 import org.openhab.binding.netatmo.internal.api.WeatherApi;
+import org.openhab.binding.netatmo.internal.api.WebhookApi;
 import org.openhab.binding.netatmo.internal.api.data.NetatmoConstants.FeatureArea;
 import org.openhab.binding.netatmo.internal.api.data.NetatmoConstants.Scope;
 import org.openhab.binding.netatmo.internal.api.data.NetatmoConstants.ServiceError;
@@ -71,65 +70,87 @@ import org.openhab.binding.netatmo.internal.config.ConfigurationLevel;
 import org.openhab.binding.netatmo.internal.deserialization.AccessTokenResponseDeserializer;
 import org.openhab.binding.netatmo.internal.deserialization.NADeserializer;
 import org.openhab.binding.netatmo.internal.discovery.NetatmoDiscoveryService;
+import org.openhab.binding.netatmo.internal.servlet.CloudWebhookServlet;
 import org.openhab.binding.netatmo.internal.servlet.GrantServlet;
+import org.openhab.binding.netatmo.internal.servlet.LocalWebhookServlet;
 import org.openhab.binding.netatmo.internal.servlet.WebhookServlet;
 import org.openhab.core.auth.client.oauth2.AccessTokenResponse;
 import org.openhab.core.auth.client.oauth2.OAuthClientService;
 import org.openhab.core.auth.client.oauth2.OAuthException;
 import org.openhab.core.auth.client.oauth2.OAuthFactory;
 import org.openhab.core.auth.client.oauth2.OAuthResponseException;
+import org.openhab.core.io.rest.WebhookService;
 import org.openhab.core.library.types.DecimalType;
+import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.ChannelUID;
-import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.ThingUID;
 import org.openhab.core.thing.binding.BaseBridgeHandler;
 import org.openhab.core.thing.binding.ThingHandlerService;
 import org.openhab.core.types.Command;
-import org.osgi.service.http.HttpService;
+import org.openhab.core.types.RefreshType;
+import org.ops4j.pax.web.service.http.HttpService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.UriBuilder;
 
 /**
  * {@link ApiBridgeHandler} is the handler for a Netatmo API and connects it to the framework.
  *
  * @author Gaël L'hopital - Initial contribution
  * @author Jacob Laursen - Refactored to use standard OAuth2 implementation
+ * @author Martin Littkovsky - Keep HTTP status and raw error code for unclassified errors
  */
 @NonNullByDefault
-public class ApiBridgeHandler extends BaseBridgeHandler {
+public class ApiBridgeHandler extends BaseBridgeHandler implements NetatmoHandlerFactory.WebhookServiceListener {
     private static final int TIMEOUT_S = 20;
+    private static final int API_LIMIT_INTERVAL_S = 3600;
+    private static final int MAX_REQUESTS_PER_SECOND = 5;
+    private static final long ONE_SECOND_IN_NANOS = TimeUnit.SECONDS.toNanos(1);
 
     private final Logger logger = LoggerFactory.getLogger(ApiBridgeHandler.class);
     private final AuthenticationApi connectApi = new AuthenticationApi(this);
+    private final WebhookApi webhookApi = new WebhookApi(this);
     private final Map<Class<? extends RestManager>, RestManager> managers = new HashMap<>();
-    private final Deque<LocalDateTime> requestsTimestamps = new ArrayDeque<>(200);
+    private final Deque<Instant> requestsTimestamps = new ArrayDeque<>(200);
+    private final Deque<Long> requestsWindowInNanos = new ArrayDeque<>(MAX_REQUESTS_PER_SECOND);
     private final BindingConfiguration bindingConf;
     private final HttpClient httpClient;
     private final OAuthFactory oAuthFactory;
     private final NADeserializer deserializer;
     private final HttpService httpService;
+    private final NetatmoHandlerFactory handlerFactory;
     private final ChannelUID requestCountChannelUID;
+    private final ChannelUID hookSetChannelUID;
+    private final GrantServlet grantServlet;
 
     private @Nullable OAuthClientService oAuthClientService;
-    private Optional<ScheduledFuture<?>> connectJob = Optional.empty();
-    private Optional<WebhookServlet> webHookServlet = Optional.empty();
-    private Optional<GrantServlet> grantServlet = Optional.empty();
+    private @Nullable ScheduledFuture<?> connectJob;
+    private @Nullable WebhookServlet webhookServlet;
+    private @Nullable WebhookService webhookService;
 
     public ApiBridgeHandler(Bridge bridge, HttpClient httpClient, NADeserializer deserializer,
-            BindingConfiguration configuration, HttpService httpService, OAuthFactory oAuthFactory) {
+            BindingConfiguration configuration, HttpService httpService, OAuthFactory oAuthFactory,
+            NetatmoHandlerFactory handlerFactory) {
         super(bridge);
         this.bindingConf = configuration;
         this.httpClient = httpClient;
         this.deserializer = deserializer;
         this.httpService = httpService;
         this.oAuthFactory = oAuthFactory;
-
+        this.handlerFactory = handlerFactory;
+        this.grantServlet = new GrantServlet(this, httpService);
         requestCountChannelUID = new ChannelUID(thing.getUID(), GROUP_MONITORING, CHANNEL_REQUEST_COUNT);
+        hookSetChannelUID = new ChannelUID(thing.getUID(), GROUP_MONITORING, CHANNEL_HOOK_SET);
     }
 
     @Override
@@ -138,26 +159,21 @@ public class ApiBridgeHandler extends BaseBridgeHandler {
 
         ApiHandlerConfiguration configuration = getConfiguration();
 
-        if (configuration.clientId.isBlank()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    ConfigurationLevel.EMPTY_CLIENT_ID.message);
-            return;
-        }
-
-        if (configuration.clientSecret.isBlank()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    ConfigurationLevel.EMPTY_CLIENT_SECRET.message);
+        ConfigurationLevel confLevel = configuration.check();
+        if (!ConfigurationLevel.COMPLETED.equals(confLevel)) {
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, confLevel.message);
             return;
         }
 
         oAuthClientService = oAuthFactory
-                .createOAuthClientService(this.getThing().getUID().getAsString(),
-                        AuthenticationApi.TOKEN_URI.toString(), AuthenticationApi.AUTH_URI.toString(),
-                        configuration.clientId, configuration.clientSecret, FeatureArea.ALL_SCOPES, false)
+                .createOAuthClientService(this.getThing().getUID().getAsString(), AuthenticationApi.TOKEN_URI,
+                        AuthenticationApi.AUTH_URI, configuration.clientId, configuration.clientSecret,
+                        FeatureArea.ALL_SCOPES, false)
                 .withGsonBuilder(new GsonBuilder().registerTypeAdapter(AccessTokenResponse.class,
                         new AccessTokenResponseDeserializer()));
 
         updateStatus(ThingStatus.UNKNOWN);
+        grantServlet.startListening();
 
         scheduler.execute(() -> openConnection(null, null));
     }
@@ -167,24 +183,23 @@ public class ApiBridgeHandler extends BaseBridgeHandler {
             return;
         }
 
-        logger.debug("Connecting to Netatmo API.");
+        logger.debug("Connected to Netatmo API.");
+
+        freeConnectJob();
+        freeWebhookServlet();
 
         ApiHandlerConfiguration configuration = getConfiguration();
-        if (!configuration.webHookUrl.isBlank()) {
-            SecurityApi securityApi = getRestManager(SecurityApi.class);
-            if (securityApi != null) {
-                webHookServlet.ifPresent(servlet -> servlet.dispose());
-                WebhookServlet servlet = new WebhookServlet(this, httpService, deserializer, securityApi,
-                        configuration.webHookUrl, configuration.webHookPostfix);
-                servlet.startListening();
-                this.webHookServlet = Optional.of(servlet);
-            }
+        if (configuration.useCloudWebhook) {
+            handlerFactory.registerCloudWebhookServiceListener(this);
+        } else {
+            handlerFactory.unregisterCloudWebhookServiceListener(this);
+        }
+
+        if (configuration.getWebhookUrlPattern() != null) {
+            checkStartWebhook();
         }
 
         updateStatus(ThingStatus.ONLINE);
-
-        getThing().getThings().stream().filter(Thing::isEnabled).map(Thing::getHandler).filter(Objects::nonNull)
-                .map(CommonInterface.class::cast).forEach(CommonInterface::expireData);
     }
 
     private boolean authenticate(@Nullable String code, @Nullable String redirectUri) {
@@ -196,22 +211,19 @@ public class ApiBridgeHandler extends BaseBridgeHandler {
 
         AccessTokenResponse accessTokenResponse;
         try {
-            if (code != null) {
-                accessTokenResponse = oAuthClientService.getAccessTokenResponseByAuthorizationCode(code, redirectUri);
-
-                // Dispose grant servlet upon completion of authorization flow.
-                grantServlet.ifPresent(servlet -> servlet.dispose());
-                grantServlet = Optional.empty();
-            } else {
-                accessTokenResponse = oAuthClientService.getAccessTokenResponse();
-            }
+            accessTokenResponse = code != null
+                    ? oAuthClientService.getAccessTokenResponseByAuthorizationCode(code, redirectUri)
+                    : oAuthClientService.getAccessTokenResponse();
         } catch (OAuthException | OAuthResponseException e) {
             logger.debug("Failed to load access token: {}", e.getMessage());
             startAuthorizationFlow();
             return false;
         } catch (IOException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
-            prepareReconnection(code, redirectUri);
+            String message = e.getMessage();
+            if (message == null) {
+                message = e.getClass().getName();
+            }
+            prepareReconnection(message, code, redirectUri);
             return false;
         }
 
@@ -221,45 +233,51 @@ public class ApiBridgeHandler extends BaseBridgeHandler {
             return false;
         }
 
-        connectApi.setAccessToken(accessTokenResponse.getAccessToken());
-        connectApi.setScope(accessTokenResponse.getScope());
-
+        connectApi.setAccessToken(accessTokenResponse.getAccessToken(),
+                Objects.requireNonNullElse(accessTokenResponse.getScope(), ""));
         return true;
     }
 
     private void startAuthorizationFlow() {
-        GrantServlet servlet = new GrantServlet(this, httpService);
-        servlet.startListening();
-        grantServlet = Optional.of(servlet);
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                ConfigurationLevel.REFRESH_TOKEN_NEEDED.message);
+        updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
+                "@text/conf-error-grant-needed [ \"http(s)://<YOUROPENHAB>:<YOURPORT>%s\" ]"
+                        .formatted(grantServlet.getPath()));
+        connectApi.dispose();
     }
 
     public ApiHandlerConfiguration getConfiguration() {
         return getConfigAs(ApiHandlerConfiguration.class);
     }
 
-    private void prepareReconnection(@Nullable String code, @Nullable String redirectUri) {
+    private void prepareReconnection(String message, @Nullable String code, @Nullable String redirectUri) {
+        prepareReconnection(message, getConfiguration().getReconnectInterval(), code, redirectUri);
+    }
+
+    private void prepareReconnection(String message, Duration delay, @Nullable String code,
+            @Nullable String redirectUri) {
+        if (!ThingStatus.OFFLINE.equals(thing.getStatus())) {
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, message);
+        }
         connectApi.dispose();
         freeConnectJob();
-        connectJob = Optional.of(scheduler.schedule(() -> openConnection(code, redirectUri),
-                getConfiguration().reconnectInterval, TimeUnit.SECONDS));
+        connectJob = scheduler.schedule(() -> openConnection(code, redirectUri), delay.toSeconds(), TimeUnit.SECONDS);
+        logger.debug("Reconnection scheduled in {}", delay);
     }
 
     private void freeConnectJob() {
-        connectJob.ifPresent(j -> j.cancel(true));
-        connectJob = Optional.empty();
+        if (connectJob instanceof ScheduledFuture job) {
+            job.cancel(true);
+        }
+        this.connectJob = null;
     }
 
     @Override
     public void dispose() {
         logger.debug("Shutting down Netatmo API bridge handler.");
 
-        webHookServlet.ifPresent(servlet -> servlet.dispose());
-        webHookServlet = Optional.empty();
-
-        grantServlet.ifPresent(servlet -> servlet.dispose());
-        grantServlet = Optional.empty();
+        webhookServiceGone();
+        grantServlet.dispose();
+        handlerFactory.unregisterCloudWebhookServiceListener(this);
 
         connectApi.dispose();
         freeConnectJob();
@@ -277,20 +295,22 @@ public class ApiBridgeHandler extends BaseBridgeHandler {
 
     @Override
     public void handleCommand(ChannelUID channelUID, Command command) {
-        logger.debug("Netatmo Bridge is read-only and does not handle commands");
+        if (command == RefreshType.REFRESH && CHANNEL_HOOK_SET.equals(channelUID.getIdWithoutGroup())) {
+            WebhookServlet servlet = webhookServlet;
+            updateState(hookSetChannelUID, servlet != null ? toSwitchType(servlet.hookInstalled()) : OnOffType.OFF);
+        }
     }
 
     @SuppressWarnings("unchecked")
     public <T extends RestManager> @Nullable T getRestManager(Class<T> clazz) {
         if (!managers.containsKey(clazz)) {
             try {
-                Constructor<T> constructor = clazz.getConstructor(getClass());
-                T instance = constructor.newInstance(this);
+                T instance = clazz.getConstructor(getClass()).newInstance(this);
                 Set<Scope> expected = instance.getRequiredScopes();
                 if (connectApi.matchesScopes(expected)) {
                     managers.put(clazz, instance);
                 } else {
-                    logger.info("Unable to instantiate {}, expected scope {} is not active", clazz, expected);
+                    logger.warn("Unable to instantiate {} because expected scope {} is not active", clazz, expected);
                 }
             } catch (SecurityException | ReflectiveOperationException e) {
                 logger.warn("Error invoking RestManager constructor for class {}: {}", clazz, e.getMessage());
@@ -301,38 +321,31 @@ public class ApiBridgeHandler extends BaseBridgeHandler {
 
     public synchronized <T> T executeUri(URI uri, HttpMethod method, Class<T> clazz, @Nullable String payload,
             @Nullable String contentType, int retryCount) throws NetatmoException {
+        if (connectJob != null) {
+            throw new NetatmoException("Connection pending, no other request accepted in the meantime.");
+        }
+
+        logger.debug("executeUri {}  {}", method.toString(), uri);
+
+        Request request = httpClient.newRequest(uri).method(method).timeout(TIMEOUT_S, TimeUnit.SECONDS);
+
         try {
-            logger.debug("executeUri {}  {} ", method.toString(), uri);
-
-            Request request = httpClient.newRequest(uri).method(method).timeout(TIMEOUT_S, TimeUnit.SECONDS);
-
             if (!authenticate(null, null)) {
-                prepareReconnection(null, null);
+                prepareReconnection("@text/status-bridge-offline", null, null);
                 throw new NetatmoException("Not authenticated");
             }
-            connectApi.getAuthorization().ifPresent(auth -> request.header(HttpHeader.AUTHORIZATION, auth));
+            connectApi.getAuthorization()
+                    .ifPresent(auth -> request.headers(h -> h.add(HttpHeader.AUTHORIZATION, auth)));
 
-            if (payload != null && contentType != null
-                    && (HttpMethod.POST.equals(method) || HttpMethod.PUT.equals(method))) {
-                InputStream stream = new ByteArrayInputStream(payload.getBytes(StandardCharsets.UTF_8));
-                try (InputStreamContentProvider inputStreamContentProvider = new InputStreamContentProvider(stream)) {
-                    request.content(inputStreamContentProvider, contentType);
-                    request.header(HttpHeader.ACCEPT, "application/json");
-                }
-                logger.trace(" -with payload: {} ", payload);
+            handlePayload(method, payload, contentType, request);
+            handleRequestCounter();
+
+            if (logger.isTraceEnabled()) {
+                logger.trace(" -with headers: {}",
+                        String.join(", ", request.getHeaders().stream().map(HttpField::toString).toList()));
             }
 
-            if (isLinked(requestCountChannelUID)) {
-                LocalDateTime now = LocalDateTime.now();
-                LocalDateTime oneHourAgo = now.minusHours(1);
-                requestsTimestamps.addLast(now);
-                while (requestsTimestamps.getFirst().isBefore(oneHourAgo)) {
-                    requestsTimestamps.removeFirst();
-                }
-                updateState(requestCountChannelUID, new DecimalType(requestsTimestamps.size()));
-            }
-            logger.trace(" -with headers: {} ",
-                    String.join(", ", request.getHeaders().stream().map(HttpField::toString).toList()));
+            throttleApiRequestRate();
             ContentResponse response = request.send();
 
             Code statusCode = HttpStatus.getCode(response.getStatus());
@@ -346,29 +359,123 @@ public class ApiBridgeHandler extends BaseBridgeHandler {
 
             NetatmoException exception;
             try {
-                exception = new NetatmoException(deserializer.deserialize(ApiError.class, responseBody));
+                ApiError apiError = deserializer.deserialize(ApiError.class, responseBody);
+                if (ServiceError.UNKNOWN.equals(apiError.getCode())) {
+                    // HttpStatus.getCode() returns null for non-standard status codes (e.g. 520-527), so pass
+                    // response.getStatus() rather than statusCode
+                    exception = new NetatmoException(apiError, response.getStatus(), extractRawErrorCode(responseBody));
+                } else {
+                    exception = new NetatmoException(apiError);
+                }
             } catch (NetatmoException e) {
-                exception = new NetatmoException("Error deserializing error: %s".formatted(statusCode.getMessage()));
+                String statusText = statusCode == null ? null : statusCode.getMessage();
+                String statusMessage = "%s(HTTP %s)".formatted(statusText == null ? "" : statusText + " ",
+                        Integer.toString(response.getStatus()));
+                if (statusCode == Code.TOO_MANY_REQUESTS) {
+                    exception = new NetatmoException(statusMessage);
+                } else {
+                    exception = new NetatmoException("Error deserializing error: %s".formatted(statusMessage));
+                }
+            }
+            if (statusCode == Code.TOO_MANY_REQUESTS) {
+                String message = null;
+                String delayStr = response.getHeaders().get(HttpHeader.RETRY_AFTER);
+                int delay = delayStr != null ? Integer.valueOf(delayStr) : Integer.MAX_VALUE;
+                if (exception.getStatusCode() == ServiceError.CONCURRENCY_LIMIT_TIMED_OUT) {
+                    if (retryCount > 0) {
+                        logger.debug("Concurrency limited section, retry counter: {}", retryCount);
+                        return executeUri(uri, method, clazz, payload, contentType, retryCount - 1);
+                    } else {
+                        delay = Math.min(delay, TIMEOUT_S);
+                        message = "@text/concurrency-limit-timed-out [ \"%d\" ]";
+                    }
+                } else { // ServiceError.MAXIMUM_USAGE_REACHED
+                    delay = Math.min(delay, API_LIMIT_INTERVAL_S);
+                    message = "@text/maximum-usage-reached [ \"%d\" ]";
+                }
+                prepareReconnection(message.formatted(delay), Duration.ofSeconds(delay), null, null);
             }
             throw exception;
-        } catch (NetatmoException e) {
-            if (e.getStatusCode() == ServiceError.MAXIMUM_USAGE_REACHED) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
-                prepareReconnection(null, null);
-            }
-            throw e;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
-            throw new NetatmoException("Request interrupted");
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+            throw new NetatmoException(e, "Request interrupted");
         } catch (TimeoutException | ExecutionException e) {
             if (retryCount > 0) {
-                logger.debug("Request timedout, retry counter: {}", retryCount);
+                logger.debug("Request error, retry counter: {}", retryCount);
                 return executeUri(uri, method, clazz, payload, contentType, retryCount - 1);
             }
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "@text/request-time-out");
-            prepareReconnection(null, null);
-            throw new NetatmoException(String.format("%s: \"%s\"", e.getClass().getName(), e.getMessage()));
+            prepareReconnection("@text/request-time-out", null, e.getMessage());
+            throw new NetatmoException("%s: \"%s\"".formatted(e.getClass().getName(), e.getMessage()));
+        }
+    }
+
+    /**
+     * Recovers the raw error code that {@link ApiError} discards when classifying it into a {@link ServiceError}.
+     */
+    static @Nullable String extractRawErrorCode(String responseBody) {
+        try {
+            JsonElement root = JsonParser.parseString(responseBody);
+            if (!root.isJsonObject()) {
+                return null;
+            }
+            JsonElement errorElement = root.getAsJsonObject().get("error");
+            if (errorElement == null || !errorElement.isJsonObject()) {
+                return null;
+            }
+            JsonElement code = errorElement.getAsJsonObject().get("code");
+            if (code == null || !code.isJsonPrimitive()) {
+                return null;
+            }
+            return code.getAsString();
+        } catch (JsonParseException e) {
+            return null;
+        }
+    }
+
+    private void handleRequestCounter() {
+        if (!isLinked(requestCountChannelUID)) {
+            return;
+        }
+
+        Instant now = Instant.now();
+        requestsTimestamps.addLast(now);
+        Instant oneHourAgo = now.minus(1, ChronoUnit.HOURS);
+        requestsTimestamps.removeIf(t -> t.isBefore(oneHourAgo));
+        updateState(requestCountChannelUID, new DecimalType(requestsTimestamps.size()));
+    }
+
+    private void handlePayload(HttpMethod method, @Nullable String payload, @Nullable String contentType,
+            Request request) {
+        if (payload == null || contentType == null
+                || !(HttpMethod.POST.equals(method) || HttpMethod.PUT.equals(method))) {
+            return;
+        }
+
+        request.body(new BytesRequestContent(contentType, payload.getBytes(StandardCharsets.UTF_8)));
+        request.headers(h -> h.add(HttpHeader.ACCEPT, MediaType.APPLICATION_JSON));
+        logger.trace(" -with payload: {}", payload);
+    }
+
+    private void throttleApiRequestRate() throws InterruptedException {
+        while (true) {
+            long now = System.nanoTime();
+            long threshold = now - ONE_SECOND_IN_NANOS;
+
+            while (!requestsWindowInNanos.isEmpty() && requestsWindowInNanos.getFirst() <= threshold) {
+                requestsWindowInNanos.removeFirst();
+            }
+
+            if (requestsWindowInNanos.size() < MAX_REQUESTS_PER_SECOND) {
+                requestsWindowInNanos.addLast(now);
+                return;
+            }
+
+            long waitNanos = requestsWindowInNanos.getFirst() + ONE_SECOND_IN_NANOS - now;
+            if (waitNanos > 0) {
+                logger.trace("Rate limit reached ({} req/s), waiting {} ns", MAX_REQUESTS_PER_SECOND, waitNanos);
+                TimeUnit.NANOSECONDS.sleep(waitNanos);
+            }
         }
     }
 
@@ -453,7 +560,62 @@ public class ApiBridgeHandler extends BaseBridgeHandler {
         return Set.of(NetatmoDiscoveryService.class);
     }
 
-    public Optional<WebhookServlet> getWebHookServlet() {
-        return webHookServlet;
+    public @Nullable WebhookServlet getWebhookServlet() {
+        return webhookServlet;
+    }
+
+    public @Nullable Duration getIdleTime() {
+        return connectJob instanceof ScheduledFuture job ? Duration.ofSeconds(job.getDelay(TimeUnit.SECONDS)) : null;
+    }
+
+    public void hookState(boolean hooked) {
+        if (!isLinked(hookSetChannelUID)) {
+            return;
+        }
+
+        updateState(hookSetChannelUID, OnOffType.from(hooked));
+    }
+
+    @Override
+    public void webhookServiceAvailable(WebhookService webhookService) {
+        this.webhookService = webhookService;
+        checkStartWebhook();
+    }
+
+    @Override
+    public void webhookServiceGone() {
+        webhookService = null;
+        if (webhookServlet instanceof CloudWebhookServlet) {
+            freeWebhookServlet();
+        }
+    }
+
+    private void checkStartWebhook() {
+        ApiHandlerConfiguration configuration = getConfiguration();
+        WebhookServlet servlet = null;
+        if (configuration.useCloudWebhook) {
+            if (webhookService instanceof WebhookService service) {
+                servlet = new CloudWebhookServlet(this, httpService, deserializer, webhookApi,
+                        configuration.clientSecret, service, scheduler);
+            } else {
+                logger.info("Netatmo webhook will be set once openHAB Cloud WebhookService is available");
+            }
+        } else if (configuration.getWebhookUrlPattern() instanceof String urlPattern) {
+            servlet = new LocalWebhookServlet(this, httpService, deserializer, webhookApi, configuration.clientSecret,
+                    urlPattern);
+        }
+
+        if (servlet != null) {
+            this.webhookServlet = servlet;
+            servlet.startListening();
+        }
+    }
+
+    private void freeWebhookServlet() {
+        hookState(false);
+        if (webhookServlet instanceof WebhookServlet servlet) {
+            servlet.dispose();
+        }
+        this.webhookServlet = null;
     }
 }

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -57,7 +57,7 @@ public class SinopeDeviceReportAnswer extends SinopeAnswer {
      */
     public byte getStatus() {
         byte[] b = this.getFrameData();
-        return b[0];
+        return b.length >= STATUS_SIZE ? b[0] : -1;
     }
 
     /**
@@ -67,6 +67,9 @@ public class SinopeDeviceReportAnswer extends SinopeAnswer {
      */
     public byte[] getDeviceId() {
         byte[] b = this.getFrameData();
+        if (b.length < STATUS_SIZE + DEVICE_ID_SIZE) {
+            return new byte[0];
+        }
         b = Arrays.copyOfRange(b, STATUS_SIZE, STATUS_SIZE + DEVICE_ID_SIZE);
         return ByteUtil.reverse(b);
     }

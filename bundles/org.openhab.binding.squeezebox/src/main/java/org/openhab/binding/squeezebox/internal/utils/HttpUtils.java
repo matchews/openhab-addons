@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -16,9 +16,10 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.util.StringContentProvider;
+import org.eclipse.jetty.client.StringRequestContent;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
 import org.slf4j.Logger;
@@ -35,6 +36,7 @@ import com.google.gson.JsonParser;
  * @author Mark Hilbush - Add support for LMS authentication
  * @author Mark Hilbush - Rework exception handling
  */
+@NonNullByDefault
 public class HttpUtils {
     private static Logger logger = LoggerFactory.getLogger(HttpUtils.class);
 
@@ -66,7 +68,7 @@ public class HttpUtils {
 
         ContentResponse response;
         try {
-            response = client.newRequest(url).method(HttpMethod.POST).content(new StringContentProvider(postData))
+            response = client.newRequest(url).method(HttpMethod.POST).body(new StringRequestContent(postData))
                     .timeout(TIMEOUT, TimeUnit.MILLISECONDS).send();
         } catch (InterruptedException | TimeoutException | ExecutionException e) {
             throw new SqueezeBoxCommunicationException("Jetty http client exception: " + e.getMessage());
@@ -103,7 +105,7 @@ public class HttpUtils {
             throws SqueezeBoxNotAuthorizedException, SqueezeBoxCommunicationException {
         String url = "http://" + ip + ":" + webPort + "/jsonrpc.js";
         String json = HttpUtils.post(url, JSON_REQ);
-        logger.trace("Recieved json from server {}", json);
+        logger.trace("Received json from server {}", json);
         JsonElement resp = JsonParser.parseString(json);
         String cliPort = resp.getAsJsonObject().get("result").getAsJsonObject().get("_p2").getAsString();
         return Integer.parseInt(cliPort);

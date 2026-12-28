@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -42,6 +42,7 @@ import org.openwebnet4j.message.BaseOpenMessage;
 import org.openwebnet4j.message.OpenMessage;
 import org.openwebnet4j.message.Where;
 import org.openwebnet4j.message.WhereZigBee;
+import org.openwebnet4j.message.Who;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -82,8 +83,7 @@ public abstract class OpenWebNetThingHandler extends BaseThingHandler {
 
                 final String configDeviceWhere = (String) getConfig().get(CONFIG_PROPERTY_WHERE);
                 if (configDeviceWhere == null) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                            "@text/offline.conf-error-where");
+                    updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.conf-error-where");
                 } else {
                     Where w;
                     try {
@@ -93,8 +93,7 @@ public abstract class OpenWebNetThingHandler extends BaseThingHandler {
                             w = new WhereZigBee(configDeviceWhere);
                         }
                     } catch (IllegalArgumentException ia) {
-                        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                                "@text/offline.conf-error-where");
+                        updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.conf-error-where");
                         return;
                     }
                     deviceWhere = w;
@@ -105,21 +104,20 @@ public abstract class OpenWebNetThingHandler extends BaseThingHandler {
                     updateProperties(properties);
                     brH.registerDevice(oid, this);
                     logger.debug("associated thing to bridge with ownId={}", ownId);
-                    updateStatus(ThingStatus.UNKNOWN, ThingStatusDetail.NONE, "@text/unknown.waiting-state");
+                    updateStatus(ThingStatus.UNKNOWN, "@text/unknown.waiting-state");
                 }
             }
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/offline.conf-error-no-bridge");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.conf-error-no-bridge");
         }
     }
 
     @Override
     public void bridgeStatusChanged(ThingStatusInfo bridgeStatusInfo) {
         if (bridgeStatusInfo.getStatus() == ThingStatus.ONLINE) {
-            updateStatus(ThingStatus.UNKNOWN, ThingStatusDetail.NONE, "@text/unknown.waiting-state");
+            updateStatus(ThingStatus.UNKNOWN, "@text/unknown.waiting-state");
         } else if (bridgeStatusInfo.getStatus() == ThingStatus.OFFLINE) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE, "@text/offline.bridge-offline");
+            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE, "@text/offline.bridge-offline");
         }
     }
 
@@ -175,15 +173,15 @@ public abstract class OpenWebNetThingHandler extends BaseThingHandler {
      *
      * @param msg the OpenMessage to be sent
      */
-    public @Nullable Response send(OpenMessage msg) throws OWNException {
+    public @Nullable Response send(@Nullable OpenMessage msg) throws OWNException {
         OpenWebNetBridgeHandler bh = bridgeHandler;
-        if (bh != null) {
+        if (msg != null && bh != null) {
             OpenGateway gw = bh.gateway;
             if (gw != null) {
                 return gw.send(msg);
             }
         }
-        logger.warn("Couldn't send message {}: handler or gateway is null", msg);
+        logger.warn("Couldn't send message {}: handler, gateway or message is null", msg);
         return null;
     }
 
@@ -215,7 +213,7 @@ public abstract class OpenWebNetThingHandler extends BaseThingHandler {
         Where w = deviceWhere;
         if (w == null) {
             logger.warn("Could not requestChannelState(): deviceWhere is null for thing {}", thing.getUID());
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.conf-error-where");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.conf-error-where");
             return;
         }
         // set a schedule to put device OFFLINE if no answer is received after
@@ -223,8 +221,7 @@ public abstract class OpenWebNetThingHandler extends BaseThingHandler {
         requestChannelStateTimeout = scheduler.schedule(() -> {
             if (thing.getStatus().equals(ThingStatus.UNKNOWN)) {
                 logger.debug("requestChannelState() TIMEOUT for thing {}", thing.getUID());
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                        "@text/offline.comm-error-state");
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/offline.comm-error-state");
             }
         }, THING_STATE_REQ_TIMEOUT_SEC, TimeUnit.SECONDS);
     }
@@ -330,10 +327,10 @@ public abstract class OpenWebNetThingHandler extends BaseThingHandler {
     }
 
     /**
-     * Returns a prefix String for ownId specific for each handler.
+     * Returns the Who managed by the handler.
      * To be implemented by sub-classes.
      *
-     * @return
+     * @return Who managed by the handler
      */
-    protected abstract String ownIdPrefix();
+    protected abstract Who getManagedWho();
 }

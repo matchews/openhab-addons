@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -95,18 +95,24 @@ public class HeosSystem {
     public HeosFacade establishConnection(String connectionIP, int connectionPort, int heartbeat)
             throws IOException, ReadException {
         singleThreadExecutor = Executors.newSingleThreadExecutor();
-        if (commandLine.connect(connectionIP, connectionPort)) {
-            logger.debug("HEOS command line connected at IP {} @ port {}", connectionIP, connectionPort);
-            send(HeosCommands.registerChangeEventOff());
-        }
+        try {
+            if (commandLine.connect(connectionIP, connectionPort)) {
+                logger.debug("HEOS command line connected at IP {} @ port {}", connectionIP, connectionPort);
+                send(HeosCommands.registerChangeEventOff());
+            }
 
-        if (eventLine.connect(connectionIP, connectionPort)) {
-            logger.debug("HEOS event line connected at IP {} @ port {}", connectionIP, connectionPort);
-            eventSendCommand.send(HeosCommands.registerChangeEventOff(), Void.class);
-        }
+            if (eventLine.connect(connectionIP, connectionPort)) {
+                logger.debug("HEOS event line connected at IP {} @ port {}", connectionIP, connectionPort);
+                eventSendCommand.send(HeosCommands.registerChangeEventOff(), Void.class);
+            }
 
-        startHeartBeat(heartbeat);
-        startEventListener();
+            startHeartBeat(heartbeat);
+            startEventListener();
+        } catch (IOException | ReadException | RuntimeException e) {
+            logger.debug("Failed to establish the HEOS connection, cleaning up: {}", e.getMessage());
+            closeConnection();
+            throw e;
+        }
 
         return new HeosFacade(this, eventController);
     }
@@ -133,6 +139,9 @@ public class HeosSystem {
 
         logger.debug("HEOS System Event Listener successfully started");
         eventLine.getReadResultListener().addPropertyChangeListener(eventProcessor);
+        // The event stream was just (re)registered, so its quiet period starts now. Otherwise a system that
+        // legitimately sends no events would be reset again on every heartbeat after LAST_EVENT_THRESHOLD.
+        eventController.resetLastEventTime();
     }
 
     void closeConnection() {
@@ -144,9 +153,8 @@ public class HeosSystem {
         eventSendCommand.stopInputListener(HeosCommands.registerChangeEventOff());
         eventSendCommand.disconnect();
         sendCommand.disconnect();
-        @Nullable
         ExecutorService executor = this.singleThreadExecutor;
-        if (executor != null && executor.isShutdown()) {
+        if (executor != null && !executor.isShutdown()) {
             executor.shutdownNow();
         }
     }

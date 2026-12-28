@@ -8,6 +8,7 @@
 	<thing-type id="kodi" extensible="shownotification">
 		<label>Kodi Mediacenter</label>
 		<description>Kodi Mediacenter Binding</description>
+		<semantic-equipment-tag>MediaPlayer</semantic-equipment-tag>
 
 		<channels>
 			<channel id="volume" typeId="system.volume"/>
@@ -128,6 +129,10 @@
 		<item-type>Switch</item-type>
 		<label>Stop</label>
 		<description>Stops the player. ON if the player is stopped.</description>
+		<tags>
+			<point>Switch</point>
+			<property>MediaControl</property>
+		</tags>
 	</channel-type>
 	<channel-type id="playuri" advanced="true">
 		<item-type>String</item-type>
@@ -138,6 +143,10 @@
 		<item-type>String</item-type>
 		<label>Play or Open a Favorite</label>
 		<description>Play or open the given favorite by sending a command with the favorite's title</description>
+		<tags>
+			<point>Control</point>
+			<property>MediaControl</property>
+		</tags>
 	</channel-type>
 	<channel-type id="pvr-open-tv" advanced="true">
 		<item-type>String</item-type>
@@ -423,30 +432,50 @@
 		<item-type>String</item-type>
 		<label>PVR Channel Title</label>
 		<description>Title of the current PVR channel</description>
+		<tags>
+			<point>Status</point>
+			<property>Channel</property>
+		</tags>
 		<state readOnly="true" pattern="%s"></state>
 	</channel-type>
 	<channel-type id="showtitle">
 		<item-type>String</item-type>
 		<label>Show Title</label>
 		<description>Title of the current show</description>
+		<tags>
+			<point>Status</point>
+			<property>Info</property>
+		</tags>
 		<state readOnly="true" pattern="%s"></state>
 	</channel-type>
 	<channel-type id="album">
 		<item-type>String</item-type>
 		<label>Album</label>
 		<description>Album name of the current song</description>
+		<tags>
+			<point>Status</point>
+			<property>Info</property>
+		</tags>
 		<state readOnly="true" pattern="%s"></state>
 	</channel-type>
 	<channel-type id="mediatype">
 		<item-type>String</item-type>
 		<label>Media Type</label>
 		<description>Media type of the current file</description>
+		<tags>
+			<point>Status</point>
+			<property>Info</property>
+		</tags>
 		<state readOnly="true" pattern="%s"></state>
 	</channel-type>
 	<channel-type id="genreList">
 		<item-type>String</item-type>
 		<label>Genres</label>
 		<description>Comma-separated list of genres of the current file</description>
+		<tags>
+			<point>Status</point>
+			<property>Info</property>
+		</tags>
 		<state readOnly="true" pattern="%s"/>
 	</channel-type>
 	<channel-type id="thumbnail">
@@ -465,13 +494,21 @@
 		<item-type>String</item-type>
 		<label>Codec</label>
 		<description>Codec of currently playing media</description>
+		<tags>
+			<point>Status</point>
+			<property>Info</property>
+		</tags>
 		<state readOnly="true" pattern="%s"/>
 	</channel-type>
 	<channel-type id="currenttime">
 		<item-type>Number:Time</item-type>
 		<label>Current Time</label>
 		<description>Current time of currently playing media</description>
-		<state pattern="%.0f %unit%"/>
+		<tags>
+			<point>Status</point>
+			<property>Progress</property>
+		</tags>
+		<state pattern="%1$tT"/>
 	</channel-type>
 	<channel-type id="currenttimepercentage" advanced="true">
 		<item-type>Number:Dimensionless</item-type>
@@ -483,7 +520,11 @@
 		<item-type>Number:Time</item-type>
 		<label>Duration</label>
 		<description>Length of currently playing media</description>
-		<state readOnly="true" pattern="%.0f %unit%"/>
+		<tags>
+			<point>Status</point>
+			<property>Duration</property>
+		</tags>
+		<state readOnly="true" pattern="%1$tT"/>
 	</channel-type>
 	<channel-type id="id" advanced="true">
 		<item-type>Number</item-type>
@@ -495,6 +536,10 @@
 		<item-type>Switch</item-type>
 		<label>Enabled</label>
 		<description>enabled</description>
+		<tags>
+			<point>Switch</point>
+			<property>Mode</property>
+		</tags>
 	</channel-type>
 	<channel-type id="channels" advanced="true">
 		<item-type>Number</item-type>

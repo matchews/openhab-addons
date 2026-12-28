@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -36,10 +36,20 @@ public class BenqProjectorBindingConstants {
     public static final Set<ThingTypeUID> SUPPORTED_THING_TYPES_UIDS = Set.of(THING_TYPE_PROJECTOR_SERIAL,
             THING_TYPE_PROJECTOR_TCP);
 
-    // Some Channel types
+    // All Channel types
+    public static final String CHANNEL_TYPE_ASPECTRATIO = "aspectratio";
+    public static final String CHANNEL_TYPE_BLANK = "blank";
+    public static final String CHANNEL_TYPE_DIRECTCMD = "directcmd";
+    public static final String CHANNEL_TYPE_FREEZE = "freeze";
+    public static final String CHANNEL_TYPE_LAMPTIME = "lamptime";
+    public static final String CHANNEL_TYPE_PICTUREMODE = "picturemode";
     public static final String CHANNEL_TYPE_POWER = "power";
+    public static final String CHANNEL_TYPE_SOURCE = "source";
 
     // Config properties
     public static final String THING_PROPERTY_HOST = "host";
     public static final String THING_PROPERTY_PORT = "port";
+
+    // Unsupported item response
+    public static final String UNSUPPORTED_ITM = "Unsupported item";
 }

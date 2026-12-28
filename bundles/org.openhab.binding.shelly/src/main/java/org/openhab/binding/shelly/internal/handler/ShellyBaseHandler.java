@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -13,23 +13,30 @@
 package org.openhab.binding.shelly.internal.handler;
 
 import static org.openhab.binding.shelly.internal.ShellyBindingConstants.*;
+import static org.openhab.binding.shelly.internal.ShellyDevices.*;
 import static org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.*;
-import static org.openhab.binding.shelly.internal.discovery.ShellyThingCreator.*;
 import static org.openhab.binding.shelly.internal.handler.ShellyComponents.*;
 import static org.openhab.binding.shelly.internal.util.ShellyUtils.*;
 import static org.openhab.core.thing.Thing.*;
 
 import java.net.InetAddress;
-import java.net.UnknownHostException;
+import java.net.InetSocketAddress;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.TreeMap;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.eclipse.jetty.client.HttpClient;
+import org.eclipse.jetty.websocket.client.WebSocketClient;
 import org.openhab.binding.shelly.internal.api.ShellyApiException;
 import org.openhab.binding.shelly.internal.api.ShellyApiInterface;
 import org.openhab.binding.shelly.internal.api.ShellyApiResult;
@@ -45,15 +52,25 @@ import org.openhab.binding.shelly.internal.api1.Shelly1CoapHandler;
 import org.openhab.binding.shelly.internal.api1.Shelly1CoapJSonDTO;
 import org.openhab.binding.shelly.internal.api1.Shelly1CoapServer;
 import org.openhab.binding.shelly.internal.api1.Shelly1HttpApi;
+import org.openhab.binding.shelly.internal.api2.Shelly2ApiJsonDTO;
 import org.openhab.binding.shelly.internal.api2.Shelly2ApiRpc;
 import org.openhab.binding.shelly.internal.api2.ShellyBluApi;
-import org.openhab.binding.shelly.internal.config.ShellyBindingConfiguration;
+import org.openhab.binding.shelly.internal.api2.dto.Shelly2ConfigJsonDTO.Shelly2APClientList.Shelly2APClient;
+import org.openhab.binding.shelly.internal.config.ShellyApiConfiguration;
+import org.openhab.binding.shelly.internal.config.ShellyBindingRuntimeConfig;
 import org.openhab.binding.shelly.internal.config.ShellyThingConfiguration;
+import org.openhab.binding.shelly.internal.discovery.ShellyBasicDiscoveryService;
 import org.openhab.binding.shelly.internal.discovery.ShellyThingCreator;
+import org.openhab.binding.shelly.internal.handler.ShellyDeviceStats.ShellyDeviceAlarm;
+import org.openhab.binding.shelly.internal.handler.component.ShellyComponentDisplay;
+import org.openhab.binding.shelly.internal.handler.component.ShellyComponentThermostat;
 import org.openhab.binding.shelly.internal.provider.ShellyChannelDefinitions;
+import org.openhab.binding.shelly.internal.provider.ShellyStateDescriptionProvider;
 import org.openhab.binding.shelly.internal.provider.ShellyTranslationProvider;
 import org.openhab.binding.shelly.internal.util.ShellyChannelCache;
-import org.openhab.binding.shelly.internal.util.ShellyVersionDTO;
+import org.openhab.binding.shelly.internal.util.ShellyVersionComparator;
+import org.openhab.core.config.discovery.DiscoveryResult;
+import org.openhab.core.i18n.LocationProvider;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.OpenClosedType;
@@ -87,41 +104,54 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
 
     protected final Logger logger = LoggerFactory.getLogger(ShellyBaseHandler.class);
     protected final ShellyChannelDefinitions channelDefinitions;
+    protected final ShellyStateDescriptionProvider stateDescriptionProvider;
 
     public String thingName = "";
     public String thingType = "";
 
     protected final ShellyApiInterface api;
     private final HttpClient httpClient;
+    private final ShellyThingTable thingTable;
 
-    private ShellyBindingConfiguration bindingConfig;
-    protected ShellyThingConfiguration config = new ShellyThingConfiguration();
-    protected ShellyDeviceProfile profile = new ShellyDeviceProfile(); // init empty profile to avoid NPE
-    private ShellyDeviceStats stats = new ShellyDeviceStats();
-    private @Nullable Shelly1CoapHandler coap;
-
+    private final ShellyBindingRuntimeConfig bindingConfig;
+    protected volatile ShellyThingConfiguration config;
+    protected final ShellyApiConfiguration apiConfig;
     private final ShellyTranslationProvider messages;
     private final ShellyChannelCache cache;
+    private static final long DEPRECATED_CHANNEL_WARNING_INTERVAL_MS = TimeUnit.DAYS.toMillis(1);
+
+    private final Map<String, Long> deprecatedChannelWarnings = new ConcurrentHashMap<>();
     private final int cacheCount = UPDATE_SETTINGS_INTERVAL_SECONDS / UPDATE_STATUS_INTERVAL_SECONDS;
 
-    private boolean gen2 = false;
+    private volatile @Nullable Shelly1CoapHandler coap;
+
+    private final boolean gen2;
     private final boolean blu;
-    protected boolean autoCoIoT = false;
 
     // Thing status
-    private boolean channelsCreated = false;
-    private boolean stopping = false;
-    private int vibrationFilter = 0;
-    private String lastWakeupReason = "";
+    protected volatile boolean autoCoIoT;
+    protected volatile ShellyDeviceProfile profile;
+    private volatile ShellyDeviceStats stats = new ShellyDeviceStats();
+    private volatile boolean channelsCreated = false;
+    private volatile boolean stopping = false;
+    private final AtomicInteger vibrationFilter = new AtomicInteger();
+    private final AtomicReference<String> lastWakeupReason = new AtomicReference<>("");
+    private volatile boolean updateMarkerSet;
 
     // Scheduler
-    private long watchdog = now();
-    protected int scheduledUpdates = 0;
+    private volatile double watchdog = now();
+    private volatile double lastReport = 0;
+    protected volatile int scheduledUpdates = 0;
+    private final AtomicBoolean statusRefreshRunning = new AtomicBoolean();
+    private volatile boolean throttleRetryPending = false;
     private int skipCount = UPDATE_SKIP_COUNT;
     private int skipUpdate = 0;
-    private boolean refreshSettings = false;
-    private @Nullable ScheduledFuture<?> statusJob;
-    private @Nullable ScheduledFuture<?> initJob;
+    private volatile boolean refreshSettings;
+    // guards read-modify-write of the Thing's channel list
+    protected final Object channelLock = new Object();
+    private final Object initLock = new Object();
+    private volatile @Nullable ScheduledFuture<?> statusJob;
+    private volatile @Nullable ScheduledFuture<?> initJob;
 
     /**
      * Constructor
@@ -133,39 +163,65 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
      * @param thingTable
      * @param coapServer coap server instance
      * @param httpClient from httpService
+     * @param locationProvider openHAB's system location service, used by BLU weather stations to derive
+     *            the station altitude when not manually configured
      */
     public ShellyBaseHandler(final Thing thing, final ShellyTranslationProvider translationProvider,
-            final ShellyBindingConfiguration bindingConfig, ShellyThingTable thingTable,
-            final Shelly1CoapServer coapServer, final HttpClient httpClient) {
+            final ShellyBindingRuntimeConfig bindingConfig, ShellyThingTable thingTable,
+            final Shelly1CoapServer coapServer, final HttpClient httpClient, WebSocketClient webSocketClient,
+            final LocationProvider locationProvider, final ShellyStateDescriptionProvider stateDescriptionProvider) {
         super(thing);
 
+        this.thingTable = thingTable;
         this.thingName = getString(thing.getLabel());
+        this.bindingConfig = bindingConfig;
         this.messages = translationProvider;
         this.cache = new ShellyChannelCache(this);
         this.channelDefinitions = new ShellyChannelDefinitions(messages);
-        this.bindingConfig = bindingConfig;
-        this.config = getConfigAs(ShellyThingConfiguration.class);
         this.httpClient = httpClient;
+        this.stateDescriptionProvider = stateDescriptionProvider;
 
-        Map<String, String> properties = thing.getProperties();
-        String gen = getString(properties.get(PROPERTY_DEV_GEN));
-        String thingType = getThingType();
-        gen2 = "2".equals(gen) || "3".equals(gen) || ShellyDeviceProfile.isGeneration2(thingType);
-        blu = ShellyDeviceProfile.isBluSeries(thingType);
-        this.api = !blu ? !gen2 ? new Shelly1HttpApi(thingName, this) : new Shelly2ApiRpc(thingName, thingTable, this)
-                : new ShellyBluApi(thingName, thingTable, this);
-        if (gen2) {
-            config.eventsCoIoT = false;
+        // Create thing handler depending on device generation
+        ThingTypeUID thingTypeUID = thing.getThingTypeUID();
+        profile = new ShellyDeviceProfile(thingTypeUID);
+        blu = ShellyDeviceProfile.isBluSeries(thingTypeUID);
+        gen2 = ShellyDeviceProfile.isGeneration2(thingTypeUID);
+
+        // Create API config without DNS resolution (framework thread — must not block).
+        // buildApiConfig() is called again from initializeThingConfig() on the scheduler
+        // thread where blocking hostname resolution is safe.
+        config = getConfigAs(ShellyThingConfiguration.class);
+        apiConfig = new ShellyApiConfiguration(config, bindingConfig,
+                getString(getThing().getProperties().get(PROPERTY_SERVICE_NAME)), gen2, false);
+
+        // Create API instance
+        if (blu) {
+            this.api = new ShellyBluApi(thingName, thingTable, this, apiConfig, webSocketClient, scheduler,
+                    locationProvider);
+        } else if (gen2) {
+            this.api = new Shelly2ApiRpc(thingName, thingTable, this, apiConfig, webSocketClient, scheduler);
+        } else {
+            this.api = new Shelly1HttpApi(thingName, apiConfig, this);
         }
-        if (config.eventsCoIoT) {
-            this.coap = new Shelly1CoapHandler(this, coapServer);
+
+        coap = apiConfig.getEnableCoIOT() ? new Shelly1CoapHandler(this, thingName, apiConfig, coapServer) : null;
+    }
+
+    private void updateApiConfig() {
+        Map<String, String> properties = getThing().getProperties();
+        synchronized (apiConfig) {
+            apiConfig.setRealm(getString(properties.get(PROPERTY_SERVICE_NAME)));
+            apiConfig.updateFromThingConfig(config, bindingConfig, gen2);
         }
     }
 
     @Override
-    public boolean checkRepresentation(String key) {
-        return key.equalsIgnoreCase(getUID()) || key.equalsIgnoreCase(config.deviceAddress)
-                || key.equalsIgnoreCase(config.serviceName) || key.equalsIgnoreCase(getThingName());
+    public boolean isIdentifiedBy(String key) {
+        InetAddress ipAddr;
+        return key.equalsIgnoreCase(getUID()) || key.equalsIgnoreCase(apiConfig.getBdAddr())
+                || ((ipAddr = apiConfig.getDeviceIpAddress()) != null && key.equalsIgnoreCase(ipAddr.getHostAddress()))
+                || key.equalsIgnoreCase(apiConfig.getDeviceHostAddress()) || key.equalsIgnoreCase(apiConfig.getRealm())
+                || key.equalsIgnoreCase(getThingName());
     }
 
     /**
@@ -173,23 +229,19 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
      */
     @Override
     public void initialize() {
+        // core re-initializes the same instance after dispose() on thingUpdated() and handleConfigurationUpdate()
+        stopping = false;
+        resetStats();
         // start background initialization:
         initJob = scheduler.schedule(() -> {
-            boolean start = true;
+            boolean start = false;
             try {
-                initializeThingConfig();
-                logger.debug("{}: Device config: Device address={}, HTTP user/password={}/{}, update interval={}",
-                        thingName, config.deviceAddress, config.userId.isEmpty() ? "<non>" : config.userId,
-                        config.password.isEmpty() ? "<none>" : "***", config.updateInterval);
-                logger.debug(
-                        "{}: Configured Events: Button: {}, Switch (on/off): {}, Push: {}, Roller: {}, Sensor: {}, CoIoT: {}, Enable AutoCoIoT: {}",
-                        thingName, config.eventsButton, config.eventsSwitch, config.eventsPush, config.eventsRoller,
-                        config.eventsSensorReport, config.eventsCoIoT, bindingConfig.autoCoIoT);
-                start = initializeThing();
+                if (initializeThingConfig()) {
+                    logger.debug("{}: Config: {}", thingName, config);
+                    start = initializeThing();
+                }
             } catch (ShellyApiException e) {
                 start = handleApiException(e);
-            } catch (IllegalArgumentException e) {
-                logger.debug("{}: Unable to initialize, retrying later", thingName, e);
             } finally {
                 // even this initialization failed we start the status update
                 // the updateJob will then try to auto-initialize the thing
@@ -206,6 +258,7 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
         ThingStatusDetail errorCode = ThingStatusDetail.COMMUNICATION_ERROR;
         String status = "";
         boolean retry = true;
+        boolean calibrationError = false;
         if (e.isJsonError()) { // invalid JSON format
             logger.debug("{}: Unable to parse API response: {}; json={}", thingName, res.getUrl(), res.response, e);
             status = "offline.status-error-unexpected-error";
@@ -216,7 +269,18 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
             errorCode = ThingStatusDetail.CONFIGURATION_ERROR;
             retry = false;
         } else if (isWatchdogExpired()) {
-            status = "offline.status-error-watchdog";
+            status = profile.isBlu ? "offline.status-error-blu-timeout" : "offline.status-error-watchdog";
+        } else if (res.isNotCalibrated()) {
+            calibrationError = true; // device needs calibration; don't go offline, keep retrying
+        } else if (res.isHttpTooManyRequests()) {
+            // retry once after the device's ~2s throttle window; if the retry is throttled too, wait for the next poll
+            if (!throttleRetryPending) {
+                throttleRetryPending = true;
+                logger.debug("{}: Device is throttling requests (429), retrying in {}s", thingName,
+                        UPDATE_STATUS_INTERVAL_SECONDS);
+                scheduleThrottleRetry();
+            }
+            return true;
         } else if (res.httpCode >= 400) {
             logger.debug("{}: Unexpected API result: {}/{}", thingName, res.httpCode, res.httpReason, e);
             status = "offline.status-error-unexpected-api-result";
@@ -226,7 +290,9 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
         }
 
         if (!status.isEmpty()) {
-            setThingOffline(errorCode, status, e.toString());
+            setThingOfflineAndDisconnect(errorCode, status, e.toString());
+        } else if (calibrationError) {
+            logger.debug("{}: Device output not yet calibrated, will retry", thingName);
         } else {
             logger.debug("{}: Unable to initialize: {}, retrying later", thingName, e.toString());
         }
@@ -244,6 +310,11 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
     }
 
     @Override
+    public ShellyApiConfiguration getApiConfig() {
+        return apiConfig;
+    }
+
+    @Override
     public HttpClient getHttpClient() {
         return httpClient;
     }
@@ -253,6 +324,8 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
         if (api.isInitialized()) {
             api.startScan();
         }
+
+        checkRangeExtender(profile);
     }
 
     /**
@@ -261,11 +334,13 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
     @Override
     public void handleConfigurationUpdate(Map<String, Object> configurationParameters) {
         super.handleConfigurationUpdate(configurationParameters);
-        logger.debug("{}: Thing config updated, re-initialize", thingName);
+        logger.debug("{}: Thing config was updated, re-initialize", thingName);
+        Shelly1CoapHandler coap = this.coap;
         if (coap != null) {
             coap.stop();
         }
-        stopping = false;
+        config = getConfigAs(ShellyThingConfiguration.class);
+        updateApiConfig();
         reinitializeThing();// force re-initialization
     }
 
@@ -279,46 +354,72 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
      * @throws ShellyApiException e.g. http returned non-ok response, check e.getMessage() for details.
      */
     public boolean initializeThing() throws ShellyApiException {
+        // init job, command and status threads may all trigger it; dedicated lock as it does blocking I/O
+        synchronized (initLock) {
+            if (stopping) {
+                return false;
+            }
+            return initializeThingSerialized();
+        }
+    }
+
+    private boolean initializeThingSerialized() throws ShellyApiException {
         // Init from thing type to have a basic profile, gets updated when device info is received from API
         refreshSettings = false;
-        lastWakeupReason = "";
+        lastWakeupReason.set("");
         cache.setThingName(thingName);
         cache.clear();
-        resetStats();
+        // A device restart or reconnect also gets here and must not wipe the counters and alarm it just recorded
+        stats.lastUptime.set(0);
 
-        logger.debug("{}: Start initializing for thing {}, type {}, IP address {}, Gen2: {}, CoIoT: {}", thingName,
-                getThing().getLabel(), thingType, config.deviceAddress, gen2, config.eventsCoIoT);
-        if (config.deviceAddress.isEmpty()) {
-            setThingOffline(ThingStatusDetail.CONFIGURATION_ERROR, "config-status.error.missing-device-address");
-            return false;
+        profile.initFromThingType(thing.getThingTypeUID());
+        if (logger.isDebugEnabled()) {
+            InetSocketAddress socketAddr = apiConfig.getDeviceSocketAddress();
+            InetAddress ipAddr = socketAddr == null ? null : socketAddr.getAddress();
+            String ipAddrStr = ipAddr == null ? "none" : ipAddr.getHostAddress();
+            int port = socketAddr == null ? 0 : socketAddr.getPort();
+            String bdAdr = apiConfig.getBdAddr();
+            bdAdr = bdAdr == null ? "none" : bdAdr.toLowerCase(Locale.ROOT);
+            logger.debug(
+                    "{}: Start initializing for thing {}, type {}, Device IP address {}, Device port {}, Bluetooth device address {}, Gen2: {}, isBlu: {}, alwaysOn: {}, hasBattery: {}, CoIoT: {}",
+                    thingName, getThing().getLabel(), thingType, ipAddrStr, port == 0 ? "none" : port, bdAdr, gen2,
+                    profile.isBlu, profile.alwaysOn, profile.hasBattery, apiConfig.getEnableCoIOT());
         }
 
-        if (profile.alwaysOn || !profile.isInitialized()) {
-            updateStatus(ThingStatus.UNKNOWN, ThingStatusDetail.CONFIGURATION_PENDING,
-                    messages.get("status.unknown.initializing"));
+        // An OFFLINE thing stays OFFLINE until the reconnect below succeeds, otherwise an unreachable device would
+        // flip-flop between OFFLINE and ONLINE/CONFIGURATION_PENDING on every poll cycle
+        if (!isThingOffline() && (profile.alwaysOn || !profile.isInitialized() && !isThingOnline())) {
+            ThingStatusDetail detail = getThingStatusDetail();
+            if (detail != ThingStatusDetail.DUTY_CYCLE) {
+                updateStatus(ThingStatusDetail.CONFIGURATION_PENDING, messages.get("status.config_pending"));
+            }
         }
 
-        // Gen 1 only: Setup CoAP listener to we get the CoAP message, which triggers initialization even the thing
+        // Gen 1 only: Setup CoAP listener so we get the CoAP message, which triggers initialization even the thing
         // could not be fully initialized here. In this case the CoAP messages triggers auto-initialization (like the
         // Action URL does when enabled)
-        profile.initFromThingType(thingType);
-        if (coap != null && config.eventsCoIoT && !profile.alwaysOn) {
-            coap.start(thingName, config);
+        Shelly1CoapHandler coap = this.coap;
+        if (coap != null && apiConfig.getEnableCoIOT() && !profile.alwaysOn) {
+            coap.start();
         }
 
         // Initialize API access, exceptions will be catched by initialize()
         api.initialize();
         ShellySettingsDevice device = profile.device = api.getDeviceInfo();
-        if (getBool(device.auth) && config.password.isEmpty()) {
-            setThingOffline(ThingStatusDetail.CONFIGURATION_ERROR, "offline.conf-error-no-credentials");
+        if (getBool(device.auth) && apiConfig.getPassword().isBlank()) {
+            setThingOfflineAndDisconnect(ThingStatusDetail.CONFIGURATION_ERROR, "offline.conf-error-no-credentials");
             return false;
         }
-        if (config.serviceName.isEmpty()) {
-            config.serviceName = getString(device.hostname).toLowerCase();
+        if (apiConfig.getRealm().isEmpty()) {
+            apiConfig.setRealm(getString(device.hostname).toLowerCase(Locale.ROOT));
         }
 
-        api.setConfig(thingName, config);
-        ShellyDeviceProfile tmpPrf = api.getDeviceProfile(thingType, profile.device);
+        ShellyDeviceProfile tmpPrf = api.getDeviceProfile(thing.getThingTypeUID(), profile.device);
+        tmpPrf.initFromThingType(thing.getThingTypeUID());
+        if (tmpPrf.isRGBW2 && !tmpPrf.isGen2) {
+            tmpPrf.hasLegacyLightChannels = thing.getChannels().stream()
+                    .anyMatch(c -> c.getUID().getId().startsWith(CHANNEL_GROUP_LIGHT_CHANNEL));
+        }
         String mode = getString(tmpPrf.device.mode);
         if (this.getThing().getThingTypeUID().equals(THING_TYPE_SHELLYPROTECTED)) {
             changeThingType(thingName, mode);
@@ -327,26 +428,15 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
         // Validate device mode
         String reqMode = thingType.contains("-") ? substringAfter(thingType, "-") : "";
         if (!reqMode.isEmpty() && !mode.equals(reqMode)) {
-            setThingOffline(ThingStatusDetail.CONFIGURATION_ERROR, "offline.conf-error-wrong-mode", mode, reqMode);
+            setThingOfflineAndDisconnect(ThingStatusDetail.CONFIGURATION_ERROR, "offline.conf-error-wrong-mode", mode,
+                    reqMode);
             return false;
         }
         if (!getString(tmpPrf.device.coiot).isEmpty()) {
             // New Shelly devices might use a different endpoint for the CoAP listener
             tmpPrf.coiotEndpoint = tmpPrf.device.coiot;
         }
-        if (tmpPrf.settings.sleepMode != null && !tmpPrf.isTRV) {
-            // Sensor, usually 12h, H&T in USB mode 10min
-            tmpPrf.updatePeriod = "m".equalsIgnoreCase(getString(tmpPrf.settings.sleepMode.unit))
-                    ? tmpPrf.settings.sleepMode.period * 60 // minutes
-                    : tmpPrf.settings.sleepMode.period * 3600; // hours
-            tmpPrf.updatePeriod += 60; // give 1min extra
-        } else if (tmpPrf.settings.coiot != null && tmpPrf.settings.coiot.updatePeriod != null) {
-            // Derive from CoAP update interval, usually 2*15+10s=40sec -> 70sec
-            tmpPrf.updatePeriod = Math.max(UPDATE_SETTINGS_INTERVAL_SECONDS,
-                    2 * getInteger(tmpPrf.settings.coiot.updatePeriod)) + 10;
-        } else {
-            tmpPrf.updatePeriod = UPDATE_SETTINGS_INTERVAL_SECONDS + 10;
-        }
+        tmpPrf.updateWatchdogPeriod();
 
         tmpPrf.status = api.getStatus(); // update thing properties
         tmpPrf.updateFromStatus(tmpPrf.status);
@@ -356,22 +446,42 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
         updateProperties(tmpPrf, tmpPrf.status);
         checkVersion(tmpPrf, tmpPrf.status);
 
-        startCoap(config, tmpPrf);
+        // Check for Range Extender mode, add secondary device to Inbox
+        checkRangeExtender(tmpPrf);
+
+        startCoap(tmpPrf);
         if (!gen2 && !blu) {
-            api.setActionURLs(); // register event urls
+            // Always call setActionURLs() for Gen1: when CoIoT is active (enableCoIOT=true),
+            // setEventUrls() internally forces all flags to false so previously registered
+            // action URLs are cleared from the device.
+            api.setActionURLs();
         }
 
         // All initialization done, so keep the profile and set Thing to ONLINE
-        fillDeviceStatus(tmpPrf.status, false);
-        postEvent(ALARM_TYPE_NONE, false);
-
         profile = tmpPrf;
         showThingConfig(profile);
 
+        // Push the full channel state now rather than waiting for the next background poll,
+        // so a disable/enable cycle doesn't show stale/default channel values in the meantime.
+        updateAllChannels(profile.status);
+
+        // Must run after updateAllChannels(): dynamic per-device channels (e.g. RGBW2's
+        // channel1..4) don't exist yet before that call, so migration rules matching them
+        // would find nothing and the schema version would get stamped as up-to-date anyway.
+        migrateChannels();
+
+        postEvent(ALARM_TYPE_NONE, false);
+
         logger.debug("{}: Thing successfully initialized.", thingName);
         updateProperties(profile, profile.status);
-        setThingOnline(); // if API call was successful the thing must be online
+        // channels were already pushed synchronously above; an extra warm-up poll here
+        // would race with that fresh read and can transiently show a stale/wrong value
+        setThingOnline(false);
         return true; // success
+    }
+
+    protected void migrateChannels() {
+        ShellyChannelMigration.migrateChannels(this);
     }
 
     /**
@@ -379,6 +489,11 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
      */
     @Override
     public void handleCommand(ChannelUID channelUID, Command command) {
+        // Capture the channel value before any command handling runs an optimistic update, so a
+        // failed API call can restore the true previous state rather than the already-overwritten one.
+        String group = getString(channelUID.getGroupId());
+        String channel = getString(channelUID.getIdWithoutGroup());
+        State oldValue = getChannelValue(group, channel);
         try {
             if (command instanceof RefreshType) {
                 String channelId = channelUID.getId();
@@ -412,6 +527,13 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
                     logger.debug("{}: Set POWER LED disabled to {}", thingName, command);
                     api.setLedStatus(SHELLY_LED_POWER_DISABLE, command == OnOffType.ON);
                     break;
+                case CHANNEL_DEVST_SCREEN:
+                    ShellyComponentDisplay.handleCommand(this, command);
+                    break;
+                case CHANNEL_DEVST_DEBUG:
+                    logger.debug("{}: Set Debug Log streaming to {}", thingName, command);
+                    api.setDebugLogEnabled(command == OnOffType.ON);
+                    break;
 
                 case CHANNEL_SENSOR_SLEEPTIME:
                     logger.debug("{}: Set sensor sleep time to {}", thingName, command);
@@ -426,19 +548,26 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
                                 command == OnOffType.ON ? "Enable" : "Disable");
                         api.setValveProfile(0,
                                 command == OnOffType.OFF ? 0 : profile.status.thermostats.get(0).profile);
+                    } else {
+                        ShellyComponentThermostat.handleCommand(this, CHANNEL_CONTROL_SCHEDULE, command);
                     }
                     break;
                 case CHANNEL_CONTROL_PROFILE:
+                    if (!profile.isTRV) {
+                        ShellyComponentThermostat.handleCommand(this, CHANNEL_CONTROL_PROFILE, command);
+                        break;
+                    }
                     logger.debug("{}: Select profile {}", thingName, command);
                     int id = -1;
                     if (command instanceof Number) {
                         id = getNumber(command).intValue();
                     } else {
                         String cmd = command.toString();
+                        List<ShellyThermnostat> thermostats = profile.settings.thermostats;
                         if (isDigit(cmd.charAt(0))) {
                             id = Integer.parseInt(cmd);
-                        } else if (profile.settings.thermostats != null) {
-                            ShellyThermnostat t = profile.settings.thermostats.get(0);
+                        } else if (thermostats != null) {
+                            ShellyThermnostat t = thermostats.get(0);
                             for (int i = 0; i < t.profileNames.length; i++) {
                                 if (t.profileNames[i].equalsIgnoreCase(cmd)) {
                                     id = i + 1;
@@ -454,11 +583,15 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
                     break;
                 case CHANNEL_CONTROL_MODE:
                     logger.debug("{}: Set mode to {}", thingName, command);
-                    api.setValveMode(0, CHANNEL_CONTROL_MODE.equalsIgnoreCase(command.toString()));
+                    api.setValveMode(0, SHELLY_TRV_MODE_AUTO.equalsIgnoreCase(command.toString()));
                     break;
                 case CHANNEL_CONTROL_SETTEMP:
                     logger.debug("{}: Set temperature to {}", thingName, command);
-                    api.setValveTemperature(0, getNumber(command).intValue());
+                    if (profile.isTRV) {
+                        api.setValveTemperature(0, getNumber(command).doubleValue());
+                    } else {
+                        ShellyComponentThermostat.handleCommand(this, CHANNEL_CONTROL_SETTEMP, command);
+                    }
                     break;
                 case CHANNEL_CONTROL_POSITION:
                     logger.debug("{}: Set position to {}", thingName, command);
@@ -472,12 +605,52 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
                     logger.debug("{}: Set boost timer to {}", thingName, command);
                     api.setValveBoostTime(0, getNumber(command).intValue());
                     break;
+                case CHANNEL_CONTROL_ALARM_MODE:
+                    if (profile.isFlood) {
+                        logger.debug("{}: Set Flood alarm mode to {}", thingName, command);
+                        api.setFloodConfig(0, command.toString(), profile.reportHoldoff);
+                        update = true;
+                    }
+                    break;
+                case CHANNEL_CONTROL_REPORT_HOLDOFF:
+                    if (profile.isFlood) {
+                        logger.debug("{}: Set Flood report holdoff to {}", thingName, command);
+                        api.setFloodConfig(0, profile.floodAlarmMode, getNumber(command).intValue());
+                        update = true;
+                    }
+                    break;
                 case CHANNEL_SENSOR_MUTE:
                     if (profile.isSmoke && ((OnOffType) command) == OnOffType.ON) {
                         logger.debug("{}: Mute Smoke Alarm", thingName);
                         api.muteSmokeAlarm(0);
                         updateChannel(getString(channelUID.getGroupId()), CHANNEL_SENSOR_MUTE, OnOffType.OFF);
                     }
+                    break;
+                case CHANNEL_CTRL_SENSOR_ENABLE:
+                    if (profile.isPresence) {
+                        logger.debug("{}: Set presence sensor enable to {}", thingName, command);
+                        api.setPresenceSensor(command == OnOffType.ON);
+                    }
+                    break;
+                case CHANNEL_EMETER_RESETTOTAL:
+                    if (command == OnOffType.ON) {
+                        // Duo/Multicolor Bulb G3 and Plus/Pro RGBW PM meter on components that have no ResetCounters
+                        // RPC; the channel is no longer created for them, but a Thing provisioned before that
+                        // fix may still have it, so fail soft instead of forwarding a request that 404s.
+                        int idx = ShellyDeviceProfile.getMeterIndex(group);
+                        if (!profile.supportsMeterReset(idx)) {
+                            logger.debug("{}: Meter reset is not supported for group {}", thingName, group);
+                        } else {
+                            logger.debug("{}: Reset meter totals for group {}", thingName, group);
+                            api.resetMeterTotal(idx);
+                        }
+                        // force: republish OFF even if the cache already holds OFF from a previous reset
+                        updateChannel(mkChannelId(group, CHANNEL_EMETER_RESETTOTAL), OnOffType.OFF, true);
+                    }
+                    break;
+                case CHANNEL_LORA_TXDATA:
+                case CHANNEL_LORA_TXDATARAW:
+                    ShellyComponents.handleLoraCommand(this, channelUID.getIdWithoutGroup(), command);
                     break;
                 default:
                     update = handleDeviceCommand(channelUID, command);
@@ -494,16 +667,18 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
             }
 
             ShellyApiResult res = e.getApiResult();
-            if (res.isNotCalibrtated()) {
-                logger.warn("{}: {}", thingName, messages.get("roller.calibrating"));
+            if (res.isNotCalibrated()) {
+                String key = profile.isDimmer ? "dimmer.not-calibrated" : "roller.calibrating";
+                logger.warn("{}: {}", thingName, messages.get(key));
+            } else if (e.isTimeout() && profile.isSensor) {
+                logger.debug(
+                        "{}: Command {} for channel {} timed out, device is likely a sleeping battery-powered sensor: {}",
+                        thingName, command, channelUID, e.toString());
             } else {
                 logger.warn("{}: {} - {}", thingName, messages.get("command.failed", command, channelUID),
                         e.toString());
             }
 
-            String group = getString(channelUID.getGroupId());
-            String channel = getString(channelUID.getIdWithoutGroup());
-            State oldValue = getChannelValue(group, channel);
             if (oldValue != UnDefType.NULL) {
                 logger.info("{}: Restore channel value to {}", thingName, oldValue);
                 updateChannel(group, channel, oldValue);
@@ -518,31 +693,64 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
      * Update device status and channels
      */
     protected void refreshStatus() {
+        // A wakeup runs this outside the status job. A cycle overlapping a running one returns before anything else,
+        // so it doesn't consume a pending update
+        if (!statusRefreshRunning.compareAndSet(false, true)) {
+            return;
+        }
         try {
-            boolean updated = false;
+            refreshStatusSerialized();
+        } finally {
+            statusRefreshRunning.set(false);
+        }
+    }
 
-            if (vibrationFilter > 0) {
-                vibrationFilter--;
+    private void refreshStatusSerialized() {
+        if (stopping) {
+            // cancel(true) only interrupts the job, a cycle which is already running has to bail out itself
+            return;
+        }
+        try {
+            int vibrationRemaining = vibrationFilter.getAndUpdate(v -> Math.max(v - 1, 0)) - 1;
+            if (vibrationRemaining >= 0) {
                 logger.debug("{}: Vibration events are absorbed for {} more seconds", thingName,
-                        vibrationFilter * UPDATE_STATUS_INTERVAL_SECONDS);
+                        vibrationRemaining * UPDATE_STATUS_INTERVAL_SECONDS);
             }
 
             skipUpdate++;
-            ThingStatus thingStatus = getThing().getStatus();
             if (refreshSettings || (scheduledUpdates > 0) || (skipUpdate % skipCount == 0)) {
+                if ((scheduledUpdates == 0) && !profile.alwaysOn && profile.isInitialized()) {
+                    // Polling a sleeping device always fails, its wakeup push resets the watchdog instead. A missed
+                    // wakeup (flat battery, out of range) has to be detected here, as there is no failing poll.
+                    // A pending settings refresh waits for the next update requested by a wakeup.
+                    if (isWatchdogExpired()) {
+                        logger.debug("{}: Device missed its wakeup window, going offline", thingName);
+                        setThingOfflineAndDisconnect(ThingStatusDetail.COMMUNICATION_ERROR,
+                                "offline.status-error-watchdog");
+                    } else {
+                        logger.trace("{}: Sleep device, skip periodic poll, waiting for next wakeup", thingName);
+                    }
+                    return;
+                }
+                ThingStatus thingStatus = getThing().getStatus();
                 if (!profile.isInitialized() || ((thingStatus == ThingStatus.OFFLINE))
-                        || (thingStatus == ThingStatus.UNKNOWN)) {
+                        || (getThingStatusDetail() == ThingStatusDetail.CONFIGURATION_PENDING)) {
                     logger.debug("{}: Status update triggered thing initialization", thingName);
                     initializeThing(); // may fire an exception if initialization failed
                 }
                 ShellySettingsStatus status = api.getStatus();
+                throttleRetryPending = false;
                 boolean restarted = checkRestarted(status);
-                profile = getProfile(refreshSettings || restarted);
-                profile.status = status;
-                profile.updateFromStatus(status);
+                ShellyDeviceProfile prf = getProfile(refreshSettings || restarted);
+                prf.status = status;
+                prf.updateFromStatus(status);
+                if (stopping) {
+                    // dispose() may have run while the blocking calls above were in flight
+                    return;
+                }
                 if (restarted) {
                     logger.debug("{}: Device restart #{} detected", thingName, stats.restarts);
-                    stats.restarts++;
+                    stats.restarts.incrementAndGet();
                     postEvent(ALARM_TYPE_RESTARTED, true);
                 }
 
@@ -550,29 +758,32 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
                 // but not while firmware update is in progress
                 if (getThingStatusDetail() != ThingStatusDetail.FIRMWARE_UPDATING) {
                     setThingOnline();
+
+                    // set or clear the update available marker
+                    boolean updateAvailable = getBool(status.update.hasUpdate);
+                    if (updateAvailable && !updateMarkerSet) {
+                        updateStatus(ThingStatus.ONLINE,
+                                messages.get("manager.action.checkupd.new", getString(status.update.newVersion)));
+                        updateMarkerSet = true; // specifically set update marker flag only in this case
+                    } else if (!updateAvailable && updateMarkerSet) {
+                        updateStatus(ThingStatus.ONLINE);
+                    }
                 }
 
                 // map status to channels
-                updateChannel(CHANNEL_GROUP_DEV_STATUS, CHANNEL_DEVST_NAME, getStringType(profile.settings.name));
-                updated |= this.updateDeviceStatus(status);
-                updated |= ShellyComponents.updateDeviceStatus(this, status);
-                fillDeviceStatus(status, updated);
-                updated |= updateInputs(status);
-                updated |= updateMeters(this, status);
-                updated |= updateSensors(this, status);
-
-                // All channels must be created after the first cycle
-                channelsCreated = true;
+                updateAllChannels(status);
+                ShellyChannelMigration.migrateChannels(this);
             }
         } catch (ShellyApiException e) {
+            if (stopping) {
+                // dispose() may have run while the blocking calls above were in flight
+                return;
+            }
             // http call failed: go offline except for battery devices, which might be in
             // sleep mode. Once the next update is successful the device goes back online
             handleApiException(e);
-        } catch (NullPointerException | IllegalArgumentException e) {
-            logger.debug("{}: Unable to refresh status: {}", thingName, messages.get("statusupdate.failed"), e);
         } finally {
-            if (scheduledUpdates > 0) {
-                --scheduledUpdates;
+            if (consumeScheduledUpdate()) {
                 logger.trace("{}: {} more updates requested", thingName, scheduledUpdates);
             } else if ((skipUpdate >= cacheCount) && !cache.isEnabled()) {
                 logger.debug("{}: Enabling channel cache ({} updates / {}s)", thingName, skipUpdate,
@@ -582,7 +793,109 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
         }
     }
 
+    @Override
+    protected void updateStatus(ThingStatus status) {
+        if (shouldUpdateStatus()) {
+            super.updateStatus(status);
+        }
+    }
+
+    @Override
+    protected void updateStatus(ThingStatus status, @Nullable String description) {
+        if (shouldUpdateStatus()) {
+            super.updateStatus(status, description);
+        }
+    }
+
+    @Override
+    protected void updateStatus(ThingStatusDetail statusDetail, @Nullable String description) {
+        if (shouldUpdateStatus()) {
+            super.updateStatus(statusDetail, description);
+        }
+    }
+
+    private boolean shouldUpdateStatus() {
+        updateMarkerSet = false;
+        return !stopping;
+    }
+
+    // WebSocket events and in-flight polls may still arrive after dispose(), core would reject and log them
+    @Override
+    protected void triggerChannel(ChannelUID channelUID, String event) {
+        if (!stopping) {
+            super.triggerChannel(channelUID, event);
+        }
+    }
+
+    @Override
+    protected void updateThing(Thing thing) {
+        if (!stopping) {
+            super.updateThing(thing);
+        }
+    }
+
+    @Override
+    protected void updateProperties(@Nullable Map<String, String> properties) {
+        if (!stopping) {
+            super.updateProperties(properties);
+        }
+    }
+
+    /**
+     * Push the full channel state (relays, meters, inputs, sensors) for the given status.
+     * Called both from the initial device init and from every full poll cycle so a Thing
+     * disable/enable doesn't leave stale channel values around until the next poll.
+     *
+     * @return true if any channel was updated
+     */
+    private boolean updateAllChannels(ShellySettingsStatus status) throws ShellyApiException {
+        updateChannel(CHANNEL_GROUP_DEV_STATUS, CHANNEL_DEVST_NAME, getStringType(profile.settings.name));
+        boolean updated = this.updateDeviceStatus(status);
+        updated |= ShellyComponents.updateDeviceStatus(this, status);
+        fillDeviceStatus(status, updated);
+        updated |= updateInputs(status);
+        updated |= updateMeters(this, status);
+        updated |= updateSensors(this, status);
+
+        // All channels must be created after the first cycle
+        channelsCreated = true;
+        return updated;
+    }
+
+    private void checkRangeExtender(ShellyDeviceProfile prf) {
+        var apClientList = prf.status.rangeExtender;
+        List<Shelly2APClient> apClients = apClientList != null ? apClientList.apClients : null;
+        if (getBool(prf.settings.rangeExtender) && apiConfig.getEnableRangeExtender() && apClients != null) {
+            InetAddress inetAddr = apiConfig.getDeviceIpAddress();
+            if (inetAddr == null) {
+                if (logger.isDebugEnabled()) {
+                    logger.debug("{}: Skipping range extender check because the IP address is unknown", thingName);
+                }
+            } else {
+                String ipAddr = inetAddr.getHostAddress();
+                for (Shelly2APClient client : apClients) {
+                    Integer mport = client.mport;
+                    String mac = client.mac;
+                    if (mport == null || mac == null) {
+                        continue;
+                    }
+                    String secondaryIp = ipAddr + ":" + mport;
+                    String name = SERVICE_NAME_SHELLYPLUSRANGE_PREFIX + "-" + mac.replaceAll(":", "");
+                    DiscoveryResult result = ShellyBasicDiscoveryService.createResult(true, name, secondaryIp,
+                            bindingConfig, httpClient, messages, thingTable);
+                    if (result != null) {
+                        thingTable.discoveredResult(result);
+                    }
+                }
+            }
+        }
+    }
+
     private void showThingConfig(ShellyDeviceProfile profile) {
+        if (!logger.isDebugEnabled()) {
+            return;
+        }
+
         logger.debug("{}: Initializing device {}, type {}, Hardware: Rev: {}, batch {}; Firmware: {} / {}", thingName,
                 profile.device.hostname, profile.device.type, profile.hwRev, profile.hwBatchId, profile.fwVersion,
                 profile.fwDate);
@@ -593,9 +906,10 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
                 + ",alwaysOn:{}, updatePeriod:{}sec", thingName, profile.hasRelays, profile.numRelays, profile.isRoller,
                 profile.numRollers, profile.isDimmer, profile.numMeters, profile.isEMeter,
                 profile.settings.extSwitch != null ? "installed" : "n/a", profile.isSensor, profile.isDW,
-                profile.hasBattery, profile.hasBattery ? " (low battery threshold=" + config.lowBattery + "%)" : "",
-                profile.isSense, profile.isMotion, profile.isLight, profile.isBulb, profile.isDuo, profile.isRGBW2,
-                profile.inColor, profile.alwaysOn, profile.updatePeriod, config.enableBluGateway);
+                profile.hasBattery,
+                profile.hasBattery ? " (low battery threshold=" + config.getLowBattery() + "%)" : "", profile.isSense,
+                profile.isMotion, profile.isLight, profile.isBulb, profile.isDuo, profile.isRGBW2, profile.inColor,
+                profile.alwaysOn, profile.updatePeriod, apiConfig.getEnableBluGateway());
         if (profile.status.extTemperature != null || profile.status.extHumidity != null
                 || profile.status.extVoltage != null || profile.status.extAnalogInput != null) {
             logger.debug("{}: Shelly Add-On detected with at least 1 external sensor", thingName);
@@ -644,7 +958,8 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
 
     @Override
     public boolean isThingOnline() {
-        return getThingStatus() == ThingStatus.ONLINE;
+        return getThingStatus() == ThingStatus.ONLINE
+                && getThingStatusDetail() != ThingStatusDetail.CONFIGURATION_PENDING;
     }
 
     public boolean isThingOffline() {
@@ -653,11 +968,20 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
 
     @Override
     public void setThingOnline() {
+        setThingOnline(true);
+    }
+
+    private void setThingOnline(boolean scheduleWarmupPolls) {
         if (!isThingOnline()) {
             updateStatus(ThingStatus.ONLINE);
 
-            // request 3 updates in a row (during the first 2+3*3 sec)
-            requestUpdates(profile.alwaysOn ? 3 : 1, !channelsCreated);
+            if (scheduleWarmupPolls) {
+                // request 3 updates in a row (during the first 2+3*3 sec)
+                requestUpdates(profile.alwaysOn ? 3 : 1, !channelsCreated);
+            }
+        } else if (!profile.alwaysOn && refreshSettings && scheduledUpdates == 0) {
+            // the poll queued by an earlier wakeup missed its window, retry on this one
+            requestUpdates(1, false);
         }
 
         // Restart watchdog when status update was successful (no exception)
@@ -665,26 +989,50 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
     }
 
     @Override
-    public void setThingOffline(ThingStatusDetail detail, String messageKey, Object... arguments) {
+    public void setThingOfflineAndDisconnect(ThingStatusDetail detail, String messageKey, Object... arguments) {
         if (!isThingOffline()) {
-            updateStatus(ThingStatus.OFFLINE, detail, messages.get(messageKey, arguments));
-            api.close(); // Gen2: disconnect WS/close http sessions
-            watchdog = 0;
-            channelsCreated = false; // check for new channels after devices gets re-initialized (e.g. new
+            updateStatus(detail, messages.get(messageKey, arguments));
         }
+        api.close(); // Gen2: disconnect WS/close http sessions
+        watchdog = 0;
+        if (profile.alwaysOn) {
+            // Force full re-init on next reconnect. Sleeping devices have no connection to re-establish, re-init
+            // would only flip them to CONFIGURATION_PENDING until their next wakeup.
+            profile.initialized = false;
+        }
+        channelsCreated = false; // check for new channels after devices gets re-initialized (e.g. new
+    }
+
+    @Override
+    public void setThingStatus(ThingStatusDetail detail, String messageKey, Object... arguments) {
+        updateStatus(detail, messages.get(messageKey, arguments));
     }
 
     @Override
     public void restartWatchdog() {
-        watchdog = now();
+        synchronized (this) {
+            double now = now();
+            if (lastReport > 0 && !ShellyDeviceProfile.isEventDriven(getThing().getThingTypeUID())
+                    && profile.learnWakeupInterval(now - lastReport)) {
+                logger.debug("{}: Device reports every {} sec, watchdog extended to {} sec", thingName,
+                        profile.learnedWakeupPeriod, profile.updatePeriod);
+            }
+            lastReport = now;
+            watchdog = now;
+        }
         updateChannel(CHANNEL_GROUP_DEV_STATUS, CHANNEL_DEVST_HEARTBEAT, getTimestamp());
         logger.trace("{}: Watchdog restarted (expires in {} sec)", thingName, profile.updatePeriod);
     }
 
     private boolean isWatchdogExpired() {
-        long delta = now() - watchdog;
+        if (ShellyDeviceProfile.isEventDriven(getThing().getThingTypeUID())) {
+            // Buttons/remotes only report on button events (BLU periodic beacons are opt-in and undocumented), so
+            // they can stay silent for days - never force them offline for a missed wakeup.
+            return false;
+        }
+        double delta = now() - watchdog;
         if ((watchdog > 0) && (delta > profile.updatePeriod)) {
-            stats.remainingWatchdog = delta;
+            stats.remainingWatchdog.set((long) delta);
             return true;
         }
         return false;
@@ -697,8 +1045,7 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
             logger.debug("{}: Handler is shutting down, ignore", thingName);
             return;
         }
-        updateStatus(ThingStatus.UNKNOWN, ThingStatusDetail.CONFIGURATION_PENDING,
-                messages.get("offline.status-error-restarted"));
+        updateStatus(ThingStatusDetail.CONFIGURATION_PENDING, messages.get("offline.status-error-restarted"));
         requestUpdates(0, true);
     }
 
@@ -713,13 +1060,16 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
 
         // Update uptime and WiFi, internal temp
         ShellyComponents.updateDeviceStatus(this, status);
-        stats.wifiRssi = getInteger(status.wifiSta.rssi);
+        if (getProfile().capDebugLog) {
+            updateChannel(CHANNEL_GROUP_DEV_STATUS, CHANNEL_DEVST_DEBUG, OnOffType.from(api.isDebugLogEnabled()));
+        }
+        stats.wifiRssi.set(status.wifiSta != null && status.wifiSta.rssi != null ? status.wifiSta.rssi : 0);
 
         if (api.isInitialized()) {
-            stats.timeoutErrors = api.getTimeoutErrors();
-            stats.timeoutsRecorvered = api.getTimeoutsRecovered();
+            stats.timeoutErrors.set(api.getTimeoutErrors());
+            stats.timeoutsRecovered.set(api.getTimeoutsRecovered());
         }
-        stats.remainingWatchdog = watchdog > 0 ? now() - watchdog : 0;
+        stats.remainingWatchdog.set(watchdog > 0 ? (long) (now() - watchdog) : 0);
 
         // Check various device indicators like overheating
         if (checkRestarted(status)) {
@@ -733,30 +1083,29 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
             alarm = ALARM_TYPE_LOADERR;
         }
         State internalTemp = getChannelValue(CHANNEL_GROUP_DEV_STATUS, CHANNEL_DEVST_ITEMP);
-        if (internalTemp != UnDefType.NULL) {
-            int temp = ((Number) internalTemp).intValue();
-            if (temp > stats.maxInternalTemp) {
-                stats.maxInternalTemp = temp;
-            }
+        if (internalTemp instanceof Number number) {
+            stats.maxInternalTemp.accumulateAndGet(number.intValue(), Math::max);
         }
 
         if (status.uptime != null) {
-            stats.lastUptime = getLong(status.uptime);
+            stats.lastUptime.set(getLong(status.uptime));
         }
 
         if (!alarm.isEmpty()) {
             postEvent(alarm, false);
         }
+
+        ShellyComponents.updateDiagnosticsStats(this, stats);
     }
 
     @Override
     public void incProtMessages() {
-        stats.protocolMessages++;
+        stats.protocolMessages.incrementAndGet();
     }
 
     @Override
     public void incProtErrors() {
-        stats.protocolErrors++;
+        stats.protocolErrors.incrementAndGet();
     }
 
     /**
@@ -767,9 +1116,9 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
 
     private boolean checkRestarted(ShellySettingsStatus status) {
         if (profile.isInitialized() && profile.alwaysOn /* exclude battery powered devices */
-                && (status.uptime != null && status.uptime < stats.lastUptime
-                        || (profile.status.update != null && !getString(profile.status.update.oldVersion).isEmpty()
-                                && !status.update.oldVersion.equals(profile.status.update.oldVersion)))) {
+                && (status.uptime != null && status.uptime < stats.lastUptime.get() || (profile.status.update != null
+                        && !getString(profile.status.update.oldVersion).isEmpty()
+                        && !getString(status.update.oldVersion).equals(getString(profile.status.update.oldVersion))))) {
             logger.debug("{}: Device has been restarted, uptime={}/{}, firmware={}/{}", thingName, stats.lastUptime,
                     getLong(status.uptime), profile.status.update.oldVersion, status.update.oldVersion);
             updateProperties(profile, status);
@@ -788,11 +1137,12 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
     public void postEvent(String event, boolean force) {
         String channelId = mkChannelId(CHANNEL_GROUP_DEV_STATUS, CHANNEL_DEVST_ALARM);
         State value = cache.getValue(channelId);
-        String lastAlarm = value != UnDefType.NULL ? value.toString() : "";
+        String lastAlarmMsg = value != UnDefType.NULL ? value.toString() : "";
+        ShellyDeviceAlarm lastAlarm = stats.lastAlarm.get();
 
-        if (force || !lastAlarm.equals(event)
-                || (lastAlarm.equals(event) && now() > stats.lastAlarmTs + HEALTH_CHECK_INTERVAL_SEC)) {
-            switch (event.toUpperCase()) {
+        if (force || !lastAlarmMsg.equals(event) || (lastAlarmMsg.equals(event)
+                && (lastAlarm == null || now() > lastAlarm.timeStamp() + HEALTH_CHECK_INTERVAL_SEC))) {
+            switch (event.toUpperCase(Locale.ROOT)) {
                 case "":
                 case "0": // DW2 1.8
                 case SHELLY_WAKEUPT_SENSOR:
@@ -801,16 +1151,21 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
                 case SHELLY_WAKEUPT_POWERON:
                 case SHELLY_WAKEUPT_EXT_POWER:
                 case SHELLY_WAKEUPT_UNKNOWN:
+                case Shelly2ApiJsonDTO.SHELLY2_EVENT_OTASTART:
+                case Shelly2ApiJsonDTO.SHELLY2_EVENT_OTAPROGRESS:
+                case Shelly2ApiJsonDTO.SHELLY2_EVENT_OTADONE:
+                case SHELLY_EVENT_ROLLER_CALIB:
                     logger.debug("{}: {}", thingName, messages.get("event.filtered", event));
+                    break;
                 case ALARM_TYPE_NONE:
                     break;
                 default:
                     logger.debug("{}: {}", thingName, messages.get("event.triggered", event));
                     triggerChannel(channelId, event);
-                    cache.updateChannel(channelId, getStringType(event.toUpperCase()));
-                    stats.lastAlarm = event;
-                    stats.lastAlarmTs = now();
-                    stats.alarms++;
+                    cache.updateChannel(channelId, getStringType(event.toUpperCase(Locale.ROOT)));
+                    lastAlarm = new ShellyDeviceAlarm(event, (long) now());
+                    stats.lastAlarm.set(lastAlarm);
+                    stats.alarms.incrementAndGet();
             }
         }
     }
@@ -832,8 +1187,8 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
     @Override
     public boolean onEvent(String address, String deviceName, String deviceIndex, String type,
             Map<String, String> parameters) {
-        if (thingName.equalsIgnoreCase(deviceName) || config.deviceAddress.equals(address)
-                || config.serviceName.equals(deviceName)) {
+        if (thingName.equalsIgnoreCase(deviceName) || address.equals(apiConfig.getBdAddr())
+                || apiConfig.getRealm().equals(deviceName)) {
             logger.debug("{}: Event received: class={}, index={}, parameters={}", deviceName, type, deviceIndex,
                     parameters);
             int idx = !deviceIndex.isEmpty() ? Integer.parseInt(deviceIndex) : 1;
@@ -926,7 +1281,7 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
                     case SHELLY_EVENT_ALARM_OFF:
                     case SHELLY_EVENT_VIBRATION: // DW2
                         channel = CHANNEL_SENSOR_ALARM_STATE;
-                        payload = event.toUpperCase();
+                        payload = event.toUpperCase(Locale.ROOT);
                         break;
 
                     default:
@@ -934,11 +1289,11 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
                 }
 
                 if (!onoff.isEmpty()) {
-                    updateChannel(group, onoff, OnOffType.from(event.toLowerCase().contains("_on")));
+                    updateChannel(group, onoff, OnOffType.from(event.toLowerCase(Locale.ROOT).contains("_on")));
                 }
                 if (!payload.isEmpty()) {
                     // Pass event to trigger channel
-                    payload = payload.toUpperCase();
+                    payload = payload.toUpperCase(Locale.ROOT);
                     logger.debug("{}: Post event {}", thingName, payload);
                     triggerChannel(mkChannelId(group, channel), payload);
                 }
@@ -955,63 +1310,46 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
     /**
      * Initialize the binding's thing configuration, calc update counts
      */
-    protected void initializeThingConfig() {
+    protected boolean initializeThingConfig() {
         thingType = getThing().getThingTypeUID().getId();
+        if (THING_TYPE_SHELLYUNKNOWN.equals(getThing().getThingTypeUID())) {
+            setThingOfflineAndDisconnect(ThingStatusDetail.COMMUNICATION_ERROR, "offline.device-unsupported");
+            return false;
+        }
+
+        // Refresh config from the current thing configuration so that changes made via
+        // handleConfigurationUpdate() are picked up on every re-initialization cycle.
+        config = getConfigAs(ShellyThingConfiguration.class);
+        updateApiConfig();
+
         final Map<String, String> properties = getThing().getProperties();
         thingName = getString(properties.get(PROPERTY_SERVICE_NAME));
         if (thingName.isEmpty()) {
-            thingName = getString(thingType + "-" + getString(getThing().getUID().getId())).toLowerCase();
+            thingName = getString(thingType + "-" + getString(getThing().getUID().getId())).toLowerCase(Locale.ROOT);
         }
 
-        config = getConfigAs(ShellyThingConfiguration.class);
-        if (config.deviceAddress.isEmpty()) {
-            config.deviceAddress = config.deviceIp;
-        }
-        if (config.deviceAddress.isEmpty()) {
-            logger.debug("{}: IP/MAC address for the device must not be empty", thingName); // may not set in .things
-                                                                                            // file
-            return;
-        }
+        if (blu) {
+            String bdAddr = apiConfig.getBdAddr();
+            if (bdAddr == null || bdAddr.isBlank()) {
+                // may not be set in .things file
+                setThingOfflineAndDisconnect(ThingStatusDetail.CONFIGURATION_ERROR,
+                        "config-status.error.missing-device-address");
+                return false;
 
-        config.deviceAddress = config.deviceAddress.toLowerCase().replace(":", ""); // remove : from MAC address and
-                                                                                    // convert to lower case
-        if (!config.deviceIp.isEmpty()) {
-            try {
-                InetAddress addr = InetAddress.getByName(config.deviceIp);
-                String saddr = addr.getHostAddress();
-                if (!config.deviceIp.equals(saddr)) {
-                    logger.debug("{}: hostname {} resolved to IP address {}", thingName, config.deviceIp, saddr);
-                    config.deviceIp = saddr;
-                }
-            } catch (UnknownHostException e) {
-                logger.debug("{}: Unable to resolve hostname {}", thingName, config.deviceIp);
+            }
+        } else {
+            if (!apiConfig.resolveIp()) {
+                // may not be set in .things file
+                setThingOfflineAndDisconnect(ThingStatusDetail.CONFIGURATION_ERROR,
+                        "config-status.error.resolve-failed", apiConfig.getDeviceHostAddress());
+                return false;
             }
         }
 
-        config.serviceName = getString(properties.get(PROPERTY_SERVICE_NAME));
-        config.localIp = bindingConfig.localIP;
-        config.localPort = String.valueOf(bindingConfig.httpPort);
-        if (config.localIp.startsWith("169.254")) {
-            setThingOffline(ThingStatusDetail.COMMUNICATION_ERROR, "config-status.error.network-config",
-                    config.localIp);
-            return;
-        }
-
-        if (!profile.isGen2 && config.userId.isEmpty() && !bindingConfig.defaultUserId.isEmpty()) {
-            // Gen2 has hard coded user "admin"
-            config.userId = bindingConfig.defaultUserId;
-            logger.debug("{}: Using default userId {} from binding config", thingName, config.userId);
-        }
-        if (config.password.isEmpty() && !bindingConfig.defaultPassword.isEmpty()) {
-            config.password = bindingConfig.defaultPassword;
-            logger.debug("{}: Using default password from bindingConfig (userId={})", thingName, config.userId);
-        }
-
-        if (config.updateInterval == 0) {
-            config.updateInterval = UPDATE_STATUS_INTERVAL_SECONDS * UPDATE_SKIP_COUNT;
-        }
-        if (config.updateInterval < UPDATE_MIN_DELAY) {
-            config.updateInterval = UPDATE_MIN_DELAY;
+        if (apiConfig.getLocalIp().startsWith("169.254")) {
+            setThingOfflineAndDisconnect(ThingStatusDetail.CONFIGURATION_ERROR, "config-status.error.network-config",
+                    apiConfig.getLocalIp());
+            return false;
         }
 
         // Try to get updatePeriod from properties
@@ -1026,40 +1364,45 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
             }
         }
 
-        skipCount = config.updateInterval / UPDATE_STATUS_INTERVAL_SECONDS;
-        logger.trace("{}: updateInterval = {}s -> skipCount = {}", thingName, config.updateInterval, skipCount);
+        int updateInterval = config.getUpdateInterval();
+        if (updateInterval == 0) {
+            updateInterval = UPDATE_STATUS_INTERVAL_SECONDS * UPDATE_SKIP_COUNT;
+        }
+        if (updateInterval < UPDATE_MIN_DELAY) {
+            updateInterval = UPDATE_MIN_DELAY;
+        }
+        skipCount = updateInterval / UPDATE_STATUS_INTERVAL_SECONDS;
+        if (logger.isTraceEnabled()) {
+            logger.trace("{}: updateInterval = {}s -> skipCount = {}", thingName, updateInterval, skipCount);
+        }
+
+        return true;
     }
 
     private void checkVersion(ShellyDeviceProfile prf, ShellySettingsStatus status) {
-        try {
-            if (prf.fwVersion.isEmpty()) {
-                // no fw version available (e.g. BLU device)
-                return;
+        if (prf.fwVersion.isEmpty()) {
+            // no fw version available (e.g. BLU device)
+            return;
+        }
+        ShellyVersionComparator version = new ShellyVersionComparator();
+        if (version.checkBeta(getString(prf.fwVersion))) {
+            logger.info("{}: {}", prf.device.hostname, messages.get("versioncheck.beta", prf.fwVersion, prf.fwDate));
+        } else {
+            String minVersion = !gen2 ? SHELLY_API_MIN_FWVERSION : SHELLY2_API_MIN_FWVERSION;
+            if (version.compare(prf.fwVersion, minVersion) < 0) {
+                logger.warn("{}: {}", prf.device.hostname,
+                        messages.get("versioncheck.tooold", prf.fwVersion, prf.fwDate, minVersion));
             }
-            ShellyVersionDTO version = new ShellyVersionDTO();
-            if (version.checkBeta(getString(prf.fwVersion))) {
-                logger.info("{}: {}", prf.device.hostname,
-                        messages.get("versioncheck.beta", prf.fwVersion, prf.fwDate));
-            } else {
-                String minVersion = !gen2 ? SHELLY_API_MIN_FWVERSION : SHELLY2_API_MIN_FWVERSION;
-                if (version.compare(prf.fwVersion, minVersion) < 0) {
-                    logger.warn("{}: {}", prf.device.hostname,
-                            messages.get("versioncheck.tooold", prf.fwVersion, prf.fwDate, minVersion));
-                }
-            }
-            if (!gen2 && bindingConfig.autoCoIoT && ((version.compare(prf.fwVersion, SHELLY_API_MIN_FWCOIOT)) >= 0)
-                    || ("production_test".equalsIgnoreCase(prf.fwVersion))) {
-                if (!config.eventsCoIoT) {
-                    logger.info("{}: {}", thingName, messages.get("versioncheck.autocoiot"));
-                }
-                autoCoIoT = true;
-            }
-            if (status.update.hasUpdate && !version.checkBeta(getString(prf.fwVersion))) {
-                logger.info("{}: {}", thingName,
-                        messages.get("versioncheck.update", status.update.oldVersion, status.update.newVersion));
-            }
-        } catch (NullPointerException e) { // could be inconsistant format of beta version
-            logger.debug("{}: {}", thingName, messages.get("versioncheck.failed", prf.fwVersion));
+        }
+        if (!gen2 && bindingConfig.isAutoCoIoT() && (version.compare(prf.fwVersion, SHELLY_API_MIN_FWCOIOT) >= 0
+                || "production_test".equalsIgnoreCase(prf.fwVersion))) {
+            logger.debug("{}: {}", thingName, messages.get("versioncheck.autocoiot"));
+            autoCoIoT = true;
+        }
+        if (getBool(status.update.hasUpdate) && !getString(status.update.newVersion).isEmpty()
+                && !version.checkBeta(getString(prf.fwVersion))) {
+            logger.info("{}: {}", thingName,
+                    messages.get("versioncheck.update", status.update.oldVersion, status.update.newVersion));
         }
     }
 
@@ -1072,13 +1415,13 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
         }
     }
 
-    public void startCoap(ShellyThingConfiguration config, ShellyDeviceProfile profile) throws ShellyApiException {
-        if (coap == null || !config.eventsCoIoT) {
+    public void startCoap(ShellyDeviceProfile profile) throws ShellyApiException {
+        if (coap == null || !apiConfig.getEnableCoIOT()) {
             return;
         }
         if (profile.settings.coiot != null && profile.settings.coiot.enabled != null) {
             String devpeer = getString(profile.settings.coiot.peer);
-            String ourpeer = config.localIp + ":" + Shelly1CoapJSonDTO.COIOT_PORT;
+            String ourpeer = apiConfig.getLocalIp() + ":" + Shelly1CoapJSonDTO.COIOT_PORT;
             if (!profile.settings.coiot.enabled || (profile.isMotion && devpeer.isEmpty())) {
                 try {
                     api.setCoIoTPeer(ourpeer);
@@ -1092,18 +1435,13 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
         }
         if (autoCoIoT) {
             logger.debug("{}: Auto-CoIoT is enabled, disabling action urls", thingName);
-            config.eventsCoIoT = true;
-            config.eventsSwitch = false;
-            config.eventsButton = false;
-            config.eventsPush = false;
-            config.eventsRoller = false;
-            config.eventsSensorReport = false;
-            api.setConfig(thingName, config);
+            apiConfig.setEnableCoIOT(true);
         }
 
-        logger.debug("{}: Starting CoIoT (autoCoIoT={}/{})", thingName, bindingConfig.autoCoIoT, autoCoIoT);
+        logger.debug("{}: Starting CoIoT (autoCoIoT={}/{})", thingName, bindingConfig.isAutoCoIoT(), autoCoIoT);
+        Shelly1CoapHandler coap = this.coap;
         if (coap != null) {
-            coap.start(thingName, config);
+            coap.start();
         }
     }
 
@@ -1114,15 +1452,24 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
      * @param mode Device mode (e.g. relay, roller)
      */
     protected void changeThingType(String thingType, String mode) {
-        String deviceType = substringBefore(thingType, "-");
+        String servicePrefix = substringBeforeLast(thingType, "-");
+        // Prefer the real hardware model over the service-name prefix so relay/roller maps resolve correctly
+        String deviceType = getString(profile.device.type);
+        if (deviceType.isEmpty()) {
+            deviceType = servicePrefix;
+        }
         ThingTypeUID thingTypeUID = ShellyThingCreator.getThingTypeUID(thingType, deviceType, mode);
         if (!thingTypeUID.equals(THING_TYPE_SHELLYUNKNOWN)) {
             logger.debug("{}: Changing thing type to {}", getThing().getLabel(), thingTypeUID);
             Map<String, String> properties = editProperties();
-            properties.replace(PROPERTY_DEV_TYPE, deviceType);
+            properties.replace(PROPERTY_DEV_TYPE, servicePrefix);
             properties.replace(PROPERTY_DEV_MODE, mode);
             updateProperties(properties);
             changeThingType(thingTypeUID, getConfig());
+        } else {
+            logger.debug("{}: Unable to change thing type to {}", thingName, thingType);
+            setThingOfflineAndDisconnect(ThingStatusDetail.CONFIGURATION_ERROR,
+                    "Unable to change thing type to " + thingType);
         }
     }
 
@@ -1135,7 +1482,11 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
     /**
      * Start the background updates
      */
-    protected void startUpdateJob() {
+    protected synchronized void startUpdateJob() {
+        if (stopping) {
+            // the init job may complete after dispose() cancelled the jobs
+            return;
+        }
         ScheduledFuture<?> statusJob = this.statusJob;
         if ((statusJob == null) || statusJob.isCancelled()) {
             this.statusJob = scheduler.scheduleWithFixedDelay(this::refreshStatus, 2, UPDATE_STATUS_INTERVAL_SECONDS,
@@ -1143,6 +1494,20 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
             logger.debug("{}: Update status job started, interval={}*{}={}sec.", thingName, skipCount,
                     UPDATE_STATUS_INTERVAL_SECONDS, skipCount * UPDATE_STATUS_INTERVAL_SECONDS);
         }
+    }
+
+    // refreshStatus() consumes one pending update in its finally block, at least one has to remain for the retry
+    private synchronized void scheduleThrottleRetry() {
+        scheduledUpdates = Math.max(scheduledUpdates, 2);
+    }
+
+    // Command threads request updates while the status job consumes them
+    private synchronized boolean consumeScheduledUpdate() {
+        if (scheduledUpdates > 0) {
+            --scheduledUpdates;
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -1155,7 +1520,7 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
      *         scheduled)
      */
     @Override
-    public boolean requestUpdates(int requestCount, boolean refreshSettings) {
+    public synchronized boolean requestUpdates(int requestCount, boolean refreshSettings) {
         this.refreshSettings |= refreshSettings;
         if (refreshSettings) {
             if (requestCount == 0) {
@@ -1169,6 +1534,45 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
             return true;
         }
         return false;
+    }
+
+    /**
+     * A sleeping battery device announces itself via mDNS each time it wakes up, and is reachable only for a short
+     * while. A Thing that still waits for its device is updated right away, the next cycle of the status job may come
+     * too late. That is a Thing that is ONLINE/CONFIGURATION_PENDING, or OFFLINE for a reason that can clear once the
+     * device is reachable again. Once initialized and online, the device reports its status itself, so such a Thing
+     * needs no poll. A Thing with a configuration error is left to the user, as retrying a wrong password on every
+     * wake-up could lock the device.
+     * <p>
+     * The announcement doesn't restart the watchdog, as it doesn't prove that status reporting works. A successful
+     * update does.
+     * <p>
+     * Always-on devices report their status event driven and BLU devices can't be polled, both are left out. These
+     * flags are derived from the Thing type, so they are valid before the device was initialized.
+     */
+    @Override
+    public void onDeviceWakeup() {
+        if (profile.alwaysOn || profile.isBlu) {
+            return;
+        }
+        if (getThingStatusDetail() != ThingStatusDetail.CONFIGURATION_ERROR) {
+            // An initialization that failed without retry left the Thing without status job
+            startUpdateJob();
+        }
+        if (isWaitingForDevice()) {
+            logger.debug("{}: Device woke up, requesting update", thingName);
+            requestUpdates(1, false);
+            scheduler.execute(this::refreshStatus);
+        }
+    }
+
+    private boolean isWaitingForDevice() {
+        ThingStatusDetail detail = getThingStatusDetail();
+        return switch (getThingStatus()) {
+            case ONLINE -> detail == ThingStatusDetail.CONFIGURATION_PENDING;
+            case OFFLINE -> detail == ThingStatusDetail.COMMUNICATION_ERROR || detail == ThingStatusDetail.DUTY_CYCLE;
+            default -> false;
+        };
     }
 
     /**
@@ -1215,11 +1619,11 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
             String reason = getString((String) valueArray.get(0));
             String newVal = valueArray.toString();
             changed = updateChannel(CHANNEL_GROUP_DEV_STATUS, CHANNEL_DEVST_WAKEUP, getStringType(reason));
-            changed |= !lastWakeupReason.isEmpty() && !lastWakeupReason.equals(newVal);
+            String previous = getString(lastWakeupReason.getAndSet(newVal));
+            changed |= !previous.isEmpty() && !previous.equals(newVal);
             if (changed) {
-                postEvent(reason.toUpperCase(), true);
+                postEvent(reason.toUpperCase(Locale.ROOT), true);
             }
-            lastWakeupReason = newVal;
         }
         return changed;
     }
@@ -1244,7 +1648,7 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
 
     @Override
     public void publishState(String channelId, State value) {
-        String id = channelId.contains("$") ? substringBefore(channelId, "$") : channelId;
+        String id = stripDeprecatedSuffix(channelId);
         if (!stopping && isLinked(id)) {
             updateState(id, value);
             logger.debug("{}: Channel {} updated with {} (type {}).", thingName, channelId, value, value.getClass());
@@ -1258,7 +1662,38 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
 
     @Override
     public boolean updateChannel(String channelId, State value, boolean force) {
-        return !stopping && cache.updateChannel(channelId, value, force);
+        if (stopping) {
+            return false;
+        }
+        boolean updated = cache.updateChannel(channelId, value, force);
+
+        String replacementChannelId = ShellyChannelDefinitions.getReplacementChannelId(channelId);
+        if (replacementChannelId != null) {
+            warnDeprecatedChannel(channelId, replacementChannelId);
+            updated |= cache.updateChannel(replacementChannelId, value, force);
+        }
+
+        String replacementGroupId = ShellyChannelDefinitions.getReplacementGroupId(channelId);
+        if (replacementGroupId != null) {
+            warnDeprecatedChannel(channelId, replacementGroupId);
+            updated |= cache.updateChannel(replacementGroupId, value, force);
+        }
+
+        return updated;
+    }
+
+    private synchronized void warnDeprecatedChannel(String channelId, String replacementChannelId) {
+        String id = stripDeprecatedSuffix(channelId);
+        if (!isLinked(id)) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        Long lastWarning = deprecatedChannelWarnings.get(channelId);
+        if (lastWarning == null || now - lastWarning >= DEPRECATED_CHANNEL_WARNING_INTERVAL_MS) {
+            deprecatedChannelWarnings.put(channelId, now);
+            logger.warn("{}: Channel {} is deprecated and will be removed in a future release; use {} instead.",
+                    thingName, channelId, replacementChannelId);
+        }
     }
 
     @Override
@@ -1290,9 +1725,52 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
         if (channelsCreated) {
             return; // already done
         }
+        synchronized (channelLock) {
+            addMissingChannelDefinitions(dynChannels);
+        }
+    }
 
+    @Override
+    public boolean updateThingChannels(Map<String, Channel> channelUpdates, Map<String, Channel> newChannels) {
+        // WebSocket and poll threads both edit the Thing; read-modify-write of its channel list must not interleave
+        synchronized (channelLock) {
+            boolean updated = replaceChannelDefinitions(channelUpdates);
+            updated |= addMissingChannelDefinitions(newChannels);
+            return updated;
+        }
+    }
+
+    private boolean replaceChannelDefinitions(Map<String, Channel> channelUpdates) {
+        if (channelUpdates.isEmpty()) {
+            return false;
+        }
         try {
-            // Get subset of those channels that currently do not exist
+            ThingBuilder thingBuilder = editThing();
+            List<Channel> existingChannels = getThing().getChannels();
+            boolean changed = false;
+            for (Map.Entry<String, Channel> channelUpdate : channelUpdates.entrySet()) {
+                Channel oldChannel = ShellyChannelMigration.findChannel(existingChannels, channelUpdate.getKey());
+                if (oldChannel != null) {
+                    Channel newChannel = channelUpdate.getValue();
+                    logger.debug("{}: Updating channel {}", thingName, newChannel.getUID().getId());
+                    thingBuilder.withoutChannel(oldChannel.getUID());
+                    thingBuilder.withChannel(newChannel);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                updateThing(thingBuilder.build());
+                logger.debug("{}: Channel definitions updated", thingName);
+            }
+            return changed;
+        } catch (IllegalArgumentException e) {
+            logger.debug("{}: Unable to update channel definitions", thingName, e);
+        }
+        return false;
+    }
+
+    private boolean addMissingChannelDefinitions(Map<String, Channel> dynChannels) {
+        try {
             List<Channel> existingChannels = getThing().getChannels();
             for (Channel channel : existingChannels) {
                 String id = channel.getUID().getId();
@@ -1311,10 +1789,43 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
                 }
                 updateThing(thingBuilder.build());
                 logger.debug("{}: Channel definitions updated", thingName);
+                return true;
             }
         } catch (IllegalArgumentException e) {
             logger.debug("{}: Unable to update channel definitions", thingName, e);
         }
+        return false;
+    }
+
+    @Override
+    public boolean removeChannels(Set<String> channelIds) {
+        if (channelIds.isEmpty()) {
+            return false;
+        }
+        synchronized (channelLock) {
+            return removeChannelDefinitions(channelIds);
+        }
+    }
+
+    private boolean removeChannelDefinitions(Set<String> channelIds) {
+        try {
+            List<Channel> obsolete = getThing().getChannels().stream()
+                    .filter(channel -> channelIds.contains(channel.getUID().getId())).toList();
+            if (obsolete.isEmpty()) {
+                return false;
+            }
+            ThingBuilder thingBuilder = editThing();
+            for (Channel channel : obsolete) {
+                logger.debug("{}: Removing channel {}", thingName, channel.getUID().getId());
+                thingBuilder.withoutChannel(channel.getUID());
+            }
+            updateThing(thingBuilder.build());
+            logger.debug("{}: Channel definitions updated", thingName);
+            return true;
+        } catch (IllegalArgumentException e) {
+            logger.debug("{}: Unable to remove channel definitions", thingName, e);
+        }
+        return false;
     }
 
     @Override
@@ -1329,11 +1840,9 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
      * @param status the /status result
      */
     public void updateProperties(ShellyDeviceProfile profile, ShellySettingsStatus status) {
-        Map<String, Object> properties = fillDeviceProperties(profile);
-        properties.put(PROPERTY_SERVICE_NAME, config.serviceName);
+        Map<String, String> properties = fillDeviceProperties(profile);
         String deviceName = getString(profile.settings.name);
-        properties.put(PROPERTY_SERVICE_NAME, config.serviceName);
-        properties.put(PROPERTY_DEV_GEN, !profile.isGen2 ? "1" : "2");
+        properties.put(PROPERTY_SERVICE_NAME, apiConfig.getRealm());
         properties.put(PROPERTY_DEV_AUTH, getBool(profile.device.auth) ? "yes" : "no");
         if (!deviceName.isEmpty()) {
             properties.put(PROPERTY_DEV_NAME, deviceName);
@@ -1351,11 +1860,7 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
         }
         properties.put(PROPERTY_COIOTAUTO, String.valueOf(autoCoIoT));
 
-        Map<String, String> thingProperties = new TreeMap<>();
-        for (Map.Entry<String, Object> property : properties.entrySet()) {
-            thingProperties.put(property.getKey(), (String) property.getValue());
-        }
-        flushProperties(thingProperties);
+        flushProperties(properties);
     }
 
     /**
@@ -1367,24 +1872,23 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
     @Override
     public void updateProperties(String key, String value) {
         Map<String, String> thingProperties = editProperties();
-        if (thingProperties.containsKey(key)) {
-            thingProperties.replace(key, value);
-        } else {
-            thingProperties.put(key, value);
-        }
+        thingProperties.put(key, value);
         updateProperties(thingProperties);
         logger.trace("{}: Properties updated", thingName);
     }
 
+    @Override
+    public void removeProperty(String key) {
+        Map<String, String> thingProperties = editProperties();
+        if (thingProperties.remove(key) != null) {
+            updateProperties(thingProperties);
+            logger.trace("{}: Property {} removed", thingName, key);
+        }
+    }
+
     public void flushProperties(Map<String, String> propertyUpdates) {
         Map<String, String> thingProperties = editProperties();
-        for (Map.Entry<String, String> property : propertyUpdates.entrySet()) {
-            if (thingProperties.containsKey(property.getKey())) {
-                thingProperties.replace(property.getKey(), property.getValue());
-            } else {
-                thingProperties.put(property.getKey(), property.getValue());
-            }
-        }
+        thingProperties.putAll(propertyUpdates);
         updateProperties(thingProperties);
     }
 
@@ -1406,8 +1910,8 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
      * @param profile Property Map to full
      * @return a full property map
      */
-    public static Map<String, Object> fillDeviceProperties(ShellyDeviceProfile profile) {
-        Map<String, Object> properties = new TreeMap<>();
+    public static Map<String, String> fillDeviceProperties(ShellyDeviceProfile profile) {
+        Map<String, String> properties = new HashMap<>();
         properties.put(PROPERTY_VENDOR, VENDOR);
         if (profile.isInitialized()) {
             properties.put(PROPERTY_MODEL_ID, getString(profile.device.type));
@@ -1439,17 +1943,23 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
     @Override
     public ShellyDeviceProfile getProfile(boolean forceRefresh) throws ShellyApiException {
         try {
-            refreshSettings |= forceRefresh;
-            if (refreshSettings) {
-                profile = api.getDeviceProfile(thingType, null);
+            if (consumeRefreshSettings(forceRefresh)) {
+                profile = api.getDeviceProfile(thing.getThingTypeUID(), null);
+                profile.updateWatchdogPeriod();
                 if (!isThingOnline()) {
                     logger.debug("{}: Device profile re-initialized (thingType={})", thingName, thingType);
                 }
             }
-        } finally {
-            refreshSettings = false;
+        } catch (ShellyApiException | RuntimeException e) {
+            logger.debug("{}: Unable to initialize Device Profile", thingName, e);
         }
         return profile;
+    }
+
+    private synchronized boolean consumeRefreshSettings(boolean forceRefresh) {
+        boolean refresh = refreshSettings || forceRefresh;
+        refreshSettings = false;
+        return refresh;
     }
 
     @Override
@@ -1467,6 +1977,17 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
         return null;
     }
 
+    @Override
+    public void updateStateOptions(String group, String channel, Map<String, String> options) {
+        String channelId = mkChannelId(group, channel);
+        channelDefinitions.clearStateOptions(channelId);
+        options.forEach((value, label) -> channelDefinitions.addStateOption(channelId, value, label));
+        Channel ch = thing.getChannel(channelId);
+        if (ch != null) {
+            stateDescriptionProvider.notifyStateDescriptionUpdated(ch);
+        }
+    }
+
     protected ShellyDeviceProfile getDeviceProfile() {
         return profile;
     }
@@ -1476,13 +1997,13 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
         String triggerCh = mkChannelId(group, channel);
         logger.debug("{}: Send event {} to channel {}", thingName, triggerCh, payload);
         if (EVENT_TYPE_VIBRATION.contentEquals(payload)) {
-            if (vibrationFilter == 0) {
-                vibrationFilter = VIBRATION_FILTER_SEC / UPDATE_STATUS_INTERVAL_SECONDS + 1;
+            int filterCycles = VIBRATION_FILTER_SEC / UPDATE_STATUS_INTERVAL_SECONDS + 1;
+            if (vibrationFilter.compareAndSet(0, filterCycles)) {
                 logger.debug("{}: Duplicate vibration events will be absorbed for the next {} sec", thingName,
-                        vibrationFilter * UPDATE_STATUS_INTERVAL_SECONDS);
+                        filterCycles * UPDATE_STATUS_INTERVAL_SECONDS);
             } else {
                 logger.debug("{}: Vibration event absorbed, {} sec remaining", thingName,
-                        vibrationFilter * UPDATE_STATUS_INTERVAL_SECONDS);
+                        vibrationFilter.get() * UPDATE_STATUS_INTERVAL_SECONDS);
                 return;
             }
         }
@@ -1492,6 +2013,16 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
 
     public void stop() {
         logger.debug("{}: Shutting down", thingName);
+        cancelJobs();
+        Shelly1CoapHandler coap = this.coap;
+        if (coap != null) {
+            coap.stop();
+        }
+        api.close();
+        profile.initialized = false;
+    }
+
+    private synchronized void cancelJobs() {
         ScheduledFuture<?> job = this.initJob;
         if (job != null) {
             job.cancel(true);
@@ -1503,8 +2034,6 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
             statusJob = null;
             logger.debug("{}: Shelly statusJob stopped", thingName);
         }
-        api.close();
-        profile.initialized = false;
     }
 
     /**
@@ -1515,6 +2044,7 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
         logger.debug("{}: Stopping Thing", thingName);
         stopping = true;
         stop();
+        api.dispose(); // detach async callbacks, they would otherwise still reach this disposed handler
         super.dispose();
     }
 
@@ -1545,6 +2075,7 @@ public abstract class ShellyBaseHandler extends BaseThingHandler
     public void resetStats() {
         // reset statistics
         stats = new ShellyDeviceStats();
+        api.resetTimeoutCounters();
     }
 
     @Override

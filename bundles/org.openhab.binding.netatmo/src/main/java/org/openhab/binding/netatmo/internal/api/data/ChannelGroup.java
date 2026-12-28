@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -42,6 +42,8 @@ import org.openhab.binding.netatmo.internal.providers.NetatmoThingTypeProvider;
 @NonNullByDefault
 public class ChannelGroup {
     public static final ChannelGroup SIGNAL = new ChannelGroup(SignalChannelHelper.class, GROUP_SIGNAL);
+    public static final ChannelGroup SIGNAL_EXT = new ChannelGroup(SignalChannelHelper.class,
+            GROUP_TYPE_SIGNAL_EXTENDED);
     public static final ChannelGroup EVENT = new ChannelGroup(EventChannelHelper.class, GROUP_LAST_EVENT);
     public static final ChannelGroup MEASURE = new ChannelGroup(MeasuresChannelHelper.class);
     public static final ChannelGroup BATTERY = new ChannelGroup(BatteryChannelHelper.class, GROUP_BATTERY);
@@ -90,7 +92,7 @@ public class ChannelGroup {
                     groupTypes.stream().map(NetatmoThingTypeProvider::toGroupName).collect(Collectors.toSet()));
         } catch (ReflectiveOperationException e) {
             throw new IllegalArgumentException(
-                    "Error creating or initializing helper class : %s".formatted(e.getMessage()));
+                    "Error creating or initializing helper class: %s".formatted(e.getMessage()));
         }
     }
 }

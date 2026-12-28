@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,77 +12,110 @@
  */
 package org.openhab.binding.shelly.internal.api2;
 
+import static org.openhab.binding.shelly.internal.ShellyBindingConstants.SHELLY_API_TIMEOUT_MS;
 import static org.openhab.binding.shelly.internal.api2.Shelly2ApiJsonDTO.*;
+import static org.openhab.binding.shelly.internal.api2.dto.ShellyBluJsonDTO.*;
+import static org.openhab.binding.shelly.internal.discovery.ShellyThingCreator.addBluThing;
 import static org.openhab.binding.shelly.internal.util.ShellyUtils.*;
 
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URI;
-import java.util.concurrent.CountDownLatch;
-
-import javax.ws.rs.core.HttpHeaders;
+import java.net.URISyntaxException;
+import java.nio.ByteBuffer;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.websocket.api.Callback;
 import org.eclipse.jetty.websocket.api.Session;
 import org.eclipse.jetty.websocket.api.StatusCode;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketClose;
-import org.eclipse.jetty.websocket.api.annotations.OnWebSocketConnect;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketError;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketMessage;
+import org.eclipse.jetty.websocket.api.annotations.OnWebSocketOpen;
+import org.eclipse.jetty.websocket.api.annotations.OnWebSocketPong;
 import org.eclipse.jetty.websocket.api.annotations.WebSocket;
 import org.eclipse.jetty.websocket.client.ClientUpgradeRequest;
 import org.eclipse.jetty.websocket.client.WebSocketClient;
 import org.openhab.binding.shelly.internal.api.ShellyApiException;
-import org.openhab.binding.shelly.internal.api1.Shelly1HttpApi;
 import org.openhab.binding.shelly.internal.api2.Shelly2ApiJsonDTO.Shelly2NotifyEvent;
+import org.openhab.binding.shelly.internal.api2.Shelly2ApiJsonDTO.Shelly2NotifyEventData;
 import org.openhab.binding.shelly.internal.api2.Shelly2ApiJsonDTO.Shelly2RpcBaseMessage;
 import org.openhab.binding.shelly.internal.api2.Shelly2ApiJsonDTO.Shelly2RpcNotifyEvent;
 import org.openhab.binding.shelly.internal.api2.Shelly2ApiJsonDTO.Shelly2RpcNotifyStatus;
-import org.openhab.binding.shelly.internal.handler.ShellyBluSensorHandler;
 import org.openhab.binding.shelly.internal.handler.ShellyThingInterface;
 import org.openhab.binding.shelly.internal.handler.ShellyThingTable;
+import org.openhab.core.io.net.http.WebSocketFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.google.gson.Gson;
 
+import jakarta.ws.rs.core.HttpHeaders;
+
 /**
- * {@link Shelly1HttpApi} wraps the Shelly REST API and provides various low level function to access the device api
- * (not
- * cloud api).
- *
  * @author Markus Michels - Initial contribution
  */
 @NonNullByDefault
-@WebSocket(maxIdleTime = Integer.MAX_VALUE)
-public class Shelly2RpcSocket {
+@WebSocket
+public class Shelly2RpcSocket implements Callback {
+    static final int MAX_IDLE_TIME_MS = 7 * 60 * 1000;
+    private static final long PING_TASK_FREQUENCY_MIN = 2; // = 3 ping before timeout
+    private static final AtomicLong CONNECTION_IDS = new AtomicLong();
+    private static final long CURRENT_CONNECTION = 0;
     private final Logger logger = LoggerFactory.getLogger(Shelly2RpcSocket.class);
     private final Gson gson = new Gson();
 
-    private String thingName = "";
-    private String deviceIp = "";
-    private boolean inbound = false;
-    private CountDownLatch connectLatch = new CountDownLatch(1);
+    private volatile String thingName = "";
+    private volatile @Nullable InetSocketAddress deviceSocketAddr;
+    private final boolean inbound;
+    private final ShellyThingTable thingTable;
 
+    // All access must be guarded by "this"
     private @Nullable Session session;
-    private @Nullable Shelly2RpctInterface websocketHandler;
-    private WebSocketClient client = new WebSocketClient();
-    private @Nullable ShellyThingTable thingTable;
 
-    public Shelly2RpcSocket() {
-    }
+    // All access must be guarded by "this"
+    private final List<String> sendQueue = new ArrayList<>();
+
+    // All access must be guarded by "this"
+    private @Nullable Shelly2RpctInterface websocketHandler;
+
+    // All access must be guarded by "this"
+    private boolean disposed = false;
+
+    // All access must be guarded by "this"; unique across sockets, so a replaced socket's id never matches
+    private long connectionId = CONNECTION_IDS.incrementAndGet();
+
+    private final WebSocketClient client;
+    private final ScheduledExecutorService scheduler;
+
+    // All access must be guarded by "this"
+    private @Nullable ScheduledFuture<?> pingTask;
 
     /**
      * Regular constructor for Thing and Discover handler
      *
-     * @param thingName Thing/Service name
-     * @param thingTable
-     * @param deviceIp IP address for the device
+     * @param thingName Thing/Service name.
+     * @param thingTable the {@link ShellyThingTable}.
+     * @param deviceSocketAddr IP address for the device.
+     * @param scheduler the {@link ScheduledExecutorService} to use for scheduling.
      */
-    public Shelly2RpcSocket(String thingName, @Nullable ShellyThingTable thingTable, String deviceIp) {
+    public Shelly2RpcSocket(String thingName, ShellyThingTable thingTable, InetSocketAddress deviceSocketAddr,
+            WebSocketClient webSocketClient, ScheduledExecutorService scheduler) {
         this.thingName = thingName;
-        this.deviceIp = deviceIp;
+        this.deviceSocketAddr = deviceSocketAddr;
         this.thingTable = thingTable;
+        this.client = webSocketClient;
+        this.scheduler = scheduler;
+        inbound = false;
     }
 
     /**
@@ -91,9 +124,12 @@ public class Shelly2RpcSocket {
      * @param thingTable
      * @param inbound
      */
-    public Shelly2RpcSocket(ShellyThingTable thingTable, boolean inbound) {
+    public Shelly2RpcSocket(ShellyThingTable thingTable, boolean inbound, WebSocketClient webSocketClient,
+            ScheduledExecutorService scheduler) {
         this.thingTable = thingTable;
         this.inbound = inbound;
+        this.client = webSocketClient;
+        this.scheduler = scheduler;
     }
 
     /**
@@ -101,152 +137,278 @@ public class Shelly2RpcSocket {
      *
      * @param interfacehandler
      */
-    public void addMessageHandler(Shelly2RpctInterface interfacehandler) {
+    public synchronized void addMessageHandler(Shelly2RpctInterface interfacehandler) {
         this.websocketHandler = interfacehandler;
     }
 
     /**
-     * Connect outbound Web Socket
+     * Connect outbound Web Socket.
      *
      * @throws ShellyApiException
+     *             NOTE: sendQueue is NOT preserved across reconnects; it is cleared on any disconnect/close/error.
      */
     public void connect() throws ShellyApiException {
+        InetSocketAddress socketAddr = this.deviceSocketAddr;
+        InetAddress inetAddr;
+        if (socketAddr == null || (inetAddr = socketAddr.getAddress()) == null) {
+            throw new ShellyApiException(thingName + ": Device IP not set");
+        }
+        String ipAddr = inetAddr.getHostAddress();
+
+        // Prepare connect
+        int port = socketAddr.getPort();
+        String hostHeader = port > 0 ? ipAddr + ":" + port : ipAddr;
+        URI uri;
         try {
-            disconnect(); // for safety
+            uri = new URI("ws://" + hostHeader + SHELLYRPC_ENDPOINT);
+        } catch (URISyntaxException e) {
+            throw new ShellyApiException("Invalid URI: " + e.getMessage(), e);
+        }
+        ClientUpgradeRequest request = new ClientUpgradeRequest();
+        request.setHeader(HttpHeaders.HOST, hostHeader);
+        request.setHeader("Origin", "http://" + hostHeader);
+        request.setHeader("Pragma", "no-cache");
+        request.setHeader("Cache-Control", "no-cache");
 
-            URI uri = new URI("ws://" + deviceIp + SHELLYRPC_ENDPOINT);
-            ClientUpgradeRequest request = new ClientUpgradeRequest();
-            request.setHeader(HttpHeaders.HOST, deviceIp);
-            request.setHeader("Origin", "http://" + deviceIp);
-            request.setHeader("Pragma", "no-cache");
-            request.setHeader("Cache-Control", "no-cache");
-
+        if (logger.isDebugEnabled()) {
             logger.debug("{}: Connect WebSocket, URI={}", thingName, uri);
-            client = new WebSocketClient();
-            connectLatch = new CountDownLatch(1);
-            client.start();
-            client.setConnectTimeout(5000);
-            client.setStopTimeout(0);
-            client.connect(this, uri, request);
-        } catch (Exception e) {
-            throw new ShellyApiException("Unable to initialize WebSocket", e);
+        }
+
+        // Start connecting the WebSocket session (result will be passed to onConnect()/onError())
+        synchronized (this) {
+            if (disposed) {
+                throw new ShellyApiException(thingName + ": WebSocket was disposed, connect rejected");
+            }
+            disconnect(); // for safety
+            connectionId = CONNECTION_IDS.incrementAndGet();
+
+            try {
+                // Connect async
+                client.connect(new ConnectAttempt(connectionId), uri, request);
+            } catch (RuntimeException | IOException e) {
+                // Keep this if your Jetty version still declares IOException on start()/connect path
+                throw new ShellyApiException("Failed to connect WebSocket: " + e.getMessage(), e);
+            }
         }
     }
 
     /**
-     * Web Socket is connected, lookup thing and create connectLatch to synchronize first sendMessage()
+     * Web Socket is connected, get thing handler and send already queued messages.
      *
      * @param session Newly created WebSocket connection
      */
-    @OnWebSocketConnect
+    @OnWebSocketOpen
     public void onConnect(Session session) {
-        try {
-            if (session.getRemoteAddress() == null) {
-                logger.debug("{}: Invalid inbound WebSocket connect", thingName);
-                session.close(StatusCode.ABNORMAL, "Invalid remote IP");
-                return;
-            }
-            this.session = session;
-            if (deviceIp.isEmpty()) {
-                // This is the inbound event web socket
-                deviceIp = session.getRemoteAddress().getAddress().getHostAddress();
-            }
-            if (websocketHandler == null) {
-                if (thingTable != null) {
-                    ShellyThingInterface thing = thingTable.getThing(deviceIp);
-                    Shelly2ApiRpc api = (Shelly2ApiRpc) thing.getApi();
-                    websocketHandler = api.getRpcHandler();
-                }
-            }
-            connectLatch.countDown();
+        onConnect(session, CURRENT_CONNECTION);
+    }
 
-            logger.debug("{}: WebSocket connected {}<-{}, Idle Timeout={}", thingName, session.getLocalAddress(),
-                    session.getRemoteAddress(), session.getIdleTimeout());
-            if (websocketHandler != null) {
-                websocketHandler.onConnect(deviceIp, true);
-                return;
+    private void onConnect(Session session, long attemptId) {
+        if (session.getRemoteSocketAddress() == null) {
+            if (logger.isDebugEnabled()) {
+                logger.debug("{}: Invalid inbound WebSocket connect (invalid remote ip)", thingName);
             }
-        } catch (IllegalArgumentException e) { // unknown thing
-            // debug is below
+            session.close(StatusCode.ABNORMAL, "Invalid remote IP", Callback.NOOP);
+            return;
+        }
+        // Jetty 12 no longer takes the idle timeout from the @WebSocket annotation
+        session.setIdleTimeout(Duration.ofMillis(MAX_IDLE_TIME_MS));
+
+        if (isDisposed()) {
+            closeDisposedSession(session);
+            return;
         }
 
-        if (websocketHandler == null && thingTable != null) {
-            logger.debug("Rpc: Unable to handle connection from {} (unknown/disabled thing), closing socket", deviceIp);
-            session.close(StatusCode.SHUTDOWN, "Thing not active");
+        InetSocketAddress socketAddr = this.deviceSocketAddr;
+        if (socketAddr == null) {
+            // This is the inbound event web socket
+            this.deviceSocketAddr = socketAddr = (InetSocketAddress) session.getRemoteSocketAddress();
+        }
+
+        // It's a bit wasteful to retrieve the ThingInterface even if we already have a handler, but we can't call
+        // thingTable.getThing() while holding a lock safely, which is why it's done "in case it's needed" before
+        // the lock is acquired.
+        ShellyThingInterface thing;
+        try {
+            thing = thingTable.getThing(socketAddr);
+            thingName = thing.getThingName();
+        } catch (IllegalArgumentException e) { // unknown thing
+            logger.debug("{}: Inbound connection request from {}, but unknown/disabled thing - {}, closing socket",
+                    thingName, socketAddr, e.getMessage());
+            session.close(StatusCode.SHUTDOWN, "Thing not active", Callback.NOOP);
+            return;
+        }
+
+        @Nullable
+        Shelly2RpctInterface handler;
+        List<String> queue = null;
+        boolean replaced;
+        synchronized (this) {
+            replaced = isReplacedAttempt(attemptId);
+            handler = disposed || replaced ? null : websocketHandler;
+            if (handler == null && !disposed && !replaced && thing.getApi() instanceof Shelly2ApiRpc api) {
+                handler = api.getRpcHandler();
+                websocketHandler = handler;
+            }
+            if (handler != null) {
+                this.session = session;
+
+                if (!sendQueue.isEmpty()) {
+                    queue = List.copyOf(sendQueue);
+                    sendQueue.clear();
+                }
+
+                // keep atomic with the disposed check, or a racing dispose() won't cancel this task
+                startPing(session);
+            }
+        }
+
+        if (replaced) {
+            logger.debug("{}: WebSocket connect of a replaced attempt completed, closing session", thingName);
+            session.close(StatusCode.NORMAL, "Connection replaced", Callback.NOOP);
+            return;
+        }
+        if (handler == null) {
+            // dispose() came in while this connect was being processed, or the Thing has no RPC API
+            closeDisposedSession(session);
+            return;
+        }
+
+        if (logger.isDebugEnabled()) {
+            logger.debug("{}: WebSocket connected {}<-{}, Idle Timeout={}", thingName, session.getLocalSocketAddress(),
+                    session.getRemoteSocketAddress(), session.getIdleTimeout());
+        }
+        handler.onConnect(socketAddr, true);
+
+        if (queue != null) {
+            if (logger.isDebugEnabled()) {
+                logger.debug("{}: Sending {} queued RPC request{}", thingName, queue.size(),
+                        queue.size() > 1 ? "s" : "");
+            }
+            for (String msg : queue) {
+                session.sendText(msg, this);
+            }
         }
     }
 
     /**
-     * Send request over WebSocket
+     * Send request over WebSocket.
+     * Queueing policy (simple):
+     * - If not connected: enqueue and return.
+     * - If connected: flush queued snapshot (if any), then send this message.
+     * - If send fails: this is an error; do NOT requeue.
      *
      * @param str API request message
-     * @throws ShellyApiException
      */
-    @SuppressWarnings("null")
-    public void sendMessage(String str) throws ShellyApiException {
-        if (session != null) {
-            try {
-                connectLatch.await();
-                session.getRemote().sendString(str);
+    public void sendMessage(String str) {
+        Session session;
+        List<String> queue = null;
+        synchronized (this) {
+            session = this.session;
+
+            if (session == null || !session.isOpen()) {
+                this.sendQueue.add(str);
+                if (logger.isTraceEnabled()) {
+                    logger.trace("{}: Queued RPC request (no open session): {}", thingName, str);
+                } else if (logger.isDebugEnabled()) {
+                    logger.debug("{}: Queued RPC request (no open session)", thingName);
+                }
                 return;
-            } catch (IOException | InterruptedException e) {
-                throw new ShellyApiException("Error RpcSend failed", e);
+            }
+
+            if (!this.sendQueue.isEmpty()) {
+                queue = List.copyOf(this.sendQueue);
+                this.sendQueue.clear();
             }
         }
-        throw new ShellyApiException("Unable to send API request (No Rpc session)");
+
+        if (queue != null) {
+            if (logger.isDebugEnabled()) {
+                logger.debug("{}: Sending {} queued API request{}", thingName, queue.size(),
+                        queue.size() > 1 ? "s" : "");
+            }
+            for (String queued : queue) {
+                session.sendText(queued, this);
+            }
+        }
+
+        if (logger.isTraceEnabled()) {
+            logger.trace("{}: Sending RPC message {}", thingName, str);
+        }
+        session.sendText(str, this);
     }
 
     /**
-     * Close WebSocket session
+     * Close WebSocket session and clean up.
+     * <p>
+     * Clears {@code sendQueue} (NOT preserved across reconnects).
      */
     public void disconnect() {
-        try {
-            if (session != null) {
-                Session s = session;
-                if (s.isOpen()) {
-                    logger.debug("{}: Disconnecting WebSocket ({} -> {})", thingName, s.getLocalAddress(),
-                            s.getRemoteAddress());
-                }
-                s.disconnect();
-                s.close(StatusCode.NORMAL, "Socket closed");
-                session = null;
+        Session session;
+        synchronized (this) {
+            stopPing();
+            session = this.session;
+            cleanup();// set session=null, clear send queue
+        }
+        if (session != null && session.isOpen()) {
+            if (logger.isTraceEnabled()) {
+                logger.trace("{}: Closing WebSocket session ({} -> {})", thingName, session.getLocalSocketAddress(),
+                        session.getRemoteSocketAddress());
             }
-        } catch (Exception e) {
-            if (e.getCause() instanceof InterruptedException) {
-                logger.debug("{}: Unable to close socket - interrupted", thingName); // e.g. device was rebooted
-            } else {
-                logger.debug("{}: Unable to close socket", thingName, e);
-            }
-        } finally {
-            // make sure client is stopped / thread terminates / socket resource is free up
-            try {
-                client.stop();
-            } catch (Exception e) {
-                logger.debug("{}: Unable to close Web Socket", thingName, e);
-            }
+            session.close(StatusCode.NORMAL, "Socket closed", Callback.NOOP);
         }
     }
 
     /**
-     * Inbound WebSocket message
+     * Detach the socket from its message handler for good and close the session.
+     * <p>
+     * Jetty delivers connect, close and error callbacks asynchronously on its own threads, so they can still arrive
+     * after {@link #disconnect()} has returned. Dropping the handler first makes sure that a socket which is torn
+     * down while the Thing is being disposed can no longer report anything to a handler which no longer exists.
+     */
+    public void dispose() {
+        synchronized (this) {
+            disposed = true;
+            websocketHandler = null;
+        }
+        disconnect();
+    }
+
+    private synchronized boolean isDisposed() {
+        return disposed;
+    }
+
+    private void closeDisposedSession(Session session) {
+        logger.debug("{}: WebSocket connected after the Thing was disposed, closing session", thingName);
+        session.close(StatusCode.SHUTDOWN, "Thing disposed", Callback.NOOP);
+    }
+
+    /**
+     * Process Inbound WebSocket message
      *
-     * @param session WebSpcket session
-     * @param receivedMessage Textial API message
+     * @param session WebSocket session
+     * @param receivedMessage Textual API message
      */
     @OnWebSocketMessage
-    public void onText(Session session, String receivedMessage) {
+    public void onMessage(Session session, String receivedMessage) {
+        Shelly2RpctInterface handler;
+        synchronized (this) {
+            handler = websocketHandler;
+        }
         try {
-            Shelly2RpctInterface handler = websocketHandler;
             Shelly2RpcBaseMessage message = fromJson(gson, receivedMessage, Shelly2RpcBaseMessage.class);
-            logger.trace("{}: Inbound Rpc message: {}", thingName, receivedMessage);
+            if (logger.isTraceEnabled()) {
+                logger.trace("{}: Inbound RPC message: {}", thingName, receivedMessage);
+            }
             if (handler != null) {
                 if (thingName.isEmpty()) {
                     thingName = getString(message.src);
                 }
-                if (message.method == null) {
-                    message.method = SHELLYRPC_METHOD_NOTIFYFULLSTATUS;
+                String method = message.method;
+                if (method == null) {
+                    method = SHELLYRPC_METHOD_NOTIFYFULLSTATUS;
+                    message.method = method;
                 }
-                switch (getString(message.method)) {
+                switch (method) {
                     case SHELLYRPC_METHOD_NOTIFYSTATUS:
                     case SHELLYRPC_METHOD_NOTIFYFULLSTATUS:
                         Shelly2RpcNotifyStatus status = fromJson(gson, receivedMessage, Shelly2RpcNotifyStatus.class);
@@ -258,90 +420,317 @@ public class Shelly2RpcSocket {
                     case SHELLYRPC_METHOD_NOTIFYEVENT:
                         Shelly2RpcNotifyEvent events = fromJson(gson, receivedMessage, Shelly2RpcNotifyEvent.class);
                         events.src = message.src;
-                        if (events.params == null || events.params.events == null) {
+                        Shelly2NotifyEventData eventParams = events.params;
+                        ArrayList<Shelly2NotifyEvent> notifyEvents = eventParams != null ? eventParams.events : null;
+                        if (notifyEvents == null) {
                             logger.debug("{}: Malformed event data: {}", thingName, receivedMessage);
                         } else {
-                            for (Shelly2NotifyEvent e : events.params.events) {
+                            boolean hasRegularEvent = false;
+                            for (Shelly2NotifyEvent e : notifyEvents) {
                                 if (getString(e.event).startsWith(SHELLY2_EVENT_BLUPREFIX)) {
-                                    String address = getString(e.data.addr).replace(":", "");
-                                    if (thingTable != null && thingTable.findThing(address) != null) {
-                                        if (thingTable != null) { // known device
-                                            ShellyThingInterface thing = thingTable.getThing(address);
-                                            Shelly2ApiRpc api = (Shelly2ApiRpc) thing.getApi();
-                                            handler = api.getRpcHandler();
-                                            handler.onNotifyEvent(
-                                                    fromJson(gson, receivedMessage, Shelly2RpcNotifyEvent.class));
-                                        }
-                                    } else { // new device
-                                        if (e.event.equals(SHELLY2_EVENT_BLUSCAN)) {
-                                            ShellyBluSensorHandler.addBluThing(message.src, e, thingTable);
+                                    Shelly2NotifyBluEventData blu = e.getBluData(gson);
+                                    String address = getString(blu != null ? blu.addr : "").replace(":", "");
+                                    ShellyThingInterface bluThing = thingTable.findThing(address);
+                                    if (bluThing != null) {
+                                        // known device — route to the BLU thing's own handler
+                                        if (bluThing.getApi() instanceof Shelly2ApiRpc bluApi) {
+                                            bluApi.getRpcHandler().onNotifyEvent(receivedMessage);
                                         } else {
-                                            logger.debug("{}: NotifyEvent {} for unknown device {}", message.src,
-                                                    e.event, e.data.name);
+                                            logger.debug("{}: BLU thing {} has unexpected API type, skipping event",
+                                                    thingName, address);
+                                        }
+                                    } else if (blu == null) {
+                                        logger.debug("{}: NotifyEvent {} with no BLU data, ignoring", message.src,
+                                                e.event);
+                                    } else {
+                                        // new device
+                                        if (SHELLY2_EVENT_BLUSCAN.equals(e.event)) {
+                                            addBluThing(getString(message.src), blu, thingTable);
+                                        } else {
+                                            logger.debug(
+                                                    "{}: NotifyEvent {} for unknown BLU device {} or Thing in Inbox",
+                                                    message.src, e.event, blu.addr);
                                         }
                                     }
+                                } else if (SHELLY2_EVENT_BLE_SCAN_RESULT.equals(e.event)) {
+                                    logger.trace("{}: Ignoring {} event from non-BLU BLE scanner", thingName, e.event);
                                 } else {
-                                    handler.onNotifyEvent(fromJson(gson, receivedMessage, Shelly2RpcNotifyEvent.class));
+                                    hasRegularEvent = true;
                                 }
+                            }
+                            if (hasRegularEvent) {
+                                handler.onNotifyEvent(receivedMessage);
                             }
                         }
                         break;
                     default:
-                        handler.onMessage(receivedMessage);
+                        logger.warn("{}: WS Event with unknown method received: {}", thingName, message.method);
                 }
             } else {
-                logger.debug("{}: No Rpc listener registered for device {}, skip message: {}", thingName,
-                        getString(message.src), receivedMessage);
+                if (logger.isDebugEnabled()) {
+                    logger.debug("{}: No RPC listener registered for device {}, skip message: {}", thingName,
+                            getString(message.src), receivedMessage);
+                }
             }
         } catch (ShellyApiException | IllegalArgumentException e) {
             logger.debug("{}: Unable to process Rpc message ({}): {}", thingName, e.getMessage(), receivedMessage);
-        } catch (NullPointerException e) {
-            logger.debug("{}: Unable to process Rpc message: {}", thingName, receivedMessage, e);
+        } catch (RuntimeException e) {
+            // escaping to Jetty would close the session and take the Thing offline for a single bad message
+            logger.warn("{}: Unexpected error processing Rpc message: {}", thingName, receivedMessage, e);
         }
     }
 
-    public boolean isConnected() {
+    public synchronized boolean isConnected() {
+        Session session = this.session;
         return session != null && session.isOpen();
     }
 
-    public boolean isInbound() {
-        return inbound;
-    }
-
     /**
-     * Web Socket closed, notify thing handler
+     * WebSocket closed, notify thing handler (close initiated by the binding)
      *
      * @param statusCode StatusCode
      * @param reason Textual reason
      */
     @OnWebSocketClose
-    public void onClose(int statusCode, String reason) {
-        if (statusCode != StatusCode.NORMAL) {
-            logger.trace("{}: Rpc connection closed: {} - {}", thingName, statusCode, getString(reason));
+    public void onClose(@Nullable Session session, int statusCode, String reason) {
+        onClose(session, statusCode, reason, CURRENT_CONNECTION);
+    }
+
+    private void onClose(@Nullable Session session, int statusCode, String reason, long attemptId) {
+        if (statusCode != StatusCode.NORMAL && logger.isTraceEnabled()) {
+            logger.trace("{}: RPC connection closed abnormally: {} - {}", thingName, statusCode, getString(reason));
         }
-        if (inbound) {
-            // Ignore disconnect: Device establishes the socket, sends NotifyxFullStatus and disconnects
-            return;
+
+        Shelly2RpctInterface handler;
+        long closedConnectionId;
+        synchronized (this) {
+            if (isStaleSession(session) || isReplacedAttempt(attemptId)) {
+                logger.trace("{}: Ignore close of a replaced WebSocket session", thingName);
+                return;
+            }
+            stopPing();
+            handler = this.websocketHandler;
+            closedConnectionId = connectionId;
+
+            // set session=null, clear send queue
+            // this also prevents another socket closed issued by thingOffline()->api-close()->close()
+            cleanup();
         }
-        disconnect();
-        if (websocketHandler != null) {
-            websocketHandler.onClose(statusCode, reason);
+
+        if (handler != null) {
+            handler.onClose(closedConnectionId, inbound, statusCode, reason);
         }
     }
 
     /**
-     * WebSocket error handler
+     * Callback for WebSocket error (disconnect initiated by remote).
      *
      * @param cause WebSocket error/Exception
      */
     @OnWebSocketError
-    public void onError(Throwable cause) {
+    public void onError(@Nullable Session session, Throwable cause) {
+        onError(session, cause, CURRENT_CONNECTION);
+    }
+
+    private void onError(@Nullable Session session, Throwable cause, long attemptId) {
+        Shelly2RpctInterface websocketHandler;
+        long failedConnectionId;
+        synchronized (this) {
+            if (isStaleSession(session) || isReplacedAttempt(attemptId)) {
+                logger.trace("{}: Ignore error of a replaced WebSocket session: {}", thingName, cause.getMessage());
+                return;
+            }
+            stopPing();
+            websocketHandler = this.websocketHandler;
+            failedConnectionId = connectionId;
+
+            // set session=null, clear send queue
+            // this also prevents another socket closed issued by thingOffline()->api-close()->close()
+            cleanup();
+        }
+
         if (inbound) {
             // Ignore disconnect: Device establishes the socket, sends NotifyxFullStatus and disconnects
             return;
         }
         if (websocketHandler != null) {
-            websocketHandler.onError(cause);
+            websocketHandler.onError(failedConnectionId, cause);
+        }
+    }
+
+    /**
+     * A reconnect started after a close/error was reported assigns a new id, so the late callback can be recognized
+     * and must not tear down the replacement connection.
+     */
+    public synchronized boolean isCurrentConnection(long connectionId) {
+        return this.connectionId == connectionId;
+    }
+
+    /**
+     * Jetty reports close/error of a previous session asynchronously, possibly after a reconnect already released it
+     * or installed a new one; tearing down for it would drop the requests queued for, or the connection of, the new
+     * session.
+     */
+    private boolean isStaleSession(@Nullable Session callbackSession) {
+        return callbackSession != null && !callbackSession.equals(this.session);
+    }
+
+    /**
+     * A connect attempt can still fail or complete after a newer attempt was started, Jetty then reports it without
+     * a session, so only the attempt's own id tells whether it is still the current one.
+     */
+    private boolean isReplacedAttempt(long attemptId) {
+        return attemptId != CURRENT_CONNECTION && attemptId != connectionId;
+    }
+
+    /**
+     * Endpoint of a single outbound connect attempt, passing its callbacks on together with the attempt's id.
+     */
+    @WebSocket
+    public class ConnectAttempt {
+        private final long attemptId;
+
+        ConnectAttempt(long attemptId) {
+            this.attemptId = attemptId;
+        }
+
+        @OnWebSocketOpen
+        public void onConnect(Session session) {
+            Shelly2RpcSocket.this.onConnect(session, attemptId);
+        }
+
+        @OnWebSocketMessage
+        public void onMessage(Session session, String receivedMessage) {
+            Shelly2RpcSocket.this.onMessage(session, receivedMessage);
+        }
+
+        @OnWebSocketClose
+        public void onClose(@Nullable Session session, int statusCode, String reason) {
+            Shelly2RpcSocket.this.onClose(session, statusCode, reason, attemptId);
+        }
+
+        @OnWebSocketError
+        public void onError(@Nullable Session session, Throwable cause) {
+            Shelly2RpcSocket.this.onError(session, cause, attemptId);
+        }
+
+        @OnWebSocketPong
+        public void onPong(ByteBuffer payload) {
+            Shelly2RpcSocket.this.onPong(payload);
+        }
+    }
+
+    private void startPing(Session session) {
+        ScheduledFuture<?> oldTask;
+        synchronized (this) {
+            oldTask = this.pingTask;
+            this.pingTask = scheduler.scheduleWithFixedDelay(new PingTask(session), PING_TASK_FREQUENCY_MIN,
+                    PING_TASK_FREQUENCY_MIN, TimeUnit.MINUTES);
+        }
+        if (oldTask != null) {
+            oldTask.cancel(false);
+        }
+    }
+
+    private void stopPing() {
+        ScheduledFuture<?> oldTask;
+        synchronized (this) {
+            oldTask = this.pingTask;
+            this.pingTask = null;
+        }
+        if (oldTask != null) {
+            oldTask.cancel(false);
+        }
+    }
+
+    @OnWebSocketPong
+    public void onPong(ByteBuffer payload) {
+        if (logger.isTraceEnabled()) {
+            logger.trace("{}: WebSocket PONG received", thingName);
+        }
+        Shelly2RpctInterface websocketHandler;
+        synchronized (this) {
+            websocketHandler = this.websocketHandler;
+        }
+        if (websocketHandler != null) {
+            websocketHandler.onPong();
+        }
+    }
+
+    /**
+     * Clears session and drops queued messages.
+     * Must only be called when session has been/is being closed one way or another.
+     */
+    private void cleanup() {
+        int qLength;
+        synchronized (this) {
+            this.session = null;
+
+            qLength = sendQueue.size();
+            sendQueue.clear();
+        }
+        if (logger.isDebugEnabled() && qLength > 0) {
+            logger.debug("{}: {} queued RPC message{} dropped, because the socket was closed", thingName, qLength,
+                    qLength != 1 ? "s were" : " was");
+        }
+    }
+
+    /**
+     * Asynchronous write completed with error
+     */
+    @Override
+    public void fail(@Nullable Throwable x) {
+        if (logger.isDebugEnabled()) {
+            if (x == null) {
+                logger.debug("{}: Sending RPC Message failed", thingName);
+            } else {
+                logger.debug("{}: Sending RPC Message failed: {}", thingName, x.getMessage(), x);
+            }
+        }
+    }
+
+    /**
+     * Asynchronous write completed with success
+     */
+    @Override
+    public void succeed() {
+        // Nothing to do
+    }
+
+    /**
+     * Create and configures a new {@link WebSocketClient}.
+     *
+     * @param webSocketFactory the {@link WebSocketFactory} to use to create the new client instance.
+     * @param consumerName the name for identifying the consumer in the Jetty thread pool.
+     *            Must be between 4 and 20 characters long and must contain only the following characters [a-zA-Z0-9-_]
+     */
+    public static WebSocketClient createWebSocketClient(WebSocketFactory webSocketFactory, String consumerName) {
+        WebSocketClient client = webSocketFactory.createWebSocketClient(consumerName);
+        client.setConnectTimeout(SHELLY_API_TIMEOUT_MS);
+        client.setStopTimeout(1000);
+        return client;
+    }
+
+    private class PingTask implements Runnable {
+
+        private final Session session;
+
+        public PingTask(Session session) {
+            this.session = session;
+        }
+
+        @Override
+        public void run() {
+            if (session.isOpen()) {
+                InetSocketAddress remoteAddr = (InetSocketAddress) session.getRemoteSocketAddress();
+                if (logger.isTraceEnabled()) {
+                    logger.trace("Sending WebSocket ping to {}",
+                            remoteAddr != null ? remoteAddr.getHostString() : "unknown");
+                }
+                session.sendPing(ByteBuffer.allocate(0), Callback.from(() -> {
+                }, e -> logger.debug("Failed to send WebSocket ping to {}: {}",
+                        remoteAddr != null ? remoteAddr.getHostString() : "unknown", e.getMessage())));
+            }
         }
     }
 }

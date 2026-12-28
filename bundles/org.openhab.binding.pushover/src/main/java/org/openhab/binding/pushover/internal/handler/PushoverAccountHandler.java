@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -70,20 +70,18 @@ public class PushoverAccountHandler extends BaseThingHandler {
         boolean configValid = true;
         final String apikey = config.apikey;
         if (apikey == null || apikey.isBlank()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    TEXT_OFFLINE_CONF_ERROR_MISSING_APIKEY);
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, TEXT_OFFLINE_CONF_ERROR_MISSING_APIKEY);
             configValid = false;
         }
         final String user = config.user;
         if (user == null || user.isBlank()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    TEXT_OFFLINE_CONF_ERROR_MISSING_USER);
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, TEXT_OFFLINE_CONF_ERROR_MISSING_USER);
             configValid = false;
         }
 
         if (configValid) {
             updateStatus(ThingStatus.UNKNOWN);
-
+            httpClient.setIdleTimeout(config.idleTimeout * 1000);
             connection = new PushoverAPIConnection(httpClient, config);
             scheduler.submit(this::asyncValidateUser);
         }
@@ -111,7 +109,7 @@ public class PushoverAccountHandler extends BaseThingHandler {
         } catch (CommunicationException e) {
             // do nothing, causing exception is already logged
         } catch (ConfigurationException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, e.getRawMessage());
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, e.getRawMessage());
         }
         return PushoverAccountConfiguration.DEFAULT_SOUNDS;
     }
@@ -153,7 +151,7 @@ public class PushoverAccountHandler extends BaseThingHandler {
             } catch (CommunicationException e) {
                 // do nothing, causing exception is already logged
             } catch (ConfigurationException e) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, e.getRawMessage());
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, e.getRawMessage());
             }
             return false;
         } else {
@@ -169,7 +167,7 @@ public class PushoverAccountHandler extends BaseThingHandler {
             } catch (CommunicationException e) {
                 // do nothing, causing exception is already logged
             } catch (ConfigurationException e) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, e.getRawMessage());
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, e.getRawMessage());
             }
             return "";
         } else {
@@ -185,7 +183,7 @@ public class PushoverAccountHandler extends BaseThingHandler {
             } catch (CommunicationException e) {
                 // do nothing, causing exception is already logged
             } catch (ConfigurationException e) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, e.getRawMessage());
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, e.getRawMessage());
             }
             return false;
         } else {
@@ -199,7 +197,7 @@ public class PushoverAccountHandler extends BaseThingHandler {
             connection.validateUser();
             updateStatus(ThingStatus.ONLINE);
         } catch (CommunicationException | ConfigurationException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, e.getRawMessage());
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, e.getRawMessage());
         }
     }
 }

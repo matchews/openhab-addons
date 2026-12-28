@@ -78,12 +78,20 @@
 		<item-type>Switch</item-type>
 		<label>PHC AM Channel</label>
 		<description>Channel to an AM or EM(LED) module.</description>
+		<tags>
+			<point>Switch</point>
+			<property>Power</property>
+		</tags>
 	</channel-type>
 
 	<channel-type id="em-channel">
 		<item-type>Switch</item-type>
 		<label>PHC EM Channel</label>
 		<description>Channel from an EM module.</description>
+		<tags>
+			<point>Status</point>
+			<property>Power</property>
+		</tags>
 		<state readOnly="true"></state>
 	</channel-type>
 
@@ -91,6 +99,10 @@
 		<item-type>Rollershutter</item-type>
 		<label>PHC JRM Channel</label>
 		<description>Channel to a JRM module.</description>
+		<tags>
+			<point>Control</point>
+			<property>OpenLevel</property>
+		</tags>
 	</channel-type>
 
 	<channel-type id="jrmTime-channel" advanced="true">
@@ -104,6 +116,10 @@
 		<item-type>Dimmer</item-type>
 		<label>DIM Channel</label>
 		<description>Channel for a DIM module.</description>
+		<tags>
+			<point>Control</point>
+			<property>Brightness</property>
+		</tags>
 	</channel-type>
 
 </thing:thing-descriptions>

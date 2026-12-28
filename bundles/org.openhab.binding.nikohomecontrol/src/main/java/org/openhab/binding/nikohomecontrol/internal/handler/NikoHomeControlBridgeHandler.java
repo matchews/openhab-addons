@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -14,6 +14,7 @@ package org.openhab.binding.nikohomecontrol.internal.handler;
 
 import static org.openhab.binding.nikohomecontrol.internal.NikoHomeControlBindingConstants.*;
 
+import java.io.IOException;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.time.ZoneId;
@@ -29,8 +30,10 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.nikohomecontrol.internal.discovery.NikoHomeControlDiscoveryService;
 import org.openhab.binding.nikohomecontrol.internal.protocol.NhcControllerEvent;
 import org.openhab.binding.nikohomecontrol.internal.protocol.NikoHomeControlCommunication;
+import org.openhab.binding.nikohomecontrol.internal.protocol.NikoHomeControlDiscover;
 import org.openhab.core.config.core.Configuration;
 import org.openhab.core.i18n.TimeZoneProvider;
+import org.openhab.core.net.NetworkAddressService;
 import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.ThingStatus;
@@ -57,10 +60,14 @@ public abstract class NikoHomeControlBridgeHandler extends BaseBridgeHandler imp
 
     private volatile @Nullable ScheduledFuture<?> refreshTimer;
 
+    protected final NetworkAddressService networkAddressService;
+
     protected final TimeZoneProvider timeZoneProvider;
 
-    public NikoHomeControlBridgeHandler(Bridge nikoHomeControlBridge, TimeZoneProvider timeZoneProvider) {
+    public NikoHomeControlBridgeHandler(Bridge nikoHomeControlBridge, NetworkAddressService networkAddressService,
+            TimeZoneProvider timeZoneProvider) {
         super(nikoHomeControlBridge);
+        this.networkAddressService = networkAddressService;
         this.timeZoneProvider = timeZoneProvider;
     }
 
@@ -139,8 +146,7 @@ public abstract class NikoHomeControlBridgeHandler extends BaseBridgeHandler imp
      * Take bridge offline when error in communication with Niko Home Control IP-interface.
      */
     protected void bridgeOffline() {
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
-                "@text/offline.communication-error");
+        updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, "@text/offline.communication-error");
     }
 
     /**
@@ -153,7 +159,7 @@ public abstract class NikoHomeControlBridgeHandler extends BaseBridgeHandler imp
 
     @Override
     public void controllerOffline(String message) {
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, message);
+        updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, message);
     }
 
     @Override
@@ -176,6 +182,7 @@ public abstract class NikoHomeControlBridgeHandler extends BaseBridgeHandler imp
 
         NikoHomeControlCommunication comm = nhcComm;
         if (comm != null) {
+            comm.stopAllMeters();
             comm.stopCommunication();
         }
         nhcComm = null;
@@ -266,5 +273,32 @@ public abstract class NikoHomeControlBridgeHandler extends BaseBridgeHandler imp
     @Override
     public Collection<Class<? extends ThingHandlerService>> getServices() {
         return Set.of(NikoHomeControlDiscoveryService.class);
+    }
+
+    public String getControllerId() {
+        String id = thing.getProperties().get(CONFIG_CONTROLLER_ID);
+        if (id != null) {
+            return id;
+        }
+        try {
+            id = "";
+            String broadcastAddr = networkAddressService.getConfiguredBroadcastAddress();
+            if (broadcastAddr != null) {
+                NikoHomeControlDiscover nhcDiscover = new NikoHomeControlDiscover(broadcastAddr);
+                InetAddress address = getAddr();
+                if (address != null) {
+                    id = nhcDiscover.getBridgeId(address);
+                    id = id != null ? id : "";
+                }
+            }
+        } catch (IOException e) {
+            id = "";
+        }
+        if (!id.isEmpty()) {
+            thing.setProperty(CONFIG_CONTROLLER_ID, id);
+        } else {
+            logger.warn("failure setting controller ID property");
+        }
+        return id;
     }
 }

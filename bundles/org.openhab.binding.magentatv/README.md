@@ -31,7 +31,7 @@ UPnP will be used to discover receivers on the local network and discover the ne
 The receiver needs to be powered on to get discovered.
 
 Once the receiver is discovered it can be added from the Inbox.
-Make sure to set `userId` in the Thing configuration after adding the new thing, see section Thing Configuration.
+Make sure to set `userId` in the Thing configuration after adding the new Thing, see section Thing Configuration.
 
 Note:
 The binding uses the network settings in openHAB's system configuration to determine the local IP address.
@@ -93,7 +93,7 @@ Password: topsecret
 
 Attempting login...
 Login successful, returned User ID is 1903AAAAAAAAC7E9718BBBCBCBCBCBC
-Edit thing configuration and copy this value to the field userId
+Edit Thing configuration and copy this value to the field userId
 ```
 
 On successful login the console will show the User ID value. Copy&amp;Paste this value to the Thing configuration (parameter `userId`) of the receiver.
@@ -107,24 +107,31 @@ If you do not want to use the openHAB console, you can also setup the credential
 - Account Password (`accountPassword`) is the corresponding password.
 
 The binding uses these credentials to login to your account, retrieves the `userId` parameter and sets it in the Thing configuration.
-For security reasons the credentials are automatically deleted from the thing configuration after the initial process.
+For security reasons the credentials are automatically deleted from the Thing configuration after the initial process.
 
 ## Channels
 
-|Group   |Channel        |Item-Type|Description                                                               |
-|--------|---------------|---------|--------------------------------------------------------------------------|
-|control |power          |Switch   |Toggle power state (same as sending "POWER" to the key channel), see note.|
-|        |channel        |Number   |Select program channel (outbound only, current channel is not available)  |
-|        |player         |Player   |Send commands to the receiver - see below                                 |
-|        |key            |String   |Send key code to the receiver (see code table below)                      |
-|        |mute           |Switch   |Mute volume (mute the speaker)                                            |
-|status  |playMode       |String   |Current play mode - this info is not reliable                             |
-|        |channelCode    |Number   |The channel code from the EPG.                                            |
-|program |title          |String   |Title of the running program or video being played                        |
-|        |text           |String   |Some description (as reported by the receiver, could be empty)            |
-|        |start          |DateTime |Time when the program started                                             |
-|        |position       |Number   |Position in minutes within a movie.                                       |
-|        |duration       |Number   |Remaining time in minutes, usually not updated for TV program             |
+| Group    | Channel         | Item-Type   | Description                                                                |
+| -------- | --------------- | ----------- | -------------------------------------------------------------------------- |
+| control  | power           | Switch      | Toggle power state (same as sending "POWER" to the key channel), see note. |
+|          | channel         | Number      | Select program channel (outbound only, current channel is not available)   |
+|          | player          | Player      | Send commands to the receiver - see below                                  |
+|          | key             | String      | Send key code to the receiver (see code table below)                       |
+|          | mute            | Switch      | Mute volume (mute the speaker)                                             |
+| status   | playMode        | String      | Current play mode - this info is not reliable                              |
+|          | channelCode     | Number      | The channel code from the EPG.                                             |
+| program  | title           | String      | Title of the running program or video being played                         |
+|          | text            | String      | Some description (as reported by the receiver, could be empty)             |
+|          | start           | DateTime    | Time when the program started                                              |
+|          | position        | Number:Time | Position in minutes within a movie.                                        |
+|          | duration        | Number:Time | Remaining time in minutes, usually not updated for TV program              |
+
+The program `position` and `duration` channels use `Number:Time` Items with the default display pattern `%1$tT` (`HH:mm:ss`).
+When upgrading, change any plain `Number` or `String` Items linked to either channel to `Number:Time`.
+This includes the `String` duration Item from the previous example. Playback events now report `program#duration` as a time quantity in seconds.
+Set the unit metadata to `min` to keep minute-based values or to `s` for duration Items used by rules that expect seconds.
+Plain `Number` Items discard the time unit and cannot use the new display pattern.
+Remove any custom label or state-description pattern to inherit the channel's default time display.
 
 Please note:
 
@@ -222,8 +229,8 @@ String MagentaTV_Key          "Key"          {channel="magentatv:receiver:XXXXXX
 String MagentaTV_ProgTitle   "Program Title" {channel="magentatv:receiver:XXXXXXXXXXX:program#title"}
 String MagentaTV_ProgDescr   "Description"   {channel="magentatv:receiver:XXXXXXXXXXX:program#text"}
 String MagentaTV_ProgStart   "Start Time"    {channel="magentatv:receiver:XXXXXXXXXXX:program#tart"}
-String MagentaTV_ProgDur     "Duration"      {channel="magentatv:receiver:XXXXXXXXXXX:program#duration"}
-String MagentaTV_ProgPos     "Position"      {channel="magentatv:receiver:XXXXXXXXXXX:program#position"}
+Number:Time MagentaTV_ProgDur     "Duration"      {channel="magentatv:receiver:XXXXXXXXXXX:program#duration", unit="min"}
+Number:Time MagentaTV_ProgPos     "Position"      {channel="magentatv:receiver:XXXXXXXXXXX:program#position", unit="min"}
 
 # MagentaTV Play Status
 Number MagentaTV_ChCode    "Channel Code"    {channel="magentatv:receiver:XXXXXXXXXXX:status#channelCode"}
@@ -270,13 +277,13 @@ DateTime RB_GF_LR_TVReceiver_ProgStart
          (gRB_GF_LR_TVReceiver)
          {channel="magentatv:receiver:XXXXXXXXXXX:program#start"}
 Number:Time RB_GF_LR_TVReceiver_ProgDuration
-         "Label [%d min]"
+         "Duration"
          (gRB_GF_LR_TVReceiver)
-         {channel="magentatv:receiver:XXXXXXXXXXX:program#duration"}
+         {channel="magentatv:receiver:XXXXXXXXXXX:program#duration", unit="min"}
 Number:Time RB_GF_LR_TVReceiver_PlayPosition
-         "Label [%d min.]"
+         "Position"
          (gRB_GF_LR_TVReceiver)
-         {channel="magentatv:receiver:XXXXXXXXXXX:program#position"}
+         {channel="magentatv:receiver:XXXXXXXXXXX:program#position", unit="min"}
 String   RB_GF_LR_TVReceiver_PlayMode
          "Label [%s]"
          (gRB_GF_LR_TVReceiver)

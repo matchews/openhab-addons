@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -19,13 +19,14 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import java.io.IOException;
+import java.net.URI;
 import java.time.Duration;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.Consumer;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.HttpClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,29 +35,33 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.openhab.binding.network.internal.utils.HttpPingResult;
 import org.openhab.binding.network.internal.utils.NetworkUtils;
 import org.openhab.binding.network.internal.utils.NetworkUtils.ArpPingUtilEnum;
 import org.openhab.binding.network.internal.utils.NetworkUtils.IpPingMethodEnum;
 import org.openhab.binding.network.internal.utils.PingResult;
+import org.openhab.core.util.SameThreadExecutorService;
 
 /**
  * Tests cases for {@see PresenceDetectionValue}
  *
  * @author David Graeff - Initial contribution
+ * @author Alexander Friese - Add HTTP presence detection
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 @NonNullByDefault
 public class PresenceDetectionTest {
 
+    private static final URI HTTP_URI = URI.create("http://127.0.0.1/status");
+
     private @NonNullByDefault({}) PresenceDetection subject;
+    private @NonNullByDefault({}) PresenceDetection asyncSubject;
 
     private @Mock @NonNullByDefault({}) Consumer<PresenceDetectionValue> callback;
-    private @Mock @NonNullByDefault({}) ExecutorService detectionExecutorService;
-    private @Mock @NonNullByDefault({}) ExecutorService waitForResultExecutorService;
-    private @Mock @NonNullByDefault({}) ScheduledExecutorService scheduledExecutorService;
     private @Mock @NonNullByDefault({}) PresenceDetectionListener listener;
     private @Mock @NonNullByDefault({}) NetworkUtils networkUtils;
+    private @Mock @NonNullByDefault({}) HttpClient httpClient;
 
     @BeforeEach
     public void setUp() {
@@ -65,7 +70,8 @@ public class PresenceDetectionTest {
         doReturn(ArpPingUtilEnum.IPUTILS_ARPING).when(networkUtils).determineNativeArpPingMethod(anyString());
         doReturn(IpPingMethodEnum.WINDOWS_PING).when(networkUtils).determinePingMethod();
 
-        subject = spy(new PresenceDetection(listener, scheduledExecutorService, Duration.ofSeconds(2)));
+        // Inject a direct executor so async tasks run synchronously in tests
+        subject = spy(new PresenceDetection(listener, Duration.ofSeconds(2), Runnable::run));
         subject.networkUtils = networkUtils;
 
         // Set a useful configuration. The default presenceDetection is a no-op.
@@ -77,36 +83,59 @@ public class PresenceDetectionTest {
         subject.setUseArpPing(true, "arping", ArpPingUtilEnum.IPUTILS_ARPING);
         subject.setUseIcmpPing(true);
 
+        asyncSubject = spy(new PresenceDetection(listener, Duration.ofSeconds(2), new SameThreadExecutorService()));
+
+        asyncSubject.networkUtils = networkUtils;
+        asyncSubject.setHostname("127.0.0.1");
+        asyncSubject.setTimeout(Duration.ofMillis(300));
+        asyncSubject.setUseDhcpSniffing(false);
+        asyncSubject.setIOSDevice(true);
+        asyncSubject.setServicePorts(Set.of(1010));
+        asyncSubject.setUseArpPing(true, "arping", ArpPingUtilEnum.IPUTILS_ARPING);
+        asyncSubject.setUseIcmpPing(true);
+
         assertThat(subject.pingMethod, is(IpPingMethodEnum.WINDOWS_PING));
     }
 
-    // Depending on the amount of test methods an according amount of threads is spawned.
-    // We will check if they spawn and return in time.
+    // Depending on the amount of test methods an according amount of threads is used.
     @Test
-    public void threadCountTest() {
-        assertNull(subject.detectionExecutorService);
+    public void usedThreadCountTest() {
+        // Custom executor to count submitted tasks
+        class CountingExecutor implements java.util.concurrent.Executor {
+            int count = 0;
+
+            @Override
+            public void execute(@Nullable Runnable command) {
+                count++;
+                if (command != null) {
+                    command.run();
+                }
+            }
+        }
+        CountingExecutor countingExecutor = new CountingExecutor();
+
+        // Create a new subject with the counting executor
+        subject = spy(new PresenceDetection(listener, Duration.ofSeconds(2), countingExecutor));
+        subject.networkUtils = networkUtils;
+        subject.setHostname("127.0.0.1");
+        subject.setTimeout(Duration.ofMillis(300));
+        subject.setUseDhcpSniffing(false);
+        subject.setIOSDevice(true);
+        subject.setServicePorts(Set.of(1010));
+        subject.setUseArpPing(true, "arping", ArpPingUtilEnum.IPUTILS_ARPING);
+        subject.setUseIcmpPing(true);
 
         doNothing().when(subject).performArpPing(any(), any());
         doNothing().when(subject).performJavaPing(any());
         doNothing().when(subject).performSystemPing(any());
         doNothing().when(subject).performServicePing(any(), anyInt());
 
-        doReturn(waitForResultExecutorService).when(subject).getThreadsFor(1);
-
         subject.getValue(callback -> {
+            // No-op callback
         });
 
-        // Thread count: ARP + ICMP + 1*TCP
-        assertThat(subject.detectionChecks, is(3));
-        assertNotNull(subject.detectionExecutorService);
-
-        // "Wait" for the presence detection to finish
-        ArgumentCaptor<Runnable> runnableCapture = ArgumentCaptor.forClass(Runnable.class);
-        verify(waitForResultExecutorService, times(1)).execute(runnableCapture.capture());
-        runnableCapture.getValue().run();
-
-        assertThat(subject.detectionChecks, is(0));
-        assertNull(subject.detectionExecutorService);
+        // Thread count: ARP + ICMP + 1*TCP + task completion watcher = 4
+        assertThat(countingExecutor.count, is(4));
     }
 
     @Test
@@ -117,27 +146,11 @@ public class PresenceDetectionTest {
                 anyString(), any(), any());
         doReturn(pingResult).when(networkUtils).servicePing(anyString(), anyInt(), any());
 
-        doReturn(detectionExecutorService).when(subject).getThreadsFor(3);
-        doReturn(waitForResultExecutorService).when(subject).getThreadsFor(1);
-
         subject.performPresenceDetection();
 
         assertThat(subject.detectionChecks, is(3));
 
-        // Perform the different presence detection threads now
-        ArgumentCaptor<Runnable> capture = ArgumentCaptor.forClass(Runnable.class);
-        verify(detectionExecutorService, times(3)).execute(capture.capture());
-        for (Runnable r : capture.getAllValues()) {
-            r.run();
-        }
-
-        // "Wait" for the presence detection to finish
-        ArgumentCaptor<Runnable> runnableCapture = ArgumentCaptor.forClass(Runnable.class);
-        verify(waitForResultExecutorService, times(1)).execute(runnableCapture.capture());
-        runnableCapture.getValue().run();
-
-        assertThat(subject.detectionChecks, is(0));
-
+        // All detection methods should be called (direct executor runs synchronously)
         verify(subject, times(0)).performJavaPing(any());
         verify(subject).performSystemPing(any());
         verify(subject).performArpPing(any(), any());
@@ -158,41 +171,91 @@ public class PresenceDetectionTest {
                 anyString(), any(), any());
         doReturn(pingResult).when(networkUtils).servicePing(anyString(), anyInt(), any());
 
-        doReturn(detectionExecutorService).when(subject).getThreadsFor(3);
-        doReturn(waitForResultExecutorService).when(subject).getThreadsFor(1);
-
         // We expect no valid value
-        assertTrue(subject.cache.isExpired());
+        assertTrue(asyncSubject.cache.isExpired());
         // Get value will issue a PresenceDetection internally.
-        subject.getValue(callback);
-        verify(subject).performPresenceDetection();
-        assertNotNull(subject.detectionExecutorService);
-        // There should be no straight callback yet
-        verify(callback, times(0)).accept(any());
-
-        // Perform the different presence detection threads now
-        ArgumentCaptor<Runnable> capture = ArgumentCaptor.forClass(Runnable.class);
-        verify(detectionExecutorService, times(3)).execute(capture.capture());
-        for (Runnable r : capture.getAllValues()) {
-            r.run();
-        }
-
-        // "Wait" for the presence detection to finish
-        capture = ArgumentCaptor.forClass(Runnable.class);
-        verify(waitForResultExecutorService, times(1)).execute(capture.capture());
-        capture.getValue().run();
-
-        // Although there are multiple partial results and a final result,
-        // the getValue() consumers get the fastest response possible, and only once.
+        asyncSubject.getValue(callback);
+        verify(asyncSubject).performPresenceDetection();
+        // Callback should be called once with the result (since we use direct executor)
         verify(callback, times(1)).accept(any());
 
         // As long as the cache is valid, we can get the result back again
-        subject.getValue(callback);
+        asyncSubject.getValue(callback);
         verify(callback, times(2)).accept(any());
 
-        // Invalidate value, we should not get a new callback immediately again
-        subject.cache.invalidateValue();
-        subject.getValue(callback);
-        verify(callback, times(2)).accept(any());
+        // Invalidate value, we should get a new callback immediately
+        asyncSubject.cache.invalidateValue();
+        asyncSubject.getValue(callback);
+        verify(callback, times(3)).accept(any());
+    }
+
+    @Test
+    public void httpRequestDetectionTest() throws InterruptedException {
+        doReturn(new HttpPingResult(200, Duration.ofMillis(10))).when(networkUtils).httpPing(any(), eq(HTTP_URI),
+                any());
+        PresenceDetection httpSubject = createHttpSubject(false, true);
+
+        PresenceDetectionValue pdv = httpSubject.performPresenceDetection().join();
+
+        assertThat(httpSubject.detectionChecks, is(1));
+        assertTrue(pdv.isReachable());
+        assertThat(pdv.getHttpStatusCode(), is(200));
+        assertThat(pdv.getSuccessfulDetectionTypes(), is("HTTP_REQUEST"));
+        verify(listener).partialDetectionResult(pdv);
+        verify(listener).finalDetectionResult(pdv);
+    }
+
+    @Test
+    public void httpStatusCodeEvaluationTest() throws InterruptedException {
+        assertTrue(detectHttp(200, false, true).isReachable());
+        assertTrue(detectHttp(204, true, true).isReachable());
+        // Redirections and client errors are evaluated according to the configuration
+        assertTrue(detectHttp(301, false, true).isReachable());
+        assertFalse(detectHttp(301, true, true).isReachable());
+        assertFalse(detectHttp(404, false, true).isReachable());
+        assertTrue(detectHttp(404, false, false).isReachable());
+        // Informational and server error status codes are always treated as an error
+        assertFalse(detectHttp(100, false, false).isReachable());
+        assertFalse(detectHttp(500, false, false).isReachable());
+    }
+
+    @Test
+    public void httpStatusCodeOfUnreachableTargetTest() throws InterruptedException {
+        PresenceDetectionValue pdv = detectHttp(503, false, true);
+
+        assertFalse(pdv.isReachable());
+        assertThat(pdv.getHttpStatusCode(), is(503));
+        assertThat(pdv.getSuccessfulDetectionTypes(), is(""));
+    }
+
+    @Test
+    public void httpWithoutResponseTest() throws InterruptedException {
+        doReturn(null).when(networkUtils).httpPing(any(), any(), any());
+        PresenceDetection httpSubject = createHttpSubject(false, true);
+
+        PresenceDetectionValue pdv = httpSubject.performPresenceDetection().join();
+
+        assertFalse(pdv.isReachable());
+        assertNull(pdv.getHttpStatusCode());
+    }
+
+    private PresenceDetectionValue detectHttp(int statusCode, boolean treatRedirectAsError,
+            boolean treatClientErrorAsError) throws InterruptedException {
+        doReturn(new HttpPingResult(statusCode, Duration.ofMillis(10))).when(networkUtils).httpPing(any(), any(),
+                any());
+        return createHttpSubject(treatRedirectAsError, treatClientErrorAsError).performPresenceDetection().join();
+    }
+
+    /**
+     * Creates a {@link PresenceDetection} which uses HTTP requests as its only detection method and which runs all
+     * detections synchronously.
+     */
+    private PresenceDetection createHttpSubject(boolean treatRedirectAsError, boolean treatClientErrorAsError) {
+        PresenceDetection httpSubject = spy(new PresenceDetection(listener, Duration.ofSeconds(2), Runnable::run));
+        httpSubject.networkUtils = networkUtils;
+        httpSubject.setHostname("127.0.0.1");
+        httpSubject.setTimeout(Duration.ofMillis(300));
+        httpSubject.setUseHttpRequest(httpClient, HTTP_URI, treatRedirectAsError, treatClientErrorAsError);
+        return httpSubject;
     }
 }

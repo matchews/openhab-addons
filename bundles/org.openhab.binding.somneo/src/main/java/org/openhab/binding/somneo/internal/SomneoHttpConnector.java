@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -17,6 +17,7 @@ import static org.openhab.binding.somneo.internal.SomneoBindingConstants.*;
 import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalTime;
+import java.time.ZonedDateTime;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -25,10 +26,10 @@ import javax.measure.quantity.Time;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.StringContentProvider;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.StringRequestContent;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
 import org.openhab.binding.somneo.internal.model.AlarmSchedulesData;
@@ -46,7 +47,6 @@ import org.openhab.binding.somneo.internal.model.SunsetData;
 import org.openhab.binding.somneo.internal.model.TimerData;
 import org.openhab.binding.somneo.internal.model.WifiData;
 import org.openhab.core.io.net.http.HttpUtil;
-import org.openhab.core.library.types.DateTimeType;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.PercentType;
@@ -373,7 +373,7 @@ public class SomneoHttpConnector {
         executeUrl("PUT", ALARM_EDIT_ENDPOINT, data);
     }
 
-    public void setAlarmTime(int position, DateTimeType time)
+    public void setAlarmTime(int position, ZonedDateTime time)
             throws TimeoutException, InterruptedException, ExecutionException {
         final AlarmSettingsData data = fetchAlarmSettingsData(position);
         data.setConfigured(true);
@@ -494,9 +494,7 @@ public class SomneoHttpConnector {
                 TimeUnit.MILLISECONDS);
 
         if (content != null && (HttpMethod.POST.equals(method) || HttpMethod.PUT.equals(method))) {
-            final StringContentProvider stringContentProvider = new StringContentProvider(content,
-                    StandardCharsets.UTF_8);
-            request.content(stringContentProvider, DEFAULT_CONTENT_TYPE);
+            request.body(new StringRequestContent(DEFAULT_CONTENT_TYPE, content));
 
             logger.trace("Request for url '{}':\r\n{}", url, content);
         } else {

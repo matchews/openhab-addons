@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -84,10 +84,10 @@ public class GreeHandler extends BaseThingHandler {
     @Override
     public void initialize() {
         config = getConfigAs(GreeConfiguration.class);
-        if (config.ipAddress.isEmpty() || (config.refresh < 0)) {
+        if (config.ipAddress.isBlank() || (config.refreshInterval < 0)) {
             String message = messages.get("thinginit.invconf");
             logger.warn("{}: {}", thingId, message);
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, message);
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, message);
             return;
         }
 
@@ -108,12 +108,12 @@ public class GreeHandler extends BaseThingHandler {
                 clientSocket.get().setSoTimeout(DATAGRAM_SOCKET_TIMEOUT);
             }
             // Find the GREE device
-            deviceFinder.scan(clientSocket.get(), config.ipAddress, false);
+            deviceFinder.scan(clientSocket.get(), config.ipAddress, false, config.encryptionType);
             GreeAirDevice newDevice = deviceFinder.getDeviceByIPAddress(config.ipAddress);
             if (newDevice != null) {
                 // Ok, our device responded, now let's Bind with it
                 device = newDevice;
-                device.bindWithDevice(clientSocket.get());
+                device.bindWithDevice(clientSocket.get(), config.encryptionType);
                 if (device.getIsBound()) {
                     updateStatus(ThingStatus.ONLINE);
                     return;
@@ -131,14 +131,14 @@ public class GreeHandler extends BaseThingHandler {
         }
 
         if (getThing().getStatus() != ThingStatus.OFFLINE) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, message);
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, message);
         }
     }
 
     @Override
     public void handleCommand(ChannelUID channelUID, Command command) {
         if (command instanceof RefreshType) {
-            // The thing is updated by the scheduled automatic refresh so do nothing here.
+            initializeThing();
         } else {
             logger.debug("{}: Issue command {} to channe {}", thingId, command, channelUID.getIdWithoutGroup());
             String channelId = channelUID.getIdWithoutGroup();
@@ -160,7 +160,7 @@ public class GreeHandler extends BaseThingHandler {
                     } else {
                         String message = logInfo(
                                 messages.get("command.exception", command, channelId) + ": " + e.getMessageString());
-                        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, message);
+                        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, message);
                     }
                 } catch (IllegalArgumentException e) {
                     logInfo("command.invarg", command, channelId);
@@ -377,8 +377,9 @@ public class GreeHandler extends BaseThingHandler {
                 }
             } catch (GreeException e) {
                 String subcode = "";
-                if (e.getCause() != null) {
-                    subcode = " (" + e.getCause().getMessage() + ")";
+                Throwable cause = e.getCause();
+                if (cause != null) {
+                    subcode = " (" + cause.getMessage() + ")";
                 }
                 String message = messages.get("update.exception", e.getMessageString() + subcode);
                 if (getThing().getStatus() == ThingStatus.OFFLINE) {
@@ -392,7 +393,7 @@ public class GreeHandler extends BaseThingHandler {
 
                     apiRetries++;
                     if (apiRetries > MAX_API_RETRIES) {
-                        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, message);
+                        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, message);
                         apiRetries = 0;
                     }
                 }
@@ -404,8 +405,9 @@ public class GreeHandler extends BaseThingHandler {
         };
 
         if (refreshTask == null) {
-            refreshTask = scheduler.scheduleWithFixedDelay(refresher, 0, REFRESH_INTERVAL_SEC, TimeUnit.SECONDS);
-            logger.debug("{}: Automatic refresh started ({} second interval)", thingId, config.refresh);
+            refreshTask = scheduler.scheduleWithFixedDelay(refresher, 0, config.refreshInterval, TimeUnit.SECONDS);
+            device.setRefreshInterval(config.refreshInterval);
+            logger.debug("{}: Automatic refresh started ({} second interval)", thingId, config.refreshInterval);
             forceRefresh = true;
         }
     }
@@ -413,7 +415,7 @@ public class GreeHandler extends BaseThingHandler {
     private boolean isMinimumRefreshTimeExceeded() {
         long currentTime = Instant.now().toEpochMilli();
         long timeSinceLastRefresh = currentTime - lastRefreshTime;
-        if (!forceRefresh && (timeSinceLastRefresh < config.refresh * 1000)) {
+        if (!forceRefresh && (timeSinceLastRefresh < config.refreshInterval * 1000)) {
             return false;
         }
         lastRefreshTime = currentTime;

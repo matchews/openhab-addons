@@ -30,6 +30,10 @@
 		<label>Switch</label>
 		<description>The switch channel allows to switch something on and off.</description>
 		<category>Switch</category>
+		<tags>
+			<point>Switch</point>
+			<property>Power</property>
+		</tags>
 	</channel-type>
 
 	<!-- General Switch Channel -->
@@ -38,6 +42,10 @@
 		<label>Switch Channel A</label>
 		<description>The switch channel allows to switch channel A on and off.</description>
 		<category>Switch</category>
+		<tags>
+			<point>Switch</point>
+			<property>Power</property>
+		</tags>
 	</channel-type>
 
 	<!-- General Switch Channel -->
@@ -46,6 +54,10 @@
 		<label>Switch Channel B</label>
 		<description>The switch channel allows to switch channel B on and off.</description>
 		<category>Switch</category>
+		<tags>
+			<point>Switch</point>
+			<property>Power</property>
+		</tags>
 	</channel-type>
 
 	<!-- Rollershutter Channel -->
@@ -54,12 +66,38 @@
 		<label>Rollershutter</label>
 		<description>Rollershutter</description>
 		<category>Blinds</category>
+		<tags>
+			<point>Control</point>
+			<property>OpenLevel</property>
+		</tags>
 		<config-description>
 			<parameter name="shutTime" type="integer">
 				<label>Shut Time</label>
 				<description>Time (in seconds) to completely close the rollershutter</description>
 			</parameter>
+			<parameter name="swapTime" type="integer">
+				<label>Swap Time</label>
+				<description>Time (in 100 ms units) to rotate slats from 0% to 100%</description>
+			</parameter>
+			<parameter name="configMode" type="text">
+				<label>Configuration Mode</label>
+				<description>Operating mode for FSB14 actuators</description>
+				<options>
+					<option value="legacy">Legacy</option>
+					<option value="rollershutter">Rollershutter</option>
+					<option value="blinds">Blinds</option>
+				</options>
+				<limitToOptions>true</limitToOptions>
+			</parameter>
 		</config-description>
+	</channel-type>
+
+	<!-- State Machine State Channel -->
+	<channel-type id="state-machine" advanced="true">
+		<item-type>String</item-type>
+		<label>State Machine State</label>
+		<description>Current state of the internal state machine</description>
+		<state readOnly="true"/>
 	</channel-type>
 
 	<!-- Dimmer Channel -->
@@ -68,6 +106,10 @@
 		<label>Dimmer</label>
 		<description>Dimmer</description>
 		<category>Light</category>
+		<tags>
+			<point>Control</point>
+			<property>Brightness</property>
+		</tags>
 		<config-description>
 			<parameter name="rampingTime" type="integer">
 				<label>Ramping Time</label>
@@ -92,6 +134,10 @@
 		<label>Temperature</label>
 		<description>Current temperature in degree Celsius</description>
 		<category>Temperature</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Temperature</property>
+		</tags>
 		<state pattern="%.1f %unit%" readOnly="true"/>
 	</channel-type>
 
@@ -100,6 +146,10 @@
 		<label>Humidity</label>
 		<description>Relative humidity level in percentages</description>
 		<category>Humidity</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Humidity</property>
+		</tags>
 		<state min="0" max="100" pattern="%.1f %%" readOnly="true"/>
 	</channel-type>
 
@@ -109,8 +159,8 @@
 		<description>CO2 level in ppm</description>
 		<category>Carbondioxide</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>CO2</tag>
+			<point>Measurement</point>
+			<property>CO2</property>
 		</tags>
 		<state pattern="%.1f %unit%" readOnly="true"/>
 	</channel-type>
@@ -121,8 +171,8 @@
 		<description>CO level in ppm</description>
 		<category>Gas</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>CO</tag>
+			<point>Measurement</point>
+			<property>CO</property>
 		</tags>
 		<state pattern="%.1f %unit%" readOnly="true"/>
 	</channel-type>
@@ -133,8 +183,8 @@
 		<description>Volatile organic compounds level in ppm/</description>
 		<category>Gas</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Gas</tag>
+			<point>Measurement</point>
+			<property>VOC</property>
 		</tags>
 		<state pattern="%.2f %unit%" readOnly="true"/>
 	</channel-type>
@@ -144,10 +194,6 @@
 		<label>VOC ID</label>
 		<description>Volatile organic compounds identification</description>
 		<category>Gas</category>
-		<tags>
-			<tag>Measurement</tag>
-			<tag>Gas</tag>
-		</tags>
 		<state pattern="%s" readOnly="true"/>
 	</channel-type>
 
@@ -157,8 +203,8 @@
 		<description>Total volatile organic compounds level in ppb/</description>
 		<category>Gas</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Gas</tag>
+			<point>Measurement</point>
+			<property>VOC</property>
 		</tags>
 		<state pattern="%.2f %unit%" readOnly="true"/>
 	</channel-type>
@@ -199,6 +245,10 @@
 		<item-type>Contact</item-type>
 		<label>Contact</label>
 		<description>Contact channel</description>
+		<tags>
+			<point>Status</point>
+			<property>OpenState</property>
+		</tags>
 		<config-description>
 			<parameter name="inverted" type="boolean">
 				<label>Invert Open/Closed</label>
@@ -311,6 +361,10 @@
 		<item-type>Number:Power</item-type>
 		<label>Instant Power</label>
 		<description>Instant power consumption in Watts</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Power</property>
+		</tags>
 		<state pattern="%d %unit%" readOnly="true"/>
 		<config-description>
 			<parameter name="tariff" type="integer" min="0" max="15">
@@ -330,6 +384,10 @@
 		<item-type>Number:Energy</item-type>
 		<label>Total Usage</label>
 		<description>Used energy in Kilowatt hours</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Energy</property>
+		</tags>
 		<state pattern="%.1f %unit%" readOnly="true"/>
 		<config-description>
 			<parameter name="tariff" type="integer" min="0" max="15">
@@ -345,10 +403,30 @@
 		</config-description>
 	</channel-type>
 
+	<channel-type id="pilotWire">
+		<item-type>Number</item-type>
+		<label>Pilot wire</label>
+		<description>Mode of a heating device</description>
+		<state>
+			<options>
+				<option value="0">Off</option>
+				<option value="1">Comfort</option>
+				<option value="2">Eco</option>
+				<option value="3">Anti-freeze</option>
+				<option value="4">Comfort-1</option>
+				<option value="5">Comfort-2</option>
+			</options>
+		</state>
+	</channel-type>
+
 	<channel-type id="batteryVoltage">
 		<item-type>Number:ElectricPotential</item-type>
 		<label>Battery Voltage</label>
 		<description>Voltage of the battery</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Voltage</property>
+		</tags>
 		<state pattern="%f %unit%" readOnly="true"/>
 	</channel-type>
 
@@ -356,6 +434,10 @@
 		<item-type>Number:ElectricPotential</item-type>
 		<label>Energy Storage</label>
 		<description>?</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Voltage</property>
+		</tags>
 		<state pattern="%f %unit%" readOnly="true"/>
 	</channel-type>
 
@@ -384,6 +466,11 @@
 		<item-type>Number</item-type>
 		<label>RSSI</label>
 		<description>Received Signal Strength Indication</description>
+		<category>QualityOfService</category>
+		<tags>
+			<point>Measurement</point>
+			<property>RSSI</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 
@@ -406,6 +493,10 @@
 		<label>Vibration Alarm</label>
 		<description>Vibration alarm state.</description>
 		<category>Switch</category>
+		<tags>
+			<point>Alarm</point>
+			<property>Vibration</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 
@@ -413,6 +504,10 @@
 		<item-type>Number:Illuminance</item-type>
 		<label>Lux</label>
 		<description>Illumination in lux</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Illuminance</property>
+		</tags>
 		<state pattern="%d %unit%" readOnly="true"/>
 	</channel-type>
 
@@ -420,6 +515,10 @@
 		<item-type>Number:Illuminance</item-type>
 		<label>Sun West</label>
 		<description>Illumination in lux</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Illuminance</property>
+		</tags>
 		<state pattern="%d %unit%" readOnly="true"/>
 	</channel-type>
 
@@ -427,6 +526,10 @@
 		<item-type>Number:Illuminance</item-type>
 		<label>Sun South/North</label>
 		<description>Illumination in lux</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Illuminance</property>
+		</tags>
 		<state pattern="%d %unit%" readOnly="true"/>
 	</channel-type>
 
@@ -434,18 +537,22 @@
 		<item-type>Number:Illuminance</item-type>
 		<label>Sun East</label>
 		<description>Illumination in lux</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Illuminance</property>
+		</tags>
 		<state pattern="%d %unit%" readOnly="true"/>
 	</channel-type>
 
 	<channel-type id="autoOFF" advanced="true">
-		<item-type>Number:Duration</item-type>
+		<item-type>Number:Time</item-type>
 		<label>Auto Off</label>
 		<description>Automatically switch to off</description>
 		<state pattern="%d %unit%"/>
 	</channel-type>
 
 	<channel-type id="delayRadioOFF" advanced="true">
-		<item-type>Number:Duration</item-type>
+		<item-type>Number:Time</item-type>
 		<label>Delay Radio Off</label>
 		<description>Delay switch off by radio for given seconds</description>
 		<state pattern="%d %unit%"/>
@@ -483,6 +590,10 @@
 		<label>Angle</label>
 		<description>Blind Angle</description>
 		<category>Blinds</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Tilt</property>
+		</tags>
 		<state pattern="%d %unit%"/>
 	</channel-type>
 
@@ -545,6 +656,10 @@
 		<label>Rain</label>
 		<description>Rain indicator</description>
 		<category>Switch</category>
+		<tags>
+			<point>Status</point>
+			<property>Rain</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 
@@ -589,6 +704,10 @@
 		<item-type>Number:Temperature</item-type>
 		<label>Set Point</label>
 		<description>Desired temperature</description>
+		<tags>
+			<point>Setpoint</point>
+			<property>Temperature</property>
+		</tags>
 		<state min="10" max="30"/>
 	</channel-type>
 
@@ -596,6 +715,10 @@
 		<item-type>Number:Temperature</item-type>
 		<label>Feed Temperature</label>
 		<description>Water temperature in the radiator input</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Temperature</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 
@@ -641,6 +764,10 @@
 		<item-type>Switch</item-type>
 		<label>Smoke Detected</label>
 		<description>Smoke detection sensor state.</description>
+		<tags>
+			<point>Alarm</point>
+			<property>Smoke</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 
@@ -648,6 +775,9 @@
 		<item-type>Switch</item-type>
 		<label>Sensor Fault Mode</label>
 		<description>Sensor activated fault mode.</description>
+		<tags>
+			<point>Alarm</point>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 
@@ -704,6 +834,10 @@
 		<item-type>String</item-type>
 		<label>Indoor Air Analysis</label>
 		<description>Indoor air quality analysis based on temperature and humidity</description>
+		<tags>
+			<point>Status</point>
+			<property>AirQuality</property>
+		</tags>
 		<state>
 			<options>
 				<option value="OPTIMAL">Optimal air range</option>
@@ -831,6 +965,10 @@
 		<item-type>Number:Dimensionless</item-type>
 		<label>Air Quality Value</label>
 		<description>Air quality value of first sensor in percentages</description>
+		<tags>
+			<point>Measurement</point>
+			<property>AirQuality</property>
+		</tags>
 		<state min="0" max="100" pattern="%.1f %unit%" readOnly="true"/>
 	</channel-type>
 
@@ -838,6 +976,10 @@
 		<item-type>Number:Dimensionless</item-type>
 		<label>Air Quality Value</label>
 		<description>Air quality value of second sensor in percentages</description>
+		<tags>
+			<point>Measurement</point>
+			<property>AirQuality</property>
+		</tags>
 		<state min="0" max="100" pattern="%.1f %unit%" readOnly="true"/>
 	</channel-type>
 
@@ -846,6 +988,10 @@
 		<label>Outdoor Temperature</label>
 		<description>Current outdoor air temperature in degree Celsius</description>
 		<category>Temperature</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Temperature</property>
+		</tags>
 		<state pattern="%.1f %unit%" readOnly="true"/>
 	</channel-type>
 
@@ -854,6 +1000,10 @@
 		<label>Supply Air Temperature</label>
 		<description>Current supply air temperature in degree Celsius</description>
 		<category>Temperature</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Temperature</property>
+		</tags>
 		<state pattern="%.1f %unit%" readOnly="true"/>
 	</channel-type>
 
@@ -862,6 +1012,10 @@
 		<label>Indoor Temperature</label>
 		<description>Current indoor air temperature in degree Celsius</description>
 		<category>Temperature</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Temperature</property>
+		</tags>
 		<state pattern="%.1f %unit%" readOnly="true"/>
 	</channel-type>
 
@@ -870,6 +1024,10 @@
 		<label>Exhaust Air Temperature</label>
 		<description>Current exhaust air temperature in degree Celsius</description>
 		<category>Temperature</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Temperature</property>
+		</tags>
 		<state pattern="%.1f %unit%" readOnly="true"/>
 	</channel-type>
 
@@ -877,6 +1035,10 @@
 		<item-type>Number:VolumetricFlowRate</item-type>
 		<label>Supply Air Fan Air Flow Rate</label>
 		<description>Current supply air fan air flow rate</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Airflow</property>
+		</tags>
 		<state pattern="%.1f %unit%" readOnly="true"/>
 	</channel-type>
 
@@ -884,6 +1046,10 @@
 		<item-type>Number:VolumetricFlowRate</item-type>
 		<label>Exhaust Air Fan Air Flow Rate</label>
 		<description>Current exhaust air fan air flow rate</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Airflow</property>
+		</tags>
 		<state pattern="%.1f %unit%" readOnly="true"/>
 	</channel-type>
 
@@ -891,6 +1057,10 @@
 		<item-type>Number:Dimensionless</item-type>
 		<label>Supply Fan Speed</label>
 		<description>Supply fan speed in revolutions per minutes</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Speed</property>
+		</tags>
 		<state min="0" max="100" pattern="%.1f rpm" readOnly="true"/>
 	</channel-type>
 
@@ -898,6 +1068,10 @@
 		<item-type>Number:Dimensionless</item-type>
 		<label>Exhaust Fan Speed</label>
 		<description>Exhaust fan speed in revolutions per minutes</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Speed</property>
+		</tags>
 		<state min="0" max="100" pattern="%.1f rpm" readOnly="true"/>
 	</channel-type>
 

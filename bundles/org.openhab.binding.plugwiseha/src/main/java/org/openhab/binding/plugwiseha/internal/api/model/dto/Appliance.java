@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -43,7 +43,10 @@ public class Appliance extends PlugwiseBaseModel implements PlugwiseComparableDa
     private ZigBeeNode zigbeeNode;
 
     @XStreamImplicit(itemFieldName = "point_log", keyFieldName = "type")
-    private Logs pointLogs;
+    private PointLogs pointLogs;
+
+    @XStreamImplicit(itemFieldName = "cumulative_log", keyFieldName = "type")
+    private CumulativeLogs cumulativeLogs;
 
     @XStreamImplicit(itemFieldName = "actuator_functionality", keyFieldName = "type")
     private ActuatorFunctionalities actuatorFunctionalities;
@@ -78,11 +81,18 @@ public class Appliance extends PlugwiseBaseModel implements PlugwiseComparableDa
         return module;
     }
 
-    public Logs getPointLogs() {
+    public PointLogs getPointLogs() {
         if (pointLogs == null) {
-            pointLogs = new Logs();
+            pointLogs = new PointLogs();
         }
         return pointLogs;
+    }
+
+    public CumulativeLogs getCumulativeLogs() {
+        if (cumulativeLogs == null) {
+            cumulativeLogs = new CumulativeLogs();
+        }
+        return cumulativeLogs;
     }
 
     public ActuatorFunctionalities getActuatorFunctionalities() {
@@ -93,135 +103,155 @@ public class Appliance extends PlugwiseBaseModel implements PlugwiseComparableDa
     }
 
     public Optional<Double> getTemperature() {
-        return this.pointLogs.getTemperature();
+        return getPointLogs().getTemperature();
     }
 
     public Optional<String> getTemperatureUnit() {
-        return this.pointLogs.getTemperatureUnit();
+        return getPointLogs().getTemperatureUnit();
     }
 
     public Optional<Double> getSetpointTemperature() {
-        return this.pointLogs.getThermostatTemperature();
+        return getPointLogs().getThermostatTemperature();
     }
 
     public Optional<String> getSetpointTemperatureUnit() {
-        return this.pointLogs.getThermostatTemperatureUnit();
+        return getPointLogs().getThermostatTemperatureUnit();
     }
 
     public Optional<Double> getOffsetTemperature() {
-        return this.pointLogs.getOffsetTemperature();
+        return getPointLogs().getOffsetTemperature();
     }
 
     public Optional<String> getOffsetTemperatureUnit() {
-        return this.pointLogs.getOffsetTemperatureUnit();
+        return getPointLogs().getOffsetTemperatureUnit();
     }
 
     public Optional<Boolean> getRelayState() {
-        return this.pointLogs.getRelayState();
+        return getPointLogs().getRelayState();
     }
 
     public Optional<Boolean> getRelayLockState() {
-        return this.actuatorFunctionalities.getRelayLockState();
+        return getActuatorFunctionalities().getRelayLockState();
     }
 
     public Optional<Double> getBatteryLevel() {
-        return this.pointLogs.getBatteryLevel();
+        return getPointLogs().getBatteryLevel();
     }
 
     public Optional<Double> getPowerUsage() {
-        return this.pointLogs.getPowerUsage();
+        return getPointLogs().getPowerUsage();
     }
 
     public Optional<Double> getValvePosition() {
-        return this.pointLogs.getValvePosition();
+        return getPointLogs().getValvePosition();
     }
 
     public Optional<Double> getWaterPressure() {
-        return this.pointLogs.getWaterPressure();
+        return getPointLogs().getWaterPressure();
     }
 
     public Optional<Boolean> getCHState() {
-        return this.pointLogs.getCHState();
+        return getPointLogs().getCHState();
     }
 
     public Optional<Boolean> getCoolingState() {
-        return this.pointLogs.getCoolingState();
+        return getPointLogs().getCoolingState();
     }
 
     public Optional<Double> getIntendedBoilerTemp() {
-        return this.pointLogs.getIntendedBoilerTemp();
+        return getPointLogs().getIntendedBoilerTemp();
     }
 
     public Optional<String> getIntendedBoilerTempUnit() {
-        return this.pointLogs.getIntendedBoilerTempUnit();
+        return getPointLogs().getIntendedBoilerTempUnit();
     }
 
     public Optional<Double> getReturnWaterTemp() {
-        return this.pointLogs.getReturnWaterTemp();
+        return getPointLogs().getReturnWaterTemp();
     }
 
     public Optional<String> getReturnWaterTempUnit() {
-        return this.pointLogs.getReturnWaterTempUnit();
+        return getPointLogs().getReturnWaterTempUnit();
     }
 
     public Optional<Boolean> getFlameState() {
-        return this.pointLogs.getFlameState();
+        return getPointLogs().getFlameState();
+    }
+
+    public Optional<Double> getBurnerFailedStarts() {
+        return getCumulativeLogs().getBurnerFailedStarts();
+    }
+
+    public Optional<Double> getBurnerStarts() {
+        return getCumulativeLogs().getBurnerStarts();
+    }
+
+    public Optional<Double> getBurnerOpTime() {
+        return getCumulativeLogs().getBurnerOpTime();
+    }
+
+    public Optional<Double> getBurnerDHWOPTime() {
+        return getCumulativeLogs().getBurnerDHWOPTime();
+    }
+
+    public Optional<Double> getBurnerFailedIgnitions() {
+        return getCumulativeLogs().getBurnerFailedIgnitions();
     }
 
     public Optional<Boolean> getIntendedHeatingState() {
-        return this.pointLogs.getIntendedHeatingState();
+        return getPointLogs().getIntendedHeatingState();
     }
 
     public Optional<Double> getModulationLevel() {
-        return this.pointLogs.getModulationLevel();
+        return getPointLogs().getModulationLevel();
     }
 
     public Optional<Double> getOTAppFaultCode() {
-        return this.pointLogs.getOTAppFaultCode();
+        return getPointLogs().getOTAppFaultCode();
     }
 
     public Optional<Double> getDHWTemp() {
-        return this.pointLogs.getDHWTemp();
+        return getPointLogs().getDHWTemp();
     }
 
     public Optional<String> getDHWTempUnit() {
-        return this.pointLogs.getDHWTempUnit();
+        return getPointLogs().getDHWTempUnit();
     }
 
     public Optional<Double> getOTOEMFaultcode() {
-        return this.pointLogs.getOTOEMFaultcode();
+        return getPointLogs().getOTOEMFaultcode();
     }
 
     public Optional<Double> getBoilerTemp() {
-        return this.pointLogs.getBoilerTemp();
+        return getPointLogs().getBoilerTemp();
     }
 
     public Optional<String> getBoilerTempUnit() {
-        return this.pointLogs.getBoilerTempUnit();
+        return getPointLogs().getBoilerTempUnit();
     }
 
     public Optional<Double> getDHTSetpoint() {
-        return this.pointLogs.getDHTSetpoint();
+        return getPointLogs().getDHTSetpoint();
     }
 
     public Optional<String> getDHTSetpointUnit() {
-        return this.pointLogs.getDHTSetpointUnit();
+        return getPointLogs().getDHTSetpointUnit();
     }
 
     public Optional<Double> getMaxBoilerTemp() {
-        return this.pointLogs.getMaxBoilerTemp();
+        return getPointLogs().getMaxBoilerTemp();
     }
 
     public Optional<String> getMaxBoilerTempUnit() {
-        return this.pointLogs.getMaxBoilerTempUnit();
+        return getPointLogs().getMaxBoilerTempUnit();
     }
 
     public Optional<Boolean> getDHWComfortMode() {
-        return this.pointLogs.getDHWComfortMode();
+        return getPointLogs().getDHWComfortMode();
     }
 
     public Optional<Boolean> getDHWState() {
-        return this.pointLogs.getDHWState();
+        return getPointLogs().getDHWState();
     }
 
     public boolean isZigbeeDevice() {

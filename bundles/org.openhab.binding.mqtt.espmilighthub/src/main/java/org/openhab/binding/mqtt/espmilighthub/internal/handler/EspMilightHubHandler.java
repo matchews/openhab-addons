@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -319,21 +319,19 @@ public class EspMilightHubHandler extends BaseThingHandler implements MqttMessag
     // https://cormusa.org/wp-content/uploads/2018/04/CORM_2011_Calculation_of_CCT_and_Duv_and_Practical_Conversion_Formulae.pdf
     // page 19
     private static BigDecimal calculateDuvFromHSB(HSBType hsb) {
-        PercentType[] xy = hsb.toXY();
-        var x = xy[0].toBigDecimal().divide(BIG_DECIMAL_100);
-        var y = xy[1].toBigDecimal().divide(BIG_DECIMAL_100);
-        var u = BIG_DECIMAL_4.multiply(x).divide(
-                BIG_DECIMAL_2.multiply(x).negate().add(BIG_DECIMAL_12.multiply(y).add(BIG_DECIMAL_3)),
-                MathContext.DECIMAL128);
-        var v = BIG_DECIMAL_6.multiply(y).divide(
-                BIG_DECIMAL_2.multiply(x).negate().add(BIG_DECIMAL_12.multiply(y).add(BIG_DECIMAL_3)),
-                MathContext.DECIMAL128);
-        var Lfp = u.subtract(BIG_DECIMAL_0292).pow(2).add(v.subtract(BIG_DECIMAL_024).pow(2))
-                .sqrt(MathContext.DECIMAL128);
-        var a = new BigDecimal(
-                Math.acos(u.subtract(BIG_DECIMAL_0292).divide(Lfp, MathContext.DECIMAL128).doubleValue()));
-        BigDecimal Lbb = polynomialFit(a, CORM_COEFFICIENTS);
-        return Lfp.subtract(Lbb);
+        PercentType[] xyCoordinates = hsb.toXY();
+        var normalizedX = xyCoordinates[0].toBigDecimal().divide(BIG_DECIMAL_100);
+        var normalizedY = xyCoordinates[1].toBigDecimal().divide(BIG_DECIMAL_100);
+        var chromaticityU = BIG_DECIMAL_4.multiply(normalizedX).divide(BIG_DECIMAL_2.multiply(normalizedX).negate()
+                .add(BIG_DECIMAL_12.multiply(normalizedY).add(BIG_DECIMAL_3)), MathContext.DECIMAL128);
+        var chromaticityV = BIG_DECIMAL_6.multiply(normalizedY).divide(BIG_DECIMAL_2.multiply(normalizedX).negate()
+                .add(BIG_DECIMAL_12.multiply(normalizedY).add(BIG_DECIMAL_3)), MathContext.DECIMAL128);
+        var distanceFromPlanckian = chromaticityU.subtract(BIG_DECIMAL_0292).pow(2)
+                .add(chromaticityV.subtract(BIG_DECIMAL_024).pow(2)).sqrt(MathContext.DECIMAL128);
+        var angle = new BigDecimal(Math.acos(chromaticityU.subtract(BIG_DECIMAL_0292)
+                .divide(distanceFromPlanckian, MathContext.DECIMAL128).doubleValue()));
+        BigDecimal planckianOffset = polynomialFit(angle, CORM_COEFFICIENTS);
+        return distanceFromPlanckian.subtract(planckianOffset);
     }
 
     /*
@@ -464,7 +462,7 @@ public class EspMilightHubHandler extends BaseThingHandler implements MqttMessag
             maxColourTemp = new BigDecimal(config.favouriteWhite);
             minColourTemp = new BigDecimal(config.dimmedCT);
             if (minColourTemp.intValue() <= maxColourTemp.intValue()) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
                         "The dimmedCT config value must be greater than the favourite White value.");
                 return;
             }
@@ -503,7 +501,7 @@ public class EspMilightHubHandler extends BaseThingHandler implements MqttMessag
             if (state.equals(CONNECTED)) {
                 updateStatus(ThingStatus.ONLINE);
             } else {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR,
                         "Waiting for 'milight/status: connected' MQTT message to be sent from your ESP Milight hub.");
             }
         } else {
@@ -527,19 +525,18 @@ public class EspMilightHubHandler extends BaseThingHandler implements MqttMessag
     @Override
     public void bridgeStatusChanged(ThingStatusInfo bridgeStatusInfo) {
         if (bridgeStatusInfo.getStatus() == ThingStatus.OFFLINE) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE);
+            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE);
             connection = null;
             return;
         }
         if (bridgeStatusInfo.getStatus() != ThingStatus.ONLINE) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR);
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR);
             return;
         }
 
         Bridge localBridge = this.getBridge();
         if (localBridge == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_UNINITIALIZED,
-                    "Bridge is missing or offline, you need to setup a working MQTT broker first.");
+            logger.debug("Bridge unavailable for Thing {}", getThing().getUID());
             return;
         }
         ThingHandler handler = localBridge.getHandler();
@@ -548,12 +545,12 @@ public class EspMilightHubHandler extends BaseThingHandler implements MqttMessag
             try {
                 connection = abh.getConnectionAsync().get(500, TimeUnit.MILLISECONDS);
             } catch (InterruptedException | ExecutionException | TimeoutException ignored) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_UNINITIALIZED,
-                        "Bridge handler has no valid broker connection!");
+                updateStatus(ThingStatus.UNKNOWN, "Bridge handler has no valid broker connection!");
                 return;
             }
             this.connection = connection;
-            updateStatus(ThingStatus.UNKNOWN, ThingStatusDetail.CONFIGURATION_PENDING,
+            updateStatus(ThingStatus.UNKNOWN);
+            logger.info(
                     "Waiting for 'milight/status: connected' MQTT message to be received. Check hub has 'MQTT Client Status Topic' configured.");
             connection.subscribe(fullStatesTopic, this);
             connection.subscribe(STATUS_TOPIC, this);

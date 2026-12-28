@@ -4,24 +4,25 @@
 	xmlns:thing="https://openhab.org/schemas/thing-description/v1.0.0"
 	xsi:schemaLocation="https://openhab.org/schemas/thing-description/v1.0.0 https://openhab.org/schemas/thing-description-1.0.0.xsd">
 
-	<!-- RadioThemostat Thing -->
+	<!-- Radio Thermostat Thing -->
 	<thing-type id="rtherm">
 		<label>Thermostat</label>
 		<description>
 			CT30, CT50/3M50 or CT80 Wi-Fi Thermostat
 		</description>
+		<semantic-equipment-tag>Thermostat</semantic-equipment-tag>
 
 		<channels>
-			<channel id="temperature" typeId="temp-temperature"/>
+			<channel id="temperature" typeId="temperature"/>
 			<channel id="humidity" typeId="humidity"/>
 			<channel id="mode" typeId="mode"/>
-			<channel id="fan_mode" typeId="fan_mode"/>
+			<channel id="fan_mode" typeId="fan-mode"/>
 			<channel id="program_mode" typeId="program_mode"/>
-			<channel id="set_point" typeId="temp-sp"/>
+			<channel id="set_point" typeId="temperature-setpoint"/>
 			<channel id="override" typeId="override"/>
 			<channel id="hold" typeId="hold"/>
 			<channel id="status" typeId="status"/>
-			<channel id="fan_status" typeId="fan_status"/>
+			<channel id="fan_status" typeId="fan-status"/>
 			<channel id="remote_temp" typeId="remote_temp"/>
 			<channel id="day" typeId="t_day"/>
 			<channel id="hour" typeId="t_hour"/>
@@ -32,28 +33,38 @@
 			<channel id="yesterday_heat_runtime" typeId="yesterday_heat_runtime"/>
 			<channel id="yesterday_cool_runtime" typeId="yesterday_cool_runtime"/>
 			<channel id="message" typeId="message"/>
+			<channel id="next_temp" typeId="next_temp"/>
+			<channel id="next_time" typeId="next_time"/>
 		</channels>
 
 		<properties>
-			<property name="thingTypeVersion">1</property>
+			<property name="thingTypeVersion">4</property>
 		</properties>
 
 		<config-description-ref uri="thing-type:radiothermostat:thermostatconfig"/>
 	</thing-type>
 
-	<channel-type id="temp-temperature">
+	<channel-type id="temperature">
 		<item-type>Number:Temperature</item-type>
 		<label>Temperature</label>
 		<description>The Current Temperature Reading of the Thermostat</description>
 		<category>Temperature</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Temperature</property>
+		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
 
 	<channel-type id="humidity">
-		<item-type>Number:Dimensionless</item-type>
+		<item-type unitHint="%">Number:Dimensionless</item-type>
 		<label>Humidity</label>
 		<description>The Current Humidity Reading of the Thermostat</description>
 		<category>Humidity</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Humidity</property>
+		</tags>
 		<state readOnly="true" pattern="%d %unit%"/>
 	</channel-type>
 
@@ -61,6 +72,10 @@
 		<item-type>Number</item-type>
 		<label>Mode</label>
 		<description>The Current Operating Mode of the HVAC System</description>
+		<tags>
+			<point>Control</point>
+			<property>Mode</property>
+		</tags>
 		<state>
 			<options>
 				<option value="0">Off</option>
@@ -71,10 +86,14 @@
 		</state>
 	</channel-type>
 
-	<channel-type id="fan_mode">
+	<channel-type id="fan-mode">
 		<item-type>Number</item-type>
 		<label>Fan Mode</label>
 		<description>The Current Operating Mode of the Fan</description>
+		<tags>
+			<point>Control</point>
+			<property>Airflow</property>
+		</tags>
 	</channel-type>
 
 	<channel-type id="program_mode" advanced="true">
@@ -92,11 +111,15 @@
 		</state>
 	</channel-type>
 
-	<channel-type id="temp-sp">
+	<channel-type id="temperature-setpoint">
 		<item-type>Number</item-type>
 		<label>Setpoint</label>
 		<description>The Current Temperature Set Point of the Thermostat</description>
 		<category>Temperature</category>
+		<tags>
+			<point>Setpoint</point>
+			<property>Temperature</property>
+		</tags>
 		<state min="35" max="95" pattern="%d"/>
 	</channel-type>
 
@@ -111,20 +134,32 @@
 		<item-type>Switch</item-type>
 		<label>Hold</label>
 		<description>Indicates If the Current Set Point Temperature Is to Be Held Indefinitely</description>
+		<tags>
+			<point>Status</point>
+			<property>Temperature</property>
+		</tags>
 	</channel-type>
 
 	<channel-type id="status">
 		<item-type>Number</item-type>
 		<label>Status</label>
 		<description>Indicates the Current Running Status of the HVAC System</description>
-		<state min="0" max="2" pattern="%d"/>
+		<tags>
+			<point>Status</point>
+			<property>Mode</property>
+		</tags>
+		<state readOnly="true" pattern="%d"/>
 	</channel-type>
 
-	<channel-type id="fan_status">
+	<channel-type id="fan-status">
 		<item-type>Number</item-type>
 		<label>Fan Status</label>
 		<description>Indicates the Current Fan Status of the HVAC System</description>
-		<state min="0" max="2" pattern="%d"/>
+		<tags>
+			<point>Status</point>
+			<property>Airflow</property>
+		</tags>
+		<state readOnly="true" pattern="%d"/>
 	</channel-type>
 
 	<channel-type id="remote_temp" advanced="true">
@@ -167,6 +202,10 @@
 		<item-type>Number:Time</item-type>
 		<label>Today's Heating Runtime</label>
 		<description>The Number of Minutes of Heating Run-time Today</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Duration</property>
+		</tags>
 		<state readOnly="true" pattern="%d %unit%"/>
 	</channel-type>
 
@@ -174,6 +213,10 @@
 		<item-type>Number:Time</item-type>
 		<label>Today's Cooling Runtime</label>
 		<description>The Number of Minutes of Cooling Run-time Today</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Duration</property>
+		</tags>
 		<state readOnly="true" pattern="%d %unit%"/>
 	</channel-type>
 
@@ -181,6 +224,10 @@
 		<item-type>Number:Time</item-type>
 		<label>Yesterday's Heating Runtime</label>
 		<description>The Number of Minutes of Heating Run-time Yesterday</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Duration</property>
+		</tags>
 		<state readOnly="true" pattern="%d %unit%"/>
 	</channel-type>
 
@@ -188,6 +235,10 @@
 		<item-type>Number:Time</item-type>
 		<label>Yesterday's Cooling Runtime</label>
 		<description>The Number of Minutes of Cooling Run-time Yesterday</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Duration</property>
+		</tags>
 		<state readOnly="true" pattern="%d %unit%"/>
 	</channel-type>
 
@@ -195,6 +246,30 @@
 		<item-type>String</item-type>
 		<label>Message</label>
 		<description>Use this channel to display a number in the price message area</description>
+	</channel-type>
+
+	<channel-type id="next_temp" advanced="true">
+		<item-type>Number:Temperature</item-type>
+		<label>Next Set Temp</label>
+		<description>Displays the next scheduled thermostat set point temperature</description>
+		<category>Temperature</category>
+		<tags>
+			<point>Setpoint</point>
+			<property>Temperature</property>
+		</tags>
+		<state readOnly="true"/>
+	</channel-type>
+
+	<channel-type id="next_time" advanced="true">
+		<item-type>DateTime</item-type>
+		<label>Next Set Time</label>
+		<description>Displays the next scheduled thermostat set point time</description>
+		<category>Time</category>
+		<tags>
+			<point>Status</point>
+			<property>Timestamp</property>
+		</tags>
+		<state readOnly="true"/>
 	</channel-type>
 
 </thing:thing-descriptions>

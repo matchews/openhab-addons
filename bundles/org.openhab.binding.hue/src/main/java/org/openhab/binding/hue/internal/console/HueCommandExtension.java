@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -16,12 +16,12 @@ import static org.openhab.binding.hue.internal.HueBindingConstants.*;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.stream.Collectors;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -98,12 +98,12 @@ public class HueCommandExtension extends AbstractConsoleCommandExtension impleme
             Clip2BridgeHandler clip2BridgeHandler = null;
             if (thing != null) {
                 thingHandler = thing.getHandler();
-                if (thingHandler instanceof Clip2BridgeHandler) {
-                    clip2BridgeHandler = (Clip2BridgeHandler) thingHandler;
-                } else if (thingHandler instanceof HueBridgeHandler) {
-                    bridgeHandler = (HueBridgeHandler) thingHandler;
-                } else if (thingHandler instanceof HueGroupHandler) {
-                    groupHandler = (HueGroupHandler) thingHandler;
+                if (thingHandler instanceof Clip2BridgeHandler clip2Bridge) {
+                    clip2BridgeHandler = clip2Bridge;
+                } else if (thingHandler instanceof HueBridgeHandler hueBridge) {
+                    bridgeHandler = hueBridge;
+                } else if (thingHandler instanceof HueGroupHandler hueGroup) {
+                    groupHandler = hueGroup;
                 }
             }
             if (thing == null) {
@@ -182,7 +182,7 @@ public class HueCommandExtension extends AbstractConsoleCommandExtension impleme
                                     for (Resource resource : resources) {
                                         MetaData metaData = resource.getMetaData();
                                         if (Objects.nonNull(metaData)
-                                                && (metaData.getArchetype() == Archetype.BRIDGE_V2)) {
+                                                && Archetype.BRIDGES.contains(metaData.getArchetype())) {
                                             // do not list the bridge itself
                                             continue;
                                         }
@@ -190,20 +190,19 @@ public class HueCommandExtension extends AbstractConsoleCommandExtension impleme
                                         String idv1 = resource.getIdV1();
                                         String thingLabel = resource.getName();
                                         String comment = resource.getProductName();
-                                        String thingType = resourceType.name().toLowerCase();
+                                        String thingType = resourceType.name().toLowerCase(Locale.ROOT);
                                         String thingId = resourceId;
 
                                         // special zone 'all lights'
                                         if (resource.getType() == ResourceType.BRIDGE_HOME) {
                                             thingLabel = clip2BridgeHandler.getLocalizedText(ALL_LIGHTS_KEY);
                                             comment = "Zone";
-                                            thingType = comment.toLowerCase();
+                                            thingType = comment.toLowerCase(Locale.ROOT);
                                         }
 
                                         Optional<Thing> legacyThingOptional = clip2BridgeHandler.getLegacyThing(idv1);
                                         if (legacyThingOptional.isPresent()) {
                                             Thing legacyThing = legacyThingOptional.get();
-                                            thingId = legacyThing.getUID().getId();
                                             String legacyLabel = legacyThing.getLabel();
                                             thingLabel = Objects.nonNull(legacyLabel) ? legacyLabel : thingLabel;
                                         }
@@ -247,7 +246,7 @@ public class HueCommandExtension extends AbstractConsoleCommandExtension impleme
                     .filter(t -> THING_TYPE_BRIDGE.equals(t.getThingTypeUID())
                             || THING_TYPE_BRIDGE_API2.equals(t.getThingTypeUID())
                             || THING_TYPE_GROUP.equals(t.getThingTypeUID()))
-                    .map(t -> t.getUID().getAsString()).collect(Collectors.toList()), true)
+                    .map(t -> t.getUID().getAsString()).toList(), true)
                     .complete(args, cursorArgumentIndex, cursorPosition, candidates);
         } else if (cursorArgumentIndex == 1) {
             Thing thing = getThing(args[0]);

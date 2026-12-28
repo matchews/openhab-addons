@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -19,24 +19,30 @@ import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.binding.fronius.internal.handler.FroniusBatteryHandler;
 import org.openhab.binding.fronius.internal.handler.FroniusBridgeHandler;
 import org.openhab.binding.fronius.internal.handler.FroniusMeterHandler;
 import org.openhab.binding.fronius.internal.handler.FroniusOhmpilotHandler;
 import org.openhab.binding.fronius.internal.handler.FroniusSymoInverterHandler;
+import org.openhab.core.io.net.http.HttpClientFactory;
 import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingTypeUID;
 import org.openhab.core.thing.binding.BaseThingHandlerFactory;
 import org.openhab.core.thing.binding.ThingHandler;
 import org.openhab.core.thing.binding.ThingHandlerFactory;
+import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.Reference;
 
 /**
  * The {@link FroniusHandlerFactory} is responsible for creating things and thing
  * handlers.
  *
  * @author Thomas Rokohl - Initial contribution
+ * @author Jimmy Tanagra - Added meter
  * @author Hannes Spenger - Added ohmpilot
+ * @author Jimmy Tanagra - Added battery
  */
 @Component(service = ThingHandlerFactory.class, configurationPid = "binding.fronius")
 @NonNullByDefault
@@ -51,8 +57,16 @@ public class FroniusHandlerFactory extends BaseThingHandlerFactory {
             add(THING_TYPE_BRIDGE);
             add(THING_TYPE_METER);
             add(THING_TYPE_OHMPILOT);
+            add(THING_TYPE_BATTERY);
         }
     };
+
+    private final HttpClientFactory httpClientFactory;
+
+    @Activate
+    public FroniusHandlerFactory(@Reference HttpClientFactory httpClientFactory) {
+        this.httpClientFactory = httpClientFactory;
+    }
 
     @Override
     public boolean supportsThingType(ThingTypeUID thingTypeUID) {
@@ -66,11 +80,13 @@ public class FroniusHandlerFactory extends BaseThingHandlerFactory {
         if (thingTypeUID.equals(THING_TYPE_INVERTER)) {
             return new FroniusSymoInverterHandler(thing);
         } else if (thingTypeUID.equals(THING_TYPE_BRIDGE)) {
-            return new FroniusBridgeHandler((Bridge) thing);
+            return new FroniusBridgeHandler((Bridge) thing, httpClientFactory.getCommonHttpClient());
         } else if (thingTypeUID.equals(THING_TYPE_METER)) {
             return new FroniusMeterHandler(thing);
         } else if (thingTypeUID.equals(THING_TYPE_OHMPILOT)) {
             return new FroniusOhmpilotHandler(thing);
+        } else if (thingTypeUID.equals(THING_TYPE_BATTERY)) {
+            return new FroniusBatteryHandler(thing);
         }
         return null;
     }

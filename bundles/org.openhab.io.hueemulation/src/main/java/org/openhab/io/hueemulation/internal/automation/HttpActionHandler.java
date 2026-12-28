@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -14,6 +14,7 @@ package org.openhab.io.hueemulation.internal.automation;
 
 import java.net.URI;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -21,8 +22,8 @@ import java.util.concurrent.TimeoutException;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.StringContentProvider;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.StringRequestContent;
 import org.eclipse.jetty.http.HttpMethod;
 import org.openhab.core.automation.Action;
 import org.openhab.core.automation.handler.ActionHandler;
@@ -74,19 +75,20 @@ public class HttpActionHandler extends BaseModuleHandler<Action> implements Acti
         // convert relative path to absolute one
         String url = config.url;
         if (url.startsWith("/")) {
-            config.url = "http://localhost:" + Integer.getInteger("org.osgi.service.http.port", 8080).toString() + url;
+            config.url = "http://localhost:"
+                    + Objects.requireNonNull(Integer.getInteger("org.osgi.service.http.port", 8080)).toString() + url;
         }
 
         httpClient = httpFactory.createHttpClient("HttpActionHandler_" + module.getId());
     }
 
     @Override
-    public @Nullable Map<String, Object> execute(Map<String, Object> context) {
+    public @Nullable Map<String, @Nullable Object> execute(Map<String, Object> context) {
         try {
             Request request = httpClient.newRequest(URI.create(config.url)).method(config.method)
                     .timeout(config.timeout, TimeUnit.SECONDS);
             if (config.method == HttpMethod.POST || config.method == HttpMethod.PUT) {
-                request.content(new StringContentProvider(config.body), config.mimetype);
+                request.body(new StringRequestContent(config.mimetype, config.body));
             }
             request.send();
         } catch (InterruptedException | TimeoutException | ExecutionException e) {

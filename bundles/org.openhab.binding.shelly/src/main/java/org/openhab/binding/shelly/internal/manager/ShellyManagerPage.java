@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -13,7 +13,9 @@
 package org.openhab.binding.shelly.internal.manager;
 
 import static org.openhab.binding.shelly.internal.ShellyBindingConstants.*;
-import static org.openhab.binding.shelly.internal.discovery.ShellyThingCreator.*;
+import static org.openhab.binding.shelly.internal.ShellyDevices.*;
+import static org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.SHELLY_MODE_COLOR;
+import static org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.SHELLY_MODE_WHITE;
 import static org.openhab.binding.shelly.internal.manager.ShellyManagerConstants.*;
 import static org.openhab.binding.shelly.internal.util.ShellyUtils.*;
 import static org.openhab.core.thing.Thing.*;
@@ -22,22 +24,29 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.Timer;
 import java.util.TimerTask;
 import java.util.TreeMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
+import org.eclipse.jetty.client.Request;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
@@ -46,8 +55,8 @@ import org.openhab.binding.shelly.internal.api.ShellyApiException;
 import org.openhab.binding.shelly.internal.api.ShellyApiResult;
 import org.openhab.binding.shelly.internal.api.ShellyDeviceProfile;
 import org.openhab.binding.shelly.internal.api.ShellyHttpClient;
+import org.openhab.binding.shelly.internal.config.ShellyApiConfiguration;
 import org.openhab.binding.shelly.internal.config.ShellyBindingConfiguration;
-import org.openhab.binding.shelly.internal.config.ShellyThingConfiguration;
 import org.openhab.binding.shelly.internal.handler.ShellyDeviceStats;
 import org.openhab.binding.shelly.internal.handler.ShellyManagerInterface;
 import org.openhab.binding.shelly.internal.provider.ShellyTranslationProvider;
@@ -58,6 +67,7 @@ import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.types.State;
 import org.openhab.core.types.UnDefType;
+import org.openhab.core.util.StringUtils;
 import org.osgi.service.cm.Configuration;
 import org.osgi.service.cm.ConfigurationAdmin;
 import org.slf4j.Logger;
@@ -70,24 +80,34 @@ import com.google.gson.annotations.SerializedName;
  * {@link ShellyManagerOtaPage} implements the Shelly Manager's page template
  *
  * @author Markus Michels - Initial contribution
+ * @author Leo Siepel - Escape manager template values and validate firmware sources
+ * @author Leo Siepel - Constrain firmware catalog requests
  */
 @NonNullByDefault
 public class ShellyManagerPage {
+    private static final Pattern TEMPLATE_ATTRIBUTE = Pattern.compile("\\$\\{([^{}]+)}");
+
+    private static final String SHELLY_FIRMWARE_REPOSITORY = "repo.shelly.cloud";
+    private static final String SHELLY_LEGACY_FIRMWARE_HOST = "firmware.shelly.cloud";
+    private static final String SHELLY_ARCHIVE_HOST = "archive.shelly-tools.de";
+    private static final Pattern SHELLY_REGIONAL_FIRMWARE_HOST = Pattern.compile("shelly-[0-9]+-eu\\.shelly\\.cloud");
+    private static final Set<String> FIRMWARE_DOWNLOAD_HOSTS = Set.of(SHELLY_FIRMWARE_REPOSITORY,
+            SHELLY_LEGACY_FIRMWARE_HOST, SHELLY_ARCHIVE_HOST);
+
     private final Logger logger = LoggerFactory.getLogger(ShellyManagerPage.class);
     protected final ShellyTranslationProvider resources;
 
     private final ShellyHandlerFactory handlerFactory;
     protected final HttpClient httpClient;
     protected final ConfigurationAdmin configurationAdmin;
-    protected final ShellyBindingConfiguration bindingConfig = new ShellyBindingConfiguration();
     protected final String localIp;
     protected final int localPort;
 
     protected final Map<String, String> htmlTemplates = new HashMap<>();
     protected final Gson gson = new Gson();
 
-    protected final ShellyManagerCache<String, FwRepoEntry> firmwareRepo = new ShellyManagerCache<>(15 * 60 * 1000);
-    protected final ShellyManagerCache<String, FwArchList> firmwareArch = new ShellyManagerCache<>(15 * 60 * 1000);
+    protected final ShellyManagerCache<String, FwRepoEntry> firmwareRepo;
+    protected final ShellyManagerCache<String, FwArchList> firmwareArch;
 
     public static class ShellyMgrResponse {
         public @Nullable Object data = "";
@@ -145,13 +165,16 @@ public class ShellyManagerPage {
     }
 
     public ShellyManagerPage(ConfigurationAdmin configurationAdmin, ShellyTranslationProvider translationProvider,
-            HttpClient httpClient, String localIp, int localPort, ShellyHandlerFactory handlerFactory) {
+            HttpClient httpClient, String localIp, int localPort, ShellyHandlerFactory handlerFactory,
+            ShellyManagerCache<String, FwRepoEntry> firmwareRepo, ShellyManagerCache<String, FwArchList> firmwareArch) {
         this.configurationAdmin = configurationAdmin;
         this.resources = translationProvider;
         this.handlerFactory = handlerFactory;
         this.httpClient = httpClient;
         this.localIp = localIp;
         this.localPort = localPort;
+        this.firmwareRepo = firmwareRepo;
+        this.firmwareArch = firmwareArch;
     }
 
     public ShellyMgrResponse generateContent(String path, Map<String, String[]> parameters) throws ShellyApiException {
@@ -170,7 +193,7 @@ public class ShellyManagerPage {
         if (cl != null) {
             try (InputStream inputStream = cl.getResourceAsStream(file)) {
                 if (inputStream != null) {
-                    html = new BufferedReader(new InputStreamReader(inputStream)).lines()
+                    html = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8)).lines()
                             .collect(Collectors.joining("\n"));
                     htmlTemplates.put(template, html);
                 }
@@ -182,16 +205,39 @@ public class ShellyManagerPage {
     }
 
     protected String loadHTML(String template, Map<String, String> properties) throws ShellyApiException {
-        properties.put(ATTRIBUTE_URI, SHELLY_MANAGER_URI);
-        String html = loadHTML(template);
-        return fillAttributes(html, properties);
+        return fillAttributes(loadHTML(template), properties);
+    }
+
+    protected String loadHTML(String template, Map<String, String> properties, Map<String, String> htmlFragments)
+            throws ShellyApiException {
+        return fillAttributes(loadHTML(template), properties, htmlFragments);
+    }
+
+    protected String fillAttributes(String template, Map<String, String> properties) {
+        return fillAttributes(template, properties, Map.of());
+    }
+
+    private String fillAttributes(String template, Map<String, String> properties, Map<String, String> htmlFragments) {
+        return TEMPLATE_ATTRIBUTE.matcher(template).replaceAll(match -> {
+            String name = match.group(1);
+            if (ATTRIBUTE_URI.equals(name)) {
+                return SHELLY_MANAGER_URI;
+            }
+            String fragment = htmlFragments.get(name);
+            return Matcher.quoteReplacement(fragment != null ? fragment : escapeHtml(getValue(properties, name)));
+        });
+    }
+
+    protected static String escapeHtml(String text) {
+        return getString(StringUtils.escapeXml(text));
     }
 
     protected Map<String, String> fillProperties(Map<String, String> properties, String uid,
             ShellyManagerInterface th) {
+        ShellyBindingConfiguration bindingConfig = new ShellyBindingConfiguration();
         try {
             Configuration serviceConfig = configurationAdmin.getConfiguration("binding." + BINDING_ID);
-            bindingConfig.updateFromProperties(serviceConfig.getProperties());
+            bindingConfig = ShellyBindingConfiguration.fromProperties(serviceConfig.getProperties());
         } catch (IOException e) {
             logger.debug("ShellyManager: Unable to get bindingConfig");
         }
@@ -208,7 +254,7 @@ public class ShellyManagerPage {
         properties.put(ATTRIBUTE_UID, uid);
 
         ShellyDeviceProfile profile = th.getProfile();
-        ShellyThingConfiguration config = thing.getConfiguration().as(ShellyThingConfiguration.class);
+        ShellyApiConfiguration config = th.getApiConfig();
         ShellyDeviceStats stats = th.getStats();
         properties.putAll(stats.asProperties());
 
@@ -230,10 +276,10 @@ public class ShellyManagerPage {
                     !deviceName.isEmpty() ? deviceName : getString(properties.get(PROPERTY_SERVICE_NAME)));
         }
 
-        if (config.userId.isEmpty()) {
-            // Get defauls from Binding Config
-            properties.put("userId", bindingConfig.defaultUserId);
-            properties.put("password", bindingConfig.defaultPassword);
+        if (config.getUserId().isBlank()) {
+            // Get defaults from Binding Config
+            properties.put("userId", bindingConfig.getDefaultUserId());
+            properties.put("password", bindingConfig.getDefaultPassword());
         }
 
         addAttribute(properties, th, CHANNEL_GROUP_DEV_STATUS, CHANNEL_DEVST_RSSI);
@@ -261,8 +307,10 @@ public class ShellyManagerPage {
                 (tz.isEmpty() ? "n/a" : tz) + ", auto-detect: " + getBool(profile.settings.tzautodetect));
         properties.put(ATTRIBUTE_ACTIONS_SKIPPED,
                 profile.status.astats != null ? String.valueOf(profile.status.astats.skipped) : "n/a");
-        properties.put(ATTRIBUTE_MAX_ITEMP, stats.maxInternalTemp > 0 ? stats.maxInternalTemp + " °C" : "n/a");
-        if (stats.maxInternalTemp == 0) {
+        int maxInternalTemp = stats.maxInternalTemp.get();
+        boolean hasMaxInternalTemp = maxInternalTemp != ShellyDeviceStats.MAX_INTERNAL_TEMP_UNSET;
+        properties.put(ATTRIBUTE_MAX_ITEMP, hasMaxInternalTemp ? maxInternalTemp + " °C" : "n/a");
+        if (!hasMaxInternalTemp) {
             properties.replace(CHANNEL_DEVST_ITEMP, "n/a");
         }
 
@@ -288,8 +336,8 @@ public class ShellyManagerPage {
         if ((profile.settings.coiot != null) && (profile.settings.coiot.enabled != null)) {
             coiotEnabled = profile.settings.coiot.enabled;
         }
-        properties.put(ATTRIBUTE_COIOT_STATUS,
-                !coiotEnabled ? "Disbaled in settings" : "Events are " + (config.eventsCoIoT ? "enabled" : "disabled"));
+        properties.put(ATTRIBUTE_COIOT_STATUS, !coiotEnabled ? "Disabled in settings"
+                : "Events are " + (config.getEnableCoIOT() ? "enabled" : "disabled"));
         properties.put(ATTRIBUTE_COIOT_PEER,
                 (profile.settings.coiot != null) && !getString(profile.settings.coiot.peer).isEmpty()
                         ? profile.settings.coiot.peer
@@ -329,7 +377,7 @@ public class ShellyManagerPage {
             default:
                 statusIcon = ts.toString();
         }
-        properties.put(ATTRIBUTE_STATUS_ICON, statusIcon.toLowerCase());
+        properties.put(ATTRIBUTE_STATUS_ICON, statusIcon.toLowerCase(Locale.ROOT));
 
         return properties;
     }
@@ -338,14 +386,13 @@ public class ShellyManagerPage {
             String attribute) {
         State state = thingHandler.getChannelValue(group, attribute);
         String value = "";
-        if (state != UnDefType.NULL) {
+        if (!(state instanceof UnDefType)) {
             if (state instanceof DateTimeType dateTimeState) {
                 switch (attribute) {
                     case ATTRIBUTE_LAST_ALARM:
                         value = dateTimeState.format(null).replace('T', ' ').replace('-', '/');
                         break;
                     default:
-                        value = getTimestamp(dateTimeState);
                         value = dateTimeState.format(null).replace('T', ' ').replace('-', '/');
                 }
             } else {
@@ -355,31 +402,16 @@ public class ShellyManagerPage {
         properties.put(attribute, value);
     }
 
-    protected String fillAttributes(String template, Map<String, String> properties) {
-        if (!template.contains("${")) {
-            // no replacement necessary
-            return template;
-        }
-
-        String result = template;
-        for (Map.Entry<String, String> var : properties.entrySet()) {
-            result = result.replaceAll(java.util.regex.Pattern.quote("${" + var.getKey() + "}"),
-                    getValue(properties, var.getKey()));
-        }
-
-        if (result.contains("${")) {
-            return result.replaceAll("\\Q${\\E.*}", "");
-        } else {
-            return result;
-        }
-    }
-
     protected String getValue(Map<String, String> properties, String attribute) {
         String value = getString(properties.get(attribute));
         if (!value.isEmpty()) {
             switch (attribute) {
                 case PROPERTY_FIRMWARE_VERSION:
-                    value = substringBeforeLast(value, "-");
+                    // the handler stores "<version>/<build date>", only the version is shown
+                    int pos = value.indexOf('/');
+                    if (pos >= 0) {
+                        value = value.substring(0, pos);
+                    }
                     break;
                 case PROPERTY_UPDATE_AVAILABLE:
                     value = value.replace(OnOffType.ON.toString(), "yes");
@@ -392,12 +424,61 @@ public class ShellyManagerPage {
         return value;
     }
 
-    protected FwRepoEntry getFirmwareRepoEntry(String deviceType, String mode) throws ShellyApiException {
-        logger.debug("ShellyManager: Load firmware list from {}", FWREPO_PROD_URL);
-        FwRepoEntry fw = null;
-        if (firmwareRepo.containsKey(deviceType)) {
-            fw = firmwareRepo.get(deviceType);
+    protected static boolean isApprovedFirmwareDownload(String url) {
+        try {
+            return isApprovedFirmwareDownload(URI.create(url));
+        } catch (IllegalArgumentException e) {
+            return false;
         }
+    }
+
+    private static boolean isApprovedFirmwareDownload(URI uri) {
+        return "https".equalsIgnoreCase(uri.getScheme()) && uri.getRawUserInfo() == null
+                && (uri.getPort() == -1 || uri.getPort() == 443)
+                && FIRMWARE_DOWNLOAD_HOSTS.contains(getString(uri.getHost()).toLowerCase(Locale.ROOT));
+    }
+
+    private static String catalogDownloadUrl(@Nullable String url) {
+        try {
+            URI uri = URI.create(getString(url));
+            if (isApprovedFirmwareDownload(uri)) {
+                return getString(url);
+            }
+
+            // The official catalog still publishes legacy HTTP links mirrored by the HTTPS repository.
+            if ("http".equalsIgnoreCase(uri.getScheme()) && uri.getPort() == -1 && uri.getRawUserInfo() == null
+                    && uri.getRawQuery() == null && uri.getRawFragment() == null) {
+                String host = getString(uri.getHost()).toLowerCase(Locale.ROOT);
+                String path = getString(uri.getRawPath());
+                if (SHELLY_LEGACY_FIRMWARE_HOST.equals(host) && path.startsWith("/gen1/")) {
+                    return "https://" + SHELLY_FIRMWARE_REPOSITORY + "/firmware/" + path.substring("/gen1/".length());
+                }
+                if (SHELLY_REGIONAL_FIRMWARE_HOST.matcher(host).matches() && path.startsWith("/firmware/")) {
+                    return "https://" + SHELLY_FIRMWARE_REPOSITORY + path;
+                }
+            }
+        } catch (IllegalArgumentException e) {
+            // An invalid catalog URL is treated as an unavailable download.
+        }
+        return "";
+    }
+
+    protected FwRepoEntry getFirmwareRepoEntry(String deviceType, String mode) throws ShellyApiException {
+        String splitMode = "";
+        if (SHELLYDT_RGBW2.equalsIgnoreCase(deviceType)) {
+            splitMode = switch (mode.toLowerCase(Locale.ROOT)) {
+                case SHELLY_MODE_COLOR -> SHELLY_MODE_COLOR;
+                case SHELLY_MODE_WHITE -> SHELLY_MODE_WHITE;
+                default -> "";
+            };
+        }
+        String cacheKey = splitMode.isEmpty() ? deviceType : deviceType + "/" + splitMode;
+        logger.debug("ShellyManager: Load firmware list from {}", FWREPO_PROD_URL);
+        FwRepoEntry fw = firmwareRepo.get(cacheKey);
+        if (fw != null) {
+            return fw;
+        }
+
         String json = httpGet(FWREPO_PROD_URL); // returns a strange JSON format so we are parsing this manually
         String entry = substringBetween(json, "\"" + deviceType + "\":{", "}");
         if (!entry.isEmpty()) {
@@ -412,42 +493,39 @@ public class ShellyManagerPage {
              * },
              */
             fw = fromJson(gson, entry, FwRepoEntry.class);
+            fw.url = catalogDownloadUrl(fw.url);
+            fw.betaUrl = catalogDownloadUrl(fw.betaUrl);
 
-            // Special case: RGW2 has a split firmware - xxx-white.zip vs. xxx-color.zip
-            if (!mode.isEmpty() && deviceType.equalsIgnoreCase(SHELLYDT_RGBW2)) {
-                // check for spilt firmware
-                String url = substringBefore(fw.url, ".zip") + "-" + mode + ".zip";
+            // RGBW2 has distinct firmware files for its white and color modes.
+            if (!splitMode.isEmpty()) {
+                String url = substringBefore(fw.url, ".zip") + "-" + splitMode + ".zip";
                 if (testUrl(url)) {
                     fw.url = url;
                     logger.debug("ShellyManager: Release Split-URL for device type {} is {}", deviceType, url);
                 }
-                url = substringBefore(fw.betaUrl, ".zip") + "-" + mode + ".zip";
+                url = substringBefore(fw.betaUrl, ".zip") + "-" + splitMode + ".zip";
                 if (testUrl(url)) {
                     fw.betaUrl = url;
                     logger.debug("ShellyManager: Beta Split-URL for device type {} is {}", deviceType, url);
                 }
             }
 
-            firmwareRepo.put(deviceType, fw);
+            firmwareRepo.put(cacheKey, fw);
         }
 
         return fw != null ? fw : new FwRepoEntry();
     }
 
     protected FwArchList getFirmwareArchiveList(String deviceType) throws ShellyApiException {
-        FwArchList list;
         String json = "";
-
-        if (firmwareArch.contains(deviceType)) {
-            list = firmwareArch.get(deviceType); // return from cache
-            if (list != null) {
-                return list;
-            }
+        FwArchList list = firmwareArch.get(deviceType); // return from cache
+        if (list != null) {
+            return list;
         }
 
         try {
             if (!deviceType.isEmpty()) {
-                json = httpGet(FWREPO_ARCH_URL + "?type=" + deviceType);
+                json = httpGet(FWREPO_ARCH_URL + "?type=" + urlEncode(deviceType));
             }
         } catch (ShellyApiException e) {
             logger.debug("{}: Unable to get firmware list for device type {}: {}", LOG_PREFIX, deviceType,
@@ -471,7 +549,7 @@ public class ShellyManagerPage {
 
     protected boolean testUrl(String url) {
         try {
-            if (url.isEmpty()) {
+            if (!isApprovedFirmwareDownload(url)) {
                 return false;
             }
             httpHeadl(url); // causes exception on 404
@@ -490,15 +568,13 @@ public class ShellyManagerPage {
     }
 
     protected String httpRequest(HttpMethod method, String url) throws ShellyApiException {
-        ShellyApiResult apiResult = new ShellyApiResult();
-
         try {
-            Request request = httpClient.newRequest(url).method(method).timeout(SHELLY_API_TIMEOUT_MS,
-                    TimeUnit.MILLISECONDS);
-            request.header(HttpHeader.ACCEPT, ShellyHttpClient.CONTENT_TYPE_JSON);
+            Request request = httpClient.newRequest(url).followRedirects(false).method(method)
+                    .timeout(SHELLY_API_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            request.headers(h -> h.add(HttpHeader.ACCEPT, ShellyHttpClient.CONTENT_TYPE_JSON));
             logger.trace("{}: HTTP {} {}", LOG_PREFIX, method, url);
             ContentResponse contentResponse = request.send();
-            apiResult = new ShellyApiResult(contentResponse);
+            ShellyApiResult apiResult = ShellyApiResult.builder(contentResponse).build();
             String response = contentResponse.getContentAsString().replace("\t", "").replace("\r\n", "").trim();
             logger.trace("{}: HTTP Response {}: {}", LOG_PREFIX, contentResponse.getStatus(), response);
 
@@ -525,12 +601,18 @@ public class ShellyManagerPage {
         return resources.get("manager." + key, arguments);
     }
 
+    protected String getHtmlMessage(String key, Object... arguments) {
+        Object[] escapedArguments = Arrays.stream(arguments)
+                .map(argument -> argument instanceof String text ? escapeHtml(text) : argument).toArray();
+        return getMessage(key, escapedArguments);
+    }
+
     protected String getMessageP(String key, String msgClass, Object... arguments) {
-        return "<p class=\"" + msgClass + "\">" + getMessage(key, arguments) + "</p>\n";
+        return "<p class=\"" + escapeHtml(msgClass) + "\">" + getHtmlMessage(key, arguments) + "</p>\n";
     }
 
     protected String getMessageS(String key, String msgClass, Object... arguments) {
-        return "<span class=\"" + msgClass + "\">" + getMessage(key, arguments) + "</span>\n";
+        return "<span class=\"" + escapeHtml(msgClass) + "\">" + getHtmlMessage(key, arguments) + "</span>\n";
     }
 
     protected static String getDeviceType(Map<String, String> properties) {
@@ -559,22 +641,21 @@ public class ShellyManagerPage {
         return option.toString();
     }
 
-    protected static String getDisplayName(Map<String, String> properties) {
+    protected static String getDisplayName(Map<String, String> properties, Thing thing) {
         String name = getString(properties.get(PROPERTY_DEV_NAME));
         if (name.isEmpty()) {
             name = getString(properties.get(PROPERTY_SERVICE_NAME));
         }
-        return name;
-    }
-
-    protected ShellyThingConfiguration getThingConfig(ShellyManagerInterface th, Map<String, String> properties) {
-        Thing thing = th.getThing();
-        ShellyThingConfiguration config = thing.getConfiguration().as(ShellyThingConfiguration.class);
-        if (config.userId.isEmpty()) {
-            config.userId = getString(properties.get("userId"));
-            config.password = getString(properties.get("password"));
+        if (name.isEmpty()) {
+            name = getString(properties.get(PROPERTY_MAC_ADDRESS));
         }
-        return config;
+        if (name.isEmpty()) {
+            name = thing.getLabel();
+        }
+        if (name == null || name.isEmpty()) {
+            name = thing.getUID().getId();
+        }
+        return name;
     }
 
     protected void scheduleUpdate(ShellyManagerInterface th, String name, int delay) {
@@ -588,12 +669,11 @@ public class ShellyManagerPage {
         timer.schedule(task, delay * 1000);
     }
 
-    protected @Nullable Map<String, ShellyManagerInterface> getThingHandlers() {
+    protected Map<String, ShellyManagerInterface> getThingHandlers() {
         return handlerFactory.getThingHandlers();
     }
 
     protected @Nullable ShellyManagerInterface getThingHandler(String uid) {
-        Map<String, ShellyManagerInterface> th = getThingHandlers();
-        return th != null ? th.get(uid) : null;
+        return getThingHandlers().get(uid);
     }
 }

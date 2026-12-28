@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,58 +12,69 @@
  */
 package org.openhab.binding.amazonechocontrol.internal.handler;
 
-import java.io.IOException;
-import java.net.URISyntaxException;
+import static org.openhab.binding.amazonechocontrol.internal.AmazonEchoControlBindingConstants.CHANNEL_REFRESH_ACTIVITY;
+import static org.openhab.binding.amazonechocontrol.internal.AmazonEchoControlBindingConstants.CHANNEL_SEND_MESSAGE;
+import static org.openhab.binding.amazonechocontrol.internal.dto.TOMapper.map;
+import static org.openhab.binding.amazonechocontrol.internal.push.PushConnection.State.CLOSED;
+import static org.openhab.binding.amazonechocontrol.internal.push.PushConnection.State.CONNECTED;
+import static org.openhab.binding.amazonechocontrol.internal.util.Util.findIn;
+
 import java.net.URLEncoder;
-import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.time.ZonedDateTime;
+import java.time.chrono.ChronoZonedDateTime;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.HttpClient;
+import org.eclipse.jetty.http2.client.HTTP2Client;
 import org.openhab.binding.amazonechocontrol.internal.AccountHandlerConfig;
-import org.openhab.binding.amazonechocontrol.internal.AccountServlet;
-import org.openhab.binding.amazonechocontrol.internal.Connection;
+import org.openhab.binding.amazonechocontrol.internal.AmazonEchoControlCommandDescriptionProvider;
 import org.openhab.binding.amazonechocontrol.internal.ConnectionException;
-import org.openhab.binding.amazonechocontrol.internal.HttpException;
-import org.openhab.binding.amazonechocontrol.internal.IWebSocketCommandHandler;
-import org.openhab.binding.amazonechocontrol.internal.WebSocketConnection;
-import org.openhab.binding.amazonechocontrol.internal.channelhandler.ChannelHandler;
-import org.openhab.binding.amazonechocontrol.internal.channelhandler.ChannelHandlerSendMessage;
-import org.openhab.binding.amazonechocontrol.internal.channelhandler.IAmazonThingHandler;
-import org.openhab.binding.amazonechocontrol.internal.jsons.JsonAscendingAlarm.AscendingAlarmModel;
-import org.openhab.binding.amazonechocontrol.internal.jsons.JsonBluetoothStates;
-import org.openhab.binding.amazonechocontrol.internal.jsons.JsonBluetoothStates.BluetoothState;
-import org.openhab.binding.amazonechocontrol.internal.jsons.JsonCommandPayloadPushActivity;
-import org.openhab.binding.amazonechocontrol.internal.jsons.JsonCommandPayloadPushActivity.Key;
-import org.openhab.binding.amazonechocontrol.internal.jsons.JsonCommandPayloadPushDevice;
-import org.openhab.binding.amazonechocontrol.internal.jsons.JsonCommandPayloadPushDevice.DopplerId;
-import org.openhab.binding.amazonechocontrol.internal.jsons.JsonCommandPayloadPushNotificationChange;
-import org.openhab.binding.amazonechocontrol.internal.jsons.JsonDeviceNotificationState.DeviceNotificationState;
-import org.openhab.binding.amazonechocontrol.internal.jsons.JsonDevices.Device;
-import org.openhab.binding.amazonechocontrol.internal.jsons.JsonFeed;
-import org.openhab.binding.amazonechocontrol.internal.jsons.JsonMusicProvider;
-import org.openhab.binding.amazonechocontrol.internal.jsons.JsonNotificationResponse;
-import org.openhab.binding.amazonechocontrol.internal.jsons.JsonNotificationSound;
-import org.openhab.binding.amazonechocontrol.internal.jsons.JsonPlaylists;
-import org.openhab.binding.amazonechocontrol.internal.jsons.JsonPushCommand;
-import org.openhab.binding.amazonechocontrol.internal.jsons.JsonSmartHomeDevices.SmartHomeDevice;
-import org.openhab.binding.amazonechocontrol.internal.jsons.JsonWakeWords.WakeWord;
-import org.openhab.binding.amazonechocontrol.internal.jsons.SmartHomeBaseDevice;
+import org.openhab.binding.amazonechocontrol.internal.connection.Connection;
+import org.openhab.binding.amazonechocontrol.internal.discovery.AmazonEchoDiscovery;
+import org.openhab.binding.amazonechocontrol.internal.discovery.SmartHomeDevicesDiscovery;
+import org.openhab.binding.amazonechocontrol.internal.dto.AscendingAlarmModelTO;
+import org.openhab.binding.amazonechocontrol.internal.dto.DeviceNotificationStateTO;
+import org.openhab.binding.amazonechocontrol.internal.dto.DeviceTO;
+import org.openhab.binding.amazonechocontrol.internal.dto.DoNotDisturbDeviceStatusTO;
+import org.openhab.binding.amazonechocontrol.internal.dto.EnabledFeedTO;
+import org.openhab.binding.amazonechocontrol.internal.dto.NotificationSoundTO;
+import org.openhab.binding.amazonechocontrol.internal.dto.push.NotifyNowPlayingUpdatedTO;
+import org.openhab.binding.amazonechocontrol.internal.dto.push.PushCommandTO;
+import org.openhab.binding.amazonechocontrol.internal.dto.push.PushDeviceTO;
+import org.openhab.binding.amazonechocontrol.internal.dto.push.PushDopplerIdTO;
+import org.openhab.binding.amazonechocontrol.internal.dto.request.SendConversationDTO;
+import org.openhab.binding.amazonechocontrol.internal.dto.response.AccountTO;
+import org.openhab.binding.amazonechocontrol.internal.dto.response.BluetoothStateTO;
+import org.openhab.binding.amazonechocontrol.internal.dto.response.CustomerHistoryRecordTO;
+import org.openhab.binding.amazonechocontrol.internal.dto.response.MusicProviderTO;
+import org.openhab.binding.amazonechocontrol.internal.dto.response.SmartHomeTO;
+import org.openhab.binding.amazonechocontrol.internal.dto.response.WakeWordTO;
+import org.openhab.binding.amazonechocontrol.internal.dto.smarthome.JsonSmartHomeDevice;
+import org.openhab.binding.amazonechocontrol.internal.dto.smarthome.JsonSmartHomeGroups;
+import org.openhab.binding.amazonechocontrol.internal.dto.smarthome.SmartHomeBaseDevice;
+import org.openhab.binding.amazonechocontrol.internal.push.PushConnection;
 import org.openhab.binding.amazonechocontrol.internal.smarthome.SmartHomeDeviceStateGroupUpdateCalculator;
+import org.openhab.binding.amazonechocontrol.internal.types.Notification;
+import org.openhab.core.library.types.OnOffType;
+import org.openhab.core.library.types.StringType;
 import org.openhab.core.storage.Storage;
 import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.ChannelUID;
@@ -73,154 +84,194 @@ import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.ThingUID;
 import org.openhab.core.thing.binding.BaseBridgeHandler;
 import org.openhab.core.thing.binding.ThingHandler;
+import org.openhab.core.thing.binding.ThingHandlerService;
 import org.openhab.core.types.Command;
-import org.openhab.core.types.RefreshType;
-import org.openhab.core.types.State;
-import org.osgi.service.http.HttpService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParseException;
 import com.google.gson.JsonSyntaxException;
 
 /**
  * Handles the connection to the amazon server.
  *
  * @author Michael Geramb - Initial Contribution
+ * @author Martin Littkovsky - Backoff for failed notification polls
+ * @author Martin Littkovsky - Skip polls while no notification channel is linked
  */
 @NonNullByDefault
-public class AccountHandler extends BaseBridgeHandler implements IWebSocketCommandHandler, IAmazonThingHandler {
-    private final Logger logger = LoggerFactory.getLogger(AccountHandler.class);
-    private final Storage<String> stateStorage;
-    private @Nullable Connection connection;
-    private @Nullable WebSocketConnection webSocketConnection;
+public class AccountHandler extends BaseBridgeHandler implements PushConnection.Listener {
+    static final int CHECK_DATA_INTERVAL = 3600; // in seconds (always refresh every hour)
+    private static final int CHECK_LOGIN_INTERVAL = 60; // in seconds (always check every minute)
+    private static final int MIN_POLLING_INTERVAL_ALEXA = 10; // in seconds, as the configuration describes it
+    private static final int MIN_POLLING_INTERVAL_SKILLS = 60; // in seconds, as the configuration describes it
 
-    private final Set<EchoHandler> echoHandlers = new CopyOnWriteArraySet<>();
+    private final Logger logger = LoggerFactory.getLogger(AccountHandler.class);
+    private final Storage<String> sessionStorage;
+    private final AmazonEchoControlCommandDescriptionProvider commandDescriptionProvider;
+    private volatile Connection connection;
+
+    private final Map<String, EchoHandler> echoHandlers = new ConcurrentHashMap<>();
     private final Set<SmartHomeDeviceHandler> smartHomeDeviceHandlers = new CopyOnWriteArraySet<>();
     private final Set<FlashBriefingProfileHandler> flashBriefingProfileHandlers = new CopyOnWriteArraySet<>();
+    private final LinkedBlockingQueue<String> pushActivityProcessingQueue = new LinkedBlockingQueue<>();
 
     private final Object synchronizeConnection = new Object();
-    private Map<String, Device> jsonSerialNumberDeviceMapping = new HashMap<>();
+    private Map<String, DeviceTO> serialNumberDeviceMapping = new HashMap<>();
     private Map<String, SmartHomeBaseDevice> jsonIdSmartHomeDeviceMapping = new HashMap<>();
 
     private @Nullable ScheduledFuture<?> checkDataJob;
-    private @Nullable ScheduledFuture<?> checkLoginJob;
     private @Nullable ScheduledFuture<?> updateSmartHomeStateJob;
-    private @Nullable ScheduledFuture<?> refreshAfterCommandJob;
+    private @Nullable ScheduledFuture<?> refreshActivityJob;
+    private @Nullable ScheduledFuture<?> activityPollingJob;
     private @Nullable ScheduledFuture<?> refreshSmartHomeAfterCommandJob;
     private final Object synchronizeSmartHomeJobScheduler = new Object();
-    private @Nullable ScheduledFuture<?> forceCheckDataJob;
-    private String currentFlashBriefingJson = "";
-    private final HttpService httpService;
-    private @Nullable AccountServlet accountServlet;
+
+    private List<EnabledFeedTO> currentFlashBriefings = List.of();
     private final Gson gson;
-    private int checkDataCounter;
+    private final HttpClient httpClient;
+    private int lastMessageId = 1000;
+    private long nextDataRefresh = 0;
+    private long nextLoginCheck = 0;
+    // volatile: armed from the thread that creates a link, read by the scheduler
+    private volatile long nextRefreshNotifications = 0;
+    private final NotificationPollBackoff notificationPollBackoff = new NotificationPollBackoff();
+    // counts lifecycle edges (initialize, dispose, relogin), so a request that straddles one is discarded
+    private final AtomicInteger activityLifecycle = new AtomicInteger();
+    private int activityPollTicksToSkip = 0;
+    private int activityPollFailureStreak = 0;
+    // Held while a poll result is accepted as one step: validate the attempt, publish it, record the
+    // next due time. Split apart, setConnection() lands in between and the replaced session wins.
+    private final Object notificationCommit = new Object();
+    private volatile boolean notificationPollSuspended = false;
+
     private final LinkedBlockingQueue<String> requestedDeviceUpdates = new LinkedBlockingQueue<>();
     private @Nullable SmartHomeDeviceStateGroupUpdateCalculator smartHomeDeviceStateGroupUpdateCalculator;
-    private List<ChannelHandler> channelHandlers = new ArrayList<>();
 
     private AccountHandlerConfig handlerConfig = new AccountHandlerConfig();
+    private final PushConnection pushConnection;
+    private volatile boolean disposing = false;
+    private @Nullable AccountTO accountInformation;
 
-    public AccountHandler(Bridge bridge, HttpService httpService, Storage<String> stateStorage, Gson gson) {
+    public AccountHandler(Bridge bridge, Storage<String> stateStorage, Gson gson, HttpClient httpClient,
+            HTTP2Client http2Client, AmazonEchoControlCommandDescriptionProvider commandDescriptionProvider) {
         super(bridge);
         this.gson = gson;
-        this.httpService = httpService;
-        this.stateStorage = stateStorage;
-        channelHandlers.add(new ChannelHandlerSendMessage(this, this.gson));
+        this.httpClient = httpClient;
+        this.sessionStorage = stateStorage;
+        this.pushConnection = new PushConnection(http2Client, gson, this, scheduler);
+        this.commandDescriptionProvider = commandDescriptionProvider;
+        this.connection = new Connection(null, gson, httpClient);
     }
 
     @Override
     public void initialize() {
-        handlerConfig = getConfig().as(AccountHandlerConfig.class);
-
         synchronized (synchronizeConnection) {
-            Connection connection = this.connection;
-            if (connection == null) {
-                this.connection = new Connection(null, gson);
+            disposing = false;
+            if (connection.isClosed()) {
+                connection = new Connection(connection, gson, httpClient);
             }
         }
+        activityLifecycle.incrementAndGet();
+        handlerConfig = getConfig().as(AccountHandlerConfig.class);
+        connection.setUserAgent(handlerConfig.userAgent);
 
-        if (accountServlet == null) {
-            try {
-                accountServlet = new AccountServlet(httpService, this.getThing().getUID().getId(), this, gson);
-            } catch (IllegalStateException e) {
-                logger.warn("Failed to create account servlet", e);
-            }
-        }
+        updateStatus(ThingStatus.UNKNOWN);
+        updateState(CHANNEL_REFRESH_ACTIVITY, OnOffType.OFF);
 
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_PENDING, "Wait for login");
+        nextDataRefresh = 0;
+        nextLoginCheck = 0;
 
-        checkLoginJob = scheduler.scheduleWithFixedDelay(this::checkLogin, 0, 60, TimeUnit.SECONDS);
-        checkDataJob = scheduler.scheduleWithFixedDelay(this::checkData, 4, 60, TimeUnit.SECONDS);
+        checkDataJob = scheduler.scheduleWithFixedDelay(this::checkLoginAndData, 0, 1, TimeUnit.SECONDS);
 
-        int pollingIntervalAlexa = handlerConfig.pollingIntervalSmartHomeAlexa;
-        if (pollingIntervalAlexa < 10) {
-            pollingIntervalAlexa = 10;
-        }
-        int pollingIntervalSkills = handlerConfig.pollingIntervalSmartSkills;
-        if (pollingIntervalSkills < 60) {
-            pollingIntervalSkills = 60;
-        }
+        int pollingIntervalAlexa = pollingInterval(handlerConfig.pollingIntervalSmartHomeAlexa,
+                MIN_POLLING_INTERVAL_ALEXA);
+        int pollingIntervalSkills = pollingInterval(handlerConfig.pollingIntervalSmartSkills,
+                MIN_POLLING_INTERVAL_SKILLS);
+
         smartHomeDeviceStateGroupUpdateCalculator = new SmartHomeDeviceStateGroupUpdateCalculator(pollingIntervalAlexa,
                 pollingIntervalSkills);
         updateSmartHomeStateJob = scheduler.scheduleWithFixedDelay(() -> updateSmartHomeState(null), 20, 10,
                 TimeUnit.SECONDS);
-    }
 
-    @Override
-    public void updateChannelState(String channelId, State state) {
-        updateState(channelId, state);
+        int pollingInterval = handlerConfig.activityPollingInterval;
+        if (pollingInterval > 0) {
+            if (handlerConfig.activityRequestWindow < pollingInterval) {
+                logger.warn(
+                        "activityRequestWindow ({}s) is smaller than activityPollingInterval ({}s) - commands between two polls will be missed",
+                        handlerConfig.activityRequestWindow, pollingInterval);
+            }
+            activityPollingJob = scheduler.scheduleWithFixedDelay(this::pollActivity, pollingInterval, pollingInterval,
+                    TimeUnit.SECONDS);
+        }
     }
 
     @Override
     public void handleCommand(ChannelUID channelUID, Command command) {
         try {
             logger.trace("Command '{}' received for channel '{}'", command, channelUID);
-            Connection connection = this.connection;
-            if (connection == null) {
+            if (!connection.isLoggedIn()) {
+                logger.info("Can't handle commands when account is logged out.");
                 return;
             }
-
             String channelId = channelUID.getId();
-            for (ChannelHandler channelHandler : channelHandlers) {
-                if (channelHandler.tryHandleCommand(new Device(), connection, channelId, command)) {
+            if (channelId.equals(CHANNEL_REFRESH_ACTIVITY) && command instanceof OnOffType) {
+                if (command != OnOffType.ON) {
+                    updateState(CHANNEL_REFRESH_ACTIVITY, OnOffType.OFF);
                     return;
                 }
+                updateState(CHANNEL_REFRESH_ACTIVITY, OnOffType.ON);
+                try {
+                    dispatchActivityRecords(true);
+                } finally {
+                    updateState(CHANNEL_REFRESH_ACTIVITY, OnOffType.OFF);
+                }
+            } else if (channelId.equals(CHANNEL_SEND_MESSAGE) && command instanceof StringType) {
+                String commandValue = command.toFullString();
+                String baseUrl = "https://alexa-comms-mobile-service." + connection.getRetailDomain();
+
+                AccountTO currentAccount = this.accountInformation;
+                if (currentAccount == null) {
+                    String accountResult = connection.getRequestBuilder().get(baseUrl + "/accounts")
+                            .syncSend(String.class);
+                    List<AccountTO> accounts = gson.fromJson(accountResult, AccountTO.LIST_TYPE_TOKEN);
+                    currentAccount = accounts.stream().filter(a -> a.signedInUser).findFirst().orElse(null);
+                    this.accountInformation = currentAccount;
+                }
+
+                if (currentAccount == null || currentAccount.commsId == null) {
+                    return;
+                }
+
+                SendConversationDTO conversation = new SendConversationDTO();
+                conversation.clientMessageId = java.util.UUID.randomUUID().toString();
+                conversation.messageId = lastMessageId++;
+                conversation.sender = currentAccount.commsId;
+                conversation.time = LocalDateTime.now().toString();
+                conversation.payload.put("text", commandValue);
+
+                String sendUrl = baseUrl + "/users/" + currentAccount.commsId + "/conversations/"
+                        + currentAccount.commsId + "/messages";
+                connection.getRequestBuilder().post(sendUrl).withContent(List.of(conversation)).syncSend();
             }
-            if (command instanceof RefreshType) {
-                refreshData();
-            }
-        } catch (IOException | URISyntaxException | InterruptedException e) {
+        } catch (ConnectionException e) {
             logger.info("handleCommand fails", e);
         }
     }
 
-    @Override
-    public void startAnnouncement(Device device, String speak, String bodyText, @Nullable String title,
-            @Nullable Integer volume) throws IOException, URISyntaxException {
-        EchoHandler echoHandler = findEchoHandlerBySerialNumber(device.serialNumber);
-        if (echoHandler != null) {
-            echoHandler.startAnnouncement(device, speak, bodyText, title, volume);
-        }
+    public Set<FlashBriefingProfileHandler> getFlashBriefingProfileHandlers() {
+        return Set.copyOf(flashBriefingProfileHandlers);
     }
 
-    public List<FlashBriefingProfileHandler> getFlashBriefingProfileHandlers() {
-        return new ArrayList<>(flashBriefingProfileHandlers);
-    }
-
-    public List<Device> getLastKnownDevices() {
-        return new ArrayList<>(jsonSerialNumberDeviceMapping.values());
+    public List<DeviceTO> getLastKnownDevices() {
+        return List.copyOf(serialNumberDeviceMapping.values());
     }
 
     public List<SmartHomeBaseDevice> getLastKnownSmartHomeDevices() {
-        return new ArrayList<>(jsonIdSmartHomeDeviceMapping.values());
-    }
-
-    public void addEchoHandler(EchoHandler echoHandler) {
-        if (echoHandlers.add(echoHandler)) {
-            forceCheckData();
-        }
+        return List.copyOf(jsonIdSmartHomeDeviceMapping.values());
     }
 
     public void addSmartHomeDeviceHandler(SmartHomeDeviceHandler smartHomeDeviceHandler) {
@@ -230,47 +281,15 @@ public class AccountHandler extends BaseBridgeHandler implements IWebSocketComma
     }
 
     public void forceCheckData() {
-        if (forceCheckDataJob == null) {
-            forceCheckDataJob = scheduler.schedule(this::checkData, 1000, TimeUnit.MILLISECONDS);
+        nextDataRefresh = 0;
+    }
+
+    public @Nullable Thing getThingBySerialNumber(@Nullable String deviceSerialNumber) {
+        if (deviceSerialNumber == null) {
+            return null;
         }
-    }
-
-    public @Nullable Thing findThingBySerialNumber(@Nullable String deviceSerialNumber) {
-        EchoHandler echoHandler = findEchoHandlerBySerialNumber(deviceSerialNumber);
-        if (echoHandler != null) {
-            return echoHandler.getThing();
-        }
-        return null;
-    }
-
-    public @Nullable EchoHandler findEchoHandlerBySerialNumber(@Nullable String deviceSerialNumber) {
-        for (EchoHandler echoHandler : echoHandlers) {
-            if (deviceSerialNumber != null && deviceSerialNumber.equals(echoHandler.findSerialNumber())) {
-                return echoHandler;
-            }
-        }
-        return null;
-    }
-
-    public void addFlashBriefingProfileHandler(FlashBriefingProfileHandler flashBriefingProfileHandler) {
-        flashBriefingProfileHandlers.add(flashBriefingProfileHandler);
-        Connection connection = this.connection;
-        if (connection != null && connection.getIsLoggedIn()) {
-            if (currentFlashBriefingJson.isEmpty()) {
-                updateFlashBriefingProfiles(connection);
-            }
-            flashBriefingProfileHandler.initialize(this, currentFlashBriefingJson);
-        }
-    }
-
-    private void scheduleUpdate() {
-        checkDataCounter = 999;
-    }
-
-    @Override
-    public void childHandlerInitialized(ThingHandler childHandler, Thing childThing) {
-        super.childHandlerInitialized(childHandler, childThing);
-        scheduleUpdate();
+        EchoHandler echoHandler = echoHandlers.get(deviceSerialNumber);
+        return echoHandler == null ? null : echoHandler.getThing();
     }
 
     @Override
@@ -280,35 +299,50 @@ public class AccountHandler extends BaseBridgeHandler implements IWebSocketComma
     }
 
     @Override
+    public void childHandlerInitialized(ThingHandler childHandler, Thing childThing) {
+        if (childHandler instanceof EchoHandler echoHandler) {
+            echoHandlers.put(echoHandler.getSerialNumber(), echoHandler);
+            forceCheckData();
+            return;
+        } else if (childHandler instanceof FlashBriefingProfileHandler flashBriefingProfileHandler) {
+            flashBriefingProfileHandlers.add(flashBriefingProfileHandler);
+            if (currentFlashBriefings.isEmpty()) {
+                currentFlashBriefings = updateFlashBriefingProfiles();
+                flashBriefingProfileHandler.updateAndCheck(currentFlashBriefings);
+            }
+            // set flash-briefing description on echo handlers
+            commandDescriptionProvider.setEchoHandlerStartCommands(echoHandlers.values(), flashBriefingProfileHandlers);
+        }
+        nextDataRefresh = Math.min(nextDataRefresh, System.currentTimeMillis() + 60L * 1000); // refresh latest within
+                                                                                              // one minute
+    }
+
+    @Override
     public void childHandlerDisposed(ThingHandler childHandler, Thing childThing) {
-        // check for echo handler
         if (childHandler instanceof EchoHandler) {
-            echoHandlers.remove(childHandler);
-        }
-        // check for flash briefing profile handler
-        if (childHandler instanceof FlashBriefingProfileHandler) {
+            echoHandlers.values().remove(childHandler);
+        } else if (childHandler instanceof FlashBriefingProfileHandler) {
             flashBriefingProfileHandlers.remove(childHandler);
-        }
-        // check for flash briefing profile handler
-        if (childHandler instanceof SmartHomeDeviceHandler) {
+            commandDescriptionProvider.setEchoHandlerStartCommands(echoHandlers.values(), flashBriefingProfileHandlers);
+        } else if (childHandler instanceof SmartHomeDeviceHandler) {
             smartHomeDeviceHandlers.remove(childHandler);
         }
-        super.childHandlerDisposed(childHandler, childThing);
     }
 
     @Override
     public void dispose() {
-        AccountServlet accountServlet = this.accountServlet;
-        if (accountServlet != null) {
-            accountServlet.dispose();
-        }
-        this.accountServlet = null;
+        disposing = true;
         cleanup();
-        super.dispose();
     }
 
     private void cleanup() {
+        activityLifecycle.incrementAndGet();
         logger.debug("cleanup {}", getThing().getUID().getAsString());
+        ScheduledFuture<?> activityPollingJob = this.activityPollingJob;
+        if (activityPollingJob != null) {
+            activityPollingJob.cancel(true);
+            this.activityPollingJob = null;
+        }
         ScheduledFuture<?> updateSmartHomeStateJob = this.updateSmartHomeStateJob;
         if (updateSmartHomeStateJob != null) {
             updateSmartHomeStateJob.cancel(true);
@@ -319,32 +353,15 @@ public class AccountHandler extends BaseBridgeHandler implements IWebSocketComma
             refreshJob.cancel(true);
             this.checkDataJob = null;
         }
-        ScheduledFuture<?> refreshLogin = this.checkLoginJob;
-        if (refreshLogin != null) {
-            refreshLogin.cancel(true);
-            this.checkLoginJob = null;
-        }
-        ScheduledFuture<?> foceCheckDataJob = this.forceCheckDataJob;
-        if (foceCheckDataJob != null) {
-            foceCheckDataJob.cancel(true);
-            this.forceCheckDataJob = null;
-        }
-        ScheduledFuture<?> refreshAfterCommandJob = this.refreshAfterCommandJob;
-        if (refreshAfterCommandJob != null) {
-            refreshAfterCommandJob.cancel(true);
-            this.refreshAfterCommandJob = null;
-        }
         ScheduledFuture<?> refreshSmartHomeAfterCommandJob = this.refreshSmartHomeAfterCommandJob;
         if (refreshSmartHomeAfterCommandJob != null) {
             refreshSmartHomeAfterCommandJob.cancel(true);
             this.refreshSmartHomeAfterCommandJob = null;
         }
-        Connection connection = this.connection;
-        if (connection != null) {
-            connection.logout();
-            this.connection = null;
+        synchronized (synchronizeConnection) {
+            pushConnection.close();
+            connection.close();
         }
-        closeWebSocketConnection();
     }
 
     private void checkLogin() {
@@ -353,441 +370,590 @@ public class AccountHandler extends BaseBridgeHandler implements IWebSocketComma
             logger.debug("check login {}", uid.getAsString());
 
             synchronized (synchronizeConnection) {
-                Connection currentConnection = this.connection;
-                if (currentConnection == null) {
+                if (disposing) {
                     return;
                 }
-
                 try {
-                    if (currentConnection.getIsLoggedIn()) {
-                        if (currentConnection.checkRenewSession()) {
-                            setConnection(currentConnection);
-                        }
+                    if (connection.isLoggedIn()) {
+                        connection.renewTokens();
                     } else {
                         // read session data from property
-                        String sessionStore = this.stateStorage.get("sessionStorage");
+                        String sessionStore = sessionStorage.get("sessionStorage");
 
-                        // try use the session data
-                        if (currentConnection.tryRestoreLogin(sessionStore, null)) {
-                            setConnection(currentConnection);
+                        // try to use the session data
+                        if (connection.restoreLogin(sessionStore, null)) {
+                            storeSession();
+                            nextDataRefresh = 0;
                         }
                     }
-                    if (!currentConnection.getIsLoggedIn()) {
-                        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_PENDING,
-                                "Please login in through web site: http(s)://<YOUROPENHAB>:<YOURPORT>/amazonechocontrol/"
-                                        + URLEncoder.encode(uid.getId(), "UTF8"));
+                    if (!connection.isLoggedIn()) {
+                        updateStatus(ThingStatusDetail.AUTHORIZATION_PENDING,
+                                "Please login in through servlet: http(s)://<YOUROPENHAB>:<YOURPORT>/amazonechocontrol/"
+                                        + URLEncoder.encode(uid.getId(), StandardCharsets.UTF_8));
+                        if (pushConnection.getState() != CLOSED) {
+                            // close push connection if we are not logged in
+                            pushConnection.close();
+                        }
+                    } else {
+                        updateStatus(ThingStatus.ONLINE);
+                        if (pushConnection.getState() == CLOSED) {
+                            pushConnection.open(connection.getRetailDomain(), connection.getAccessToken());
+                        } else if (pushConnection.getState() == CONNECTED) {
+                            // if the push connection is already logged in, check if it is alive
+                            pushConnection.sendPing();
+                        }
                     }
                 } catch (ConnectionException e) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, e.getMessage());
-                } catch (HttpException e) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
-                } catch (UnknownHostException e) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                            "Unknown host name '" + e.getMessage() + "'. Maybe your internet connection is offline");
-                } catch (IOException e) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getLocalizedMessage());
-                } catch (URISyntaxException e) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getLocalizedMessage());
+                    updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, e.getMessage());
                 }
             }
-        } catch (Exception e) { // this handler can be removed later, if we know that nothing else can fail.
+        } catch (RuntimeException e) { // this handler can be removed later, if we know that nothing else can fail.
             logger.error("check login fails with unexpected error", e);
         }
     }
 
-    // used to set a valid connection from the web proxy login
-    public void setConnection(@Nullable Connection connection) {
-        this.connection = connection;
-        if (connection != null) {
-            String serializedStorage = connection.serializeLoginData();
-            this.stateStorage.put("sessionStorage", serializedStorage);
-        } else {
-            this.stateStorage.put("sessionStorage", null);
+    public void resetConnection(boolean newDevice) {
+        synchronized (synchronizeConnection) {
+            pushConnection.close();
+            connection.logout(newDevice);
+            sessionStorage.put("sessionStorage", null);
+
             updateStatus(ThingStatus.OFFLINE);
         }
-        closeWebSocketConnection();
-        if (connection != null) {
-            updateDeviceList();
-            updateSmartHomeDeviceList(false);
-            updateFlashBriefingHandlers();
-            updateStatus(ThingStatus.ONLINE);
-            scheduleUpdate();
-            checkData();
-        }
     }
 
-    void closeWebSocketConnection() {
-        WebSocketConnection webSocketConnection = this.webSocketConnection;
-        this.webSocketConnection = null;
-        if (webSocketConnection != null) {
-            webSocketConnection.close();
-        }
-    }
-
-    private boolean checkWebSocketConnection() {
-        WebSocketConnection webSocketConnection = this.webSocketConnection;
-        if (webSocketConnection == null || webSocketConnection.isClosed()) {
-            Connection connection = this.connection;
-            if (connection != null && connection.getIsLoggedIn()) {
-                try {
-                    this.webSocketConnection = new WebSocketConnection(connection.getAmazonSite(),
-                            connection.getSessionCookies(), this);
-                } catch (IOException e) {
-                    logger.warn("Web socket connection starting failed", e);
-                }
+    // used to set a valid connection from the web proxy login
+    public void setConnection(Connection newConnection) {
+        synchronized (synchronizeConnection) {
+            if (disposing || newConnection.isClosed()) {
+                newConnection.close();
+                return;
             }
-            return false;
+            pushConnection.close();
+            Connection replacedConnection = connection;
+            connection = newConnection;
+            if (!replacedConnection.equals(newConnection)) {
+                replacedConnection.close();
+            }
+            activityLifecycle.incrementAndGet();
+            storeSession();
+
+            // force data check
+            nextLoginCheck = 0;
+            nextDataRefresh = 0;
+            // failures of the expired session must not delay polls on the new one
+            synchronized (notificationCommit) {
+                notificationPollBackoff.reset();
+                nextRefreshNotifications = 0;
+            }
         }
-        return true;
     }
 
-    private void checkData() {
+    private void storeSession() {
+        String serializedStorage = connection.getLoginData().serializeLoginData();
+        sessionStorage.put("sessionStorage", serializedStorage);
+    }
+
+    private void checkLoginAndData() {
+        long now = System.currentTimeMillis();
         synchronized (synchronizeConnection) {
             try {
-                Connection connection = this.connection;
-                if (connection != null && connection.getIsLoggedIn()) {
-                    checkDataCounter++;
-                    if (checkDataCounter > 60 || forceCheckDataJob != null) {
-                        checkDataCounter = 0;
-                        forceCheckDataJob = null;
-                    }
-                    if (!checkWebSocketConnection() || checkDataCounter == 0) {
+                if (now > nextLoginCheck) {
+                    nextLoginCheck = now + CHECK_LOGIN_INTERVAL * 1000;
+                    checkLogin();
+                }
+                if (connection.isLoggedIn()) {
+                    if (now > nextDataRefresh) {
+                        nextDataRefresh = now + CHECK_DATA_INTERVAL * 1000;
                         refreshData();
                     }
+                    refreshNotificationsIfDue(now);
                 }
-                logger.debug("checkData {} finished", getThing().getUID().getAsString());
-            } catch (HttpException | JsonSyntaxException | ConnectionException e) {
-                logger.debug("checkData fails", e);
-            } catch (Exception e) { // this handler can be removed later, if we know that nothing else can fail.
-                logger.error("checkData fails with unexpected error", e);
+            } catch (RuntimeException e) { // this handler can be removed later, if we know that nothing else can fail.
+                logger.warn("checkData fails with unexpected error", e);
             }
         }
     }
 
-    private void refreshNotifications(@Nullable JsonCommandPayloadPushNotificationChange pushPayload) {
-        Connection currentConnection = this.connection;
-        if (currentConnection == null) {
-            return;
+    void refreshNotificationsIfDue(long now) {
+        // the shouldSkip check keeps a pending backoff from logging a skip on every tick
+        boolean looksDue;
+        synchronized (notificationCommit) {
+            looksDue = notificationPollBackoff.isDue(now)
+                    || (now > nextRefreshNotifications && !notificationPollBackoff.shouldSkip(now));
         }
-        if (!currentConnection.getIsLoggedIn()) {
-            return;
+        if (looksDue) {
+            refreshNotifications();
         }
+    }
 
-        ZonedDateTime timeStamp = ZonedDateTime.now();
-        try {
-            List<JsonNotificationResponse> notifications = currentConnection.notifications();
-            ZonedDateTime timeStampNow = ZonedDateTime.now();
-            echoHandlers.forEach(echoHandler -> echoHandler.updateNotifications(timeStamp, timeStampNow, pushPayload,
-                    notifications));
-        } catch (IOException | URISyntaxException | InterruptedException e) {
-            logger.debug("refreshNotifications failed", e);
+    void refreshNotifications() {
+        if (!connection.isLoggedIn()) {
             return;
+        }
+        if (!hasLinkedNotificationTargets()) {
+            suspendNotificationPolls();
+            return;
+        }
+        if (notificationPollSuspended) {
+            notificationPollSuspended = false;
+            logger.debug("Resuming notification polls for {}: a notification channel is linked",
+                    getThing().getUID().getAsString());
+        }
+        NotificationPollBackoff.Start start = notificationPollBackoff.tryStart(System.currentTimeMillis());
+        if (start.outcome() != NotificationPollBackoff.Start.Outcome.STARTED) {
+            // push messages call in here directly, bypassing the interval check in checkLoginAndData()
+            logger.debug("notification poll for {} is {}, skipping refresh", getThing().getUID().getAsString(),
+                    start.outcome() == NotificationPollBackoff.Start.Outcome.BACKING_OFF ? "backing off"
+                            : "already running");
+            return;
+        }
+        logger.debug("refresh notifications {}", getThing().getUID().getAsString());
+        try {
+            ZonedDateTime requestTime = ZonedDateTime.now();
+            List<Notification> notifications;
+            try {
+                notifications = connection.getNotifications().stream()
+                        .map(n -> map(n, requestTime, ZonedDateTime.now())).filter(Objects::nonNull)
+                        .map(Objects::requireNonNull).toList();
+            } catch (ConnectionException e) {
+                synchronized (notificationCommit) {
+                    NotificationPollBackoff.Failure failure = notificationPollBackoff.onFailure(start.token(),
+                            System.currentTimeMillis());
+                    if (failure == null) {
+                        // the failure of a replaced connection must not throttle the new one
+                        logger.debug("Discarding notification poll failure of a replaced connection for {}",
+                                getThing().getUID().getAsString());
+                        return;
+                    }
+                    if (failure.firstOfStreak()) {
+                        logger.warn("Failed to get notifications for {}, next attempt in {} s: {}",
+                                getThing().getUID().getAsString(), failure.delaySeconds(), e.getMessage());
+                    } else {
+                        logger.debug("Failed to get notifications for {}, next attempt in {} s: {}",
+                                getThing().getUID().getAsString(), failure.delaySeconds(), e.getMessage());
+                    }
+                    if (failure.crossedUndefThreshold()) {
+                        logger.warn("Setting notification channels of {} to UNDEF after {} consecutive poll failures",
+                                getThing().getUID().getAsString(), NotificationPollBackoff.FAILURES_BEFORE_UNDEF);
+                    }
+                    if (failure.publishUndef()) {
+                        // repeated on every failure so that a handler registering during the outage is told as well
+                        echoHandlers.values().forEach(echoHandler -> echoHandler.updateNotifications(List.of()));
+                    }
+                    return;
+                }
+            }
+            synchronized (notificationCommit) {
+                NotificationPollBackoff.Success success = notificationPollBackoff.onSuccess(start.token());
+                if (success == null) {
+                    // the result of a replaced connection must neither confirm the new one nor delay its first poll
+                    logger.debug("Discarding notification poll result of a replaced connection for {}",
+                            getThing().getUID().getAsString());
+                    return;
+                }
+                if (success.endedStreak()) {
+                    logger.info("Successfully polled notifications for {} again", getThing().getUID().getAsString());
+                }
+                echoHandlers.values().forEach(echoHandler -> echoHandler.updateNotifications(notifications));
+                ZonedDateTime first = notifications.stream().map(Notification::nextAlarmTime)
+                        .min(ChronoZonedDateTime::compareTo).orElse(null);
+                if (first != null) {
+                    nextRefreshNotifications = first.toEpochSecond() * 1000;
+                } else {
+                    nextRefreshNotifications = Long.MAX_VALUE;
+                }
+                if (success.pollAgain()) {
+                    // a trigger refused during this poll may announce data this response predates
+                    nextRefreshNotifications = 0;
+                }
+            }
+        } finally {
+            // an attempt ending without a recorded result must neither block polling nor swallow a refused trigger
+            synchronized (notificationCommit) {
+                if (notificationPollBackoff.abort(start.token())) {
+                    nextRefreshNotifications = 0;
+                }
+            }
+        }
+    }
+
+    private boolean hasLinkedNotificationTargets() {
+        return echoHandlers.values().stream().anyMatch(EchoHandler::hasLinkedNotificationChannel);
+    }
+
+    /** Arms the next tick rather than polling: the core calls this on the linking thread, so no I/O here. */
+    void notificationChannelLinked() {
+        if (notificationPollSuspended) {
+            nextRefreshNotifications = 0;
+        }
+    }
+
+    /** The link is already gone when the core calls this, so the check sees the state that remains. */
+    void notificationChannelUnlinked() {
+        if (!hasLinkedNotificationTargets()) {
+            suspendNotificationPolls();
+        }
+    }
+
+    private void suspendNotificationPolls() {
+        if (!notificationPollSuspended) {
+            notificationPollSuspended = true;
+            logger.debug("Skipping notification polls for {}: no echo thing has a notification channel linked",
+                    getThing().getUID().getAsString());
         }
     }
 
     private void refreshData() {
-        synchronized (synchronizeConnection) {
-            try {
-                logger.debug("refreshing data {}", getThing().getUID().getAsString());
+        try {
+            logger.debug("refreshing data {}", getThing().getUID().getAsString());
 
-                // check if logged in
-                Connection currentConnection = null;
-                currentConnection = connection;
-                if (currentConnection != null) {
-                    if (!currentConnection.getIsLoggedIn()) {
-                        return;
-                    }
-                }
-                if (currentConnection == null) {
+            // check if logged in
+            if (!connection.isLoggedIn()) {
+                return;
+            }
+
+            // get all devices registered in the account
+            updateDeviceList();
+            updateSmartHomeDeviceList(false);
+            updateFlashBriefingHandlers();
+
+            List<DeviceNotificationStateTO> deviceNotificationStates = connection.getDeviceNotificationStates();
+            List<AscendingAlarmModelTO> ascendingAlarmModels = connection.getAscendingAlarms();
+            List<DoNotDisturbDeviceStatusTO> doNotDisturbDeviceStatuses = connection.getDoNotDisturbs();
+            List<BluetoothStateTO> bluetoothStates = connection.getBluetoothConnectionStates();
+            List<MusicProviderTO> musicProviders = connection.getMusicProviders();
+
+            // forward device information to echo handler
+            echoHandlers.forEach((serialNumber, echoHandler) -> {
+                DeviceTO device = serialNumberDeviceMapping.get(serialNumber);
+                if (device == null) {
                     return;
                 }
 
-                // get all devices registered in the account
-                updateDeviceList();
-                updateSmartHomeDeviceList(false);
-                updateFlashBriefingHandlers();
+                // update alarm sounds
+                List<NotificationSoundTO> notificationSounds = connection.getNotificationSounds(device);
+                commandDescriptionProvider.setEchoHandlerAlarmSounds(echoHandler, notificationSounds);
 
-                List<DeviceNotificationState> deviceNotificationStates = List.of();
-                List<AscendingAlarmModel> ascendingAlarmModels = List.of();
-                JsonBluetoothStates states = null;
-                List<JsonMusicProvider> musicProviders = null;
-                if (currentConnection.getIsLoggedIn()) {
-                    // update notification states
-                    deviceNotificationStates = currentConnection.getDeviceNotificationStates();
+                BluetoothStateTO bluetoothState = findIn(bluetoothStates, k -> k.deviceSerialNumber,
+                        device.serialNumber).orElse(null);
+                AscendingAlarmModelTO ascendingAlarmModel = findIn(ascendingAlarmModels, a -> a.deviceSerialNumber,
+                        device.serialNumber).orElse(null);
+                DeviceNotificationStateTO deviceNotificationState = findIn(deviceNotificationStates,
+                        a -> a.deviceSerialNumber, device.serialNumber).orElse(null);
+                DoNotDisturbDeviceStatusTO doNotDisturbDeviceStatus = findIn(doNotDisturbDeviceStatuses,
+                        a -> a.deviceSerialNumber, device.serialNumber).orElse(null);
 
-                    // update ascending alarm
-                    ascendingAlarmModels = currentConnection.getAscendingAlarm();
+                echoHandler.updateState(device, bluetoothState, deviceNotificationState, ascendingAlarmModel,
+                        doNotDisturbDeviceStatus, musicProviders);
+            });
 
-                    // update bluetooth states
-                    states = currentConnection.getBluetoothConnectionStates();
+            // refresh notifications
+            refreshNotifications();
 
-                    // update music providers
-                    if (currentConnection.getIsLoggedIn()) {
-                        try {
-                            musicProviders = currentConnection.getMusicProviders();
-                        } catch (HttpException | JsonSyntaxException | ConnectionException e) {
-                            logger.debug("Update music provider failed", e);
-                        }
-                    }
-                }
-                // forward device information to echo handler
-                for (EchoHandler child : echoHandlers) {
-                    Device device = findDeviceJson(child.findSerialNumber());
+            // update account state
+            updateStatus(ThingStatus.ONLINE);
 
-                    List<JsonNotificationSound> notificationSounds = List.of();
-                    JsonPlaylists playlists = null;
-                    if (device != null && currentConnection.getIsLoggedIn()) {
-                        // update notification sounds
-                        try {
-                            notificationSounds = currentConnection.getNotificationSounds(device);
-                        } catch (IOException | HttpException | JsonSyntaxException | ConnectionException e) {
-                            logger.debug("Update notification sounds failed", e);
-                        }
-                        // update playlists
-                        try {
-                            playlists = currentConnection.getPlaylists(device);
-                        } catch (IOException | HttpException | JsonSyntaxException | ConnectionException e) {
-                            logger.debug("Update playlist failed", e);
-                        }
-                    }
-
-                    BluetoothState state = null;
-                    if (states != null) {
-                        state = states.findStateByDevice(device);
-                    }
-                    DeviceNotificationState deviceNotificationState = null;
-                    AscendingAlarmModel ascendingAlarmModel = null;
-                    if (device != null) {
-                        final String serialNumber = device.serialNumber;
-                        if (serialNumber != null) {
-                            ascendingAlarmModel = ascendingAlarmModels.stream()
-                                    .filter(current -> serialNumber.equals(current.deviceSerialNumber)).findFirst()
-                                    .orElse(null);
-                            deviceNotificationState = deviceNotificationStates.stream()
-                                    .filter(current -> serialNumber.equals(current.deviceSerialNumber)).findFirst()
-                                    .orElse(null);
-                        }
-                    }
-                    child.updateState(this, device, state, deviceNotificationState, ascendingAlarmModel, playlists,
-                            notificationSounds, musicProviders);
-                }
-
-                // refresh notifications
-                refreshNotifications(null);
-
-                // update account state
-                updateStatus(ThingStatus.ONLINE);
-
-                logger.debug("refresh data {} finished", getThing().getUID().getAsString());
-            } catch (HttpException | JsonSyntaxException | ConnectionException e) {
-                logger.debug("refresh data fails", e);
-            } catch (Exception e) { // this handler can be removed later, if we know that nothing else can fail.
-                logger.error("refresh data fails with unexpected error", e);
-            }
+            logger.debug("refresh data {} finished", getThing().getUID().getAsString());
+        } catch (JsonSyntaxException e) {
+            logger.debug("refresh data fails", e);
+        } catch (RuntimeException e) { // this handler can be removed later, if we know that nothing else can fail.
+            logger.error("refresh data fails with unexpected error", e);
         }
     }
 
-    public @Nullable Device findDeviceJson(@Nullable String serialNumber) {
+    public @Nullable DeviceTO findDevice(@Nullable String serialNumber) {
         if (serialNumber == null || serialNumber.isEmpty()) {
             return null;
         }
-        return this.jsonSerialNumberDeviceMapping.get(serialNumber);
+        return serialNumberDeviceMapping.get(serialNumber);
     }
 
-    public @Nullable Device findDeviceJsonBySerialOrName(@Nullable String serialOrName) {
+    public @Nullable DeviceTO findDeviceBySerialOrName(@Nullable String serialOrName) {
         if (serialOrName == null || serialOrName.isEmpty()) {
             return null;
         }
 
-        return this.jsonSerialNumberDeviceMapping.values().stream().filter(
+        return this.serialNumberDeviceMapping.values().stream().filter(
                 d -> serialOrName.equalsIgnoreCase(d.serialNumber) || serialOrName.equalsIgnoreCase(d.accountName))
                 .findFirst().orElse(null);
     }
 
-    public List<Device> updateDeviceList() {
-        Connection currentConnection = connection;
-        if (currentConnection == null) {
-            return new ArrayList<>();
+    public List<DeviceTO> updateDeviceList() {
+        if (!connection.isLoggedIn()) {
+            return List.of();
         }
 
-        List<Device> devices = null;
         try {
-            if (currentConnection.getIsLoggedIn()) {
-                devices = currentConnection.getDeviceList();
-            }
-        } catch (IOException | URISyntaxException | InterruptedException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getLocalizedMessage());
-        }
-        if (devices != null) {
+            List<DeviceTO> devices = connection.getDeviceList();
+            List<WakeWordTO> wakeWords = connection.getWakeWords();
+
             // create new device map
-            jsonSerialNumberDeviceMapping = devices.stream().filter(device -> device.serialNumber != null)
-                    .collect(Collectors.toMap(d -> Objects.requireNonNull(d.serialNumber), d -> d));
-        }
+            serialNumberDeviceMapping = devices.stream().collect(Collectors.toMap(d -> d.serialNumber, d -> d));
+            // notify flash briefing profile handlers of changed device list
+            commandDescriptionProvider.setFlashBriefingTargets(flashBriefingProfileHandlers,
+                    serialNumberDeviceMapping.values());
+            commandDescriptionProvider.setEchoHandlerStartCommands(echoHandlers.values(), flashBriefingProfileHandlers);
 
-        List<WakeWord> wakeWords = currentConnection.getWakeWords();
-        // update handlers
-        for (EchoHandler echoHandler : echoHandlers) {
-            String serialNumber = echoHandler.findSerialNumber();
-            String deviceWakeWord = wakeWords.stream()
-                    .filter(wakeWord -> serialNumber.equals(wakeWord.deviceSerialNumber)).findFirst()
-                    .map(wakeWord -> wakeWord.wakeWord).orElse(null);
-            echoHandler.setDeviceAndUpdateThingState(this, findDeviceJson(serialNumber), deviceWakeWord);
-        }
+            echoHandlers.forEach((serialNumber, echoHandler) -> {
+                DeviceTO device = serialNumberDeviceMapping.get(serialNumber);
+                if (device != null) {
+                    String deviceWakeWord = findIn(wakeWords, w -> w.deviceSerialNumber, serialNumber)
+                            .map(wakeWord -> wakeWord.wakeWord).orElse(null);
+                    echoHandler.setDeviceAndUpdateThingStatus(device, deviceWakeWord);
+                }
+            });
 
-        if (devices != null) {
             return devices;
+        } catch (ConnectionException e) {
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getLocalizedMessage());
         }
+
         return List.of();
     }
 
-    public void setEnabledFlashBriefingsJson(String flashBriefingJson) {
-        Connection currentConnection = connection;
-        JsonFeed[] feeds = gson.fromJson(flashBriefingJson, JsonFeed[].class);
-        if (currentConnection != null && feeds != null) {
+    public void setEnabledFlashBriefing(List<EnabledFeedTO> flashBriefingConfiguration) {
+        if (connection.isLoggedIn()) {
             try {
-                currentConnection.setEnabledFlashBriefings(Arrays.asList(feeds));
-            } catch (IOException | URISyntaxException | InterruptedException e) {
-                logger.warn("Set flashbriefing profile failed", e);
+                connection.setEnabledFlashBriefings(flashBriefingConfiguration);
+            } catch (ConnectionException e) {
+                if (logger.isDebugEnabled()) {
+                    logger.debug("Failed to set flash-briefing profile: {}", e.getMessage(), e);
+                } else {
+                    logger.warn("Failed to set flash-briefing profile: {}", e.getMessage());
+                }
             }
         }
         updateFlashBriefingHandlers();
     }
 
-    public String getNewCurrentFlashbriefingConfiguration() {
-        return updateFlashBriefingHandlers();
+    public List<EnabledFeedTO> updateFlashBriefingHandlers() {
+        List<EnabledFeedTO> currentConfiguration = getEnabledFlashBriefings();
+        if (!currentConfiguration.isEmpty()) {
+            boolean match = false;
+            for (FlashBriefingProfileHandler handler : flashBriefingProfileHandlers) {
+                match |= handler.updateAndCheck(currentConfiguration);
+            }
+            if (!match) {
+                // there is no handler associated with the current configuration
+                return currentConfiguration;
+            }
+        }
+        return List.of();
     }
 
-    public String updateFlashBriefingHandlers() {
-        Connection currentConnection = connection;
-        if (currentConnection != null) {
-            return updateFlashBriefingHandlers(currentConnection);
-        }
-        return "";
-    }
-
-    private String updateFlashBriefingHandlers(Connection currentConnection) {
-        if (!flashBriefingProfileHandlers.isEmpty() || currentFlashBriefingJson.isEmpty()) {
-            updateFlashBriefingProfiles(currentConnection);
-        }
-        boolean flashBriefingProfileFound = false;
-        for (FlashBriefingProfileHandler child : flashBriefingProfileHandlers) {
-            flashBriefingProfileFound |= child.initialize(this, currentFlashBriefingJson);
-        }
-        if (flashBriefingProfileFound) {
-            return "";
-        }
-        return this.currentFlashBriefingJson;
-    }
-
-    public @Nullable Connection findConnection() {
+    public Connection getConnection() {
         return this.connection;
     }
 
-    public String getEnabledFlashBriefingsJson() {
-        Connection currentConnection = this.connection;
-        if (currentConnection == null) {
-            return "";
+    public List<EnabledFeedTO> getEnabledFlashBriefings() {
+        if (!currentFlashBriefings.isEmpty()) {
+            return currentFlashBriefings;
         }
-        updateFlashBriefingProfiles(currentConnection);
-        return this.currentFlashBriefingJson;
+        currentFlashBriefings = updateFlashBriefingProfiles();
+        return currentFlashBriefings;
     }
 
-    private void updateFlashBriefingProfiles(Connection currentConnection) {
-        try {
-            // Make a copy and remove changeable parts
-            JsonFeed[] forSerializer = currentConnection.getEnabledFlashBriefings().stream()
-                    .map(source -> new JsonFeed(source.feedId, source.skillId)).toArray(JsonFeed[]::new);
-            this.currentFlashBriefingJson = gson.toJson(forSerializer);
-        } catch (HttpException | JsonSyntaxException | IOException | URISyntaxException | ConnectionException
-                | InterruptedException e) {
-            logger.warn("get flash briefing profiles fails", e);
-        }
+    private List<EnabledFeedTO> updateFlashBriefingProfiles() {
+        return connection.isLoggedIn() ? connection.getEnabledFlashBriefings().stream().map(this::copyFeed).toList()
+                : List.of();
+    }
+
+    private EnabledFeedTO copyFeed(EnabledFeedTO feed) {
+        EnabledFeedTO newFeed = new EnabledFeedTO();
+        newFeed.feedId = feed.feedId;
+        newFeed.skillId = feed.skillId;
+        return newFeed;
     }
 
     @Override
-    public void webSocketCommandReceived(JsonPushCommand pushCommand) {
-        try {
-            handleWebsocketCommand(pushCommand);
-        } catch (Exception e) {
-            // should never happen, but if the exception is going out of this function, the binding stop working.
-            logger.warn("handling of websockets fails", e);
+    public void onPushCommandReceived(PushCommandTO pushCommand) {
+        logger.debug("Processing {}", pushCommand);
+        String payload = pushCommand.payload;
+        String command = pushCommand.command;
+        switch (command) {
+            case "PUSH_ACTIVITY":
+                // currently unused, seems to be removed, log a warning if it re-appears
+                logger.warn("Activity detected: {}", pushCommand);
+                break;
+            case "PUSH_DOPPLER_CONNECTION_CHANGE":
+            case "PUSH_BLUETOOTH_STATE_CHANGE":
+                long now = System.currentTimeMillis();
+                if (nextDataRefresh > now + 1000) {
+                    nextDataRefresh = now + 1000;
+                }
+                break;
+
+            case "PUSH_NOTIFICATION_CHANGE":
+                refreshNotifications();
+                break;
+            case "PUSH_AUDIO_PLAYER_STATE":
+            case "PUSH_MEDIA_QUEUE_CHANGE":
+            case "PUSH_MEDIA_CHANGE":
+            case "PUSH_MEDIA_PROGRESS_CHANGE":
+            case "PUSH_VOLUME_CHANGE":
+            case "PUSH_CONTENT_FOCUS_CHANGE":
+            case "PUSH_EQUALIZER_STATE_CHANGE":
+            case "PUSH_DND_STATE_CHANGE":
+                if (payload.startsWith("{") && payload.endsWith("}")) {
+                    PushDeviceTO devicePayload = Objects.requireNonNull(gson.fromJson(payload, PushDeviceTO.class));
+                    PushDopplerIdTO dopplerId = devicePayload.dopplerId;
+                    if (dopplerId != null) {
+                        EchoHandler echoHandler = echoHandlers.get(dopplerId.deviceSerialNumber);
+                        if (echoHandler == null) {
+                            return;
+                        }
+                        echoHandler.handlePushCommand(command, payload);
+                        if ("PUSH_EQUALIZER_STATE_CHANGE".equals(command) || "PUSH_VOLUME_CHANGE".equals(command)) {
+                            pushActivityProcessingQueue.add(dopplerId.deviceSerialNumber);
+
+                            // check if a processing job is already scheduled or we need to create a new one
+                            ScheduledFuture<?> refreshActivityJob = this.refreshActivityJob;
+                            if (refreshActivityJob == null || refreshActivityJob.isDone()) {
+                                this.refreshActivityJob = scheduler.schedule(
+                                        () -> handlePushActivity(pushCommand.timeStamp),
+                                        handlerConfig.activityRequestDelay, TimeUnit.SECONDS);
+                            }
+                        }
+                    }
+                }
+                break;
+            case "NotifyNowPlayingUpdated":
+                NotifyNowPlayingUpdatedTO update = Objects
+                        .requireNonNull(gson.fromJson(payload, NotifyNowPlayingUpdatedTO.class));
+                echoHandlers.values().forEach(e -> e.handleNowPlayingUpdated(update.update.update.nowPlayingData));
+                break;
+            case "NotifyMediaSessionsUpdated":
+                // we can't determine which session was updated, but it only makes sense for currently playing devices
+                // echoHandlers.forEach(e -> e.refreshAudioPlayerState(true));
+                echoHandlers.values().forEach(EchoHandler::updateMediaSessions);
+                break;
+            case "PUSH_LIST_ITEM_CHANGE":
+                break;
+            default:
+                logger.debug("Ignoring unknown push command {}", command);
         }
     }
 
-    void handleWebsocketCommand(JsonPushCommand pushCommand) {
-        String command = pushCommand.command;
-        if (command != null) {
-            ScheduledFuture<?> refreshDataDelayed = this.refreshAfterCommandJob;
-            switch (command) {
-                case "PUSH_ACTIVITY":
-                    handlePushActivity(pushCommand.payload);
-                    break;
-                case "PUSH_DOPPLER_CONNECTION_CHANGE":
-                case "PUSH_BLUETOOTH_STATE_CHANGE":
-                    if (refreshDataDelayed != null) {
-                        refreshDataDelayed.cancel(false);
-                    }
-                    this.refreshAfterCommandJob = scheduler.schedule(this::refreshAfterCommand, 700,
-                            TimeUnit.MILLISECONDS);
-                    break;
-                case "PUSH_NOTIFICATION_CHANGE":
-                    JsonCommandPayloadPushNotificationChange pushPayload = gson.fromJson(pushCommand.payload,
-                            JsonCommandPayloadPushNotificationChange.class);
-                    refreshNotifications(pushPayload);
-                    break;
-                default:
-                    String payload = pushCommand.payload;
-                    if (payload != null && payload.startsWith("{") && payload.endsWith("}")) {
-                        JsonCommandPayloadPushDevice devicePayload = Objects
-                                .requireNonNull(gson.fromJson(payload, JsonCommandPayloadPushDevice.class));
-                        DopplerId dopplerId = devicePayload.dopplerId;
-                        if (dopplerId != null) {
-                            handlePushDeviceCommand(dopplerId, command, payload);
-                        }
-                    }
-                    break;
+    private void pollActivity() {
+        if (activityPollTicksToSkip > 0) {
+            activityPollTicksToSkip--;
+            return;
+        }
+        try {
+            dispatchActivityRecords(false);
+            if (activityPollFailureStreak > 0) {
+                activityPollFailureStreak = 0;
+                logger.info("Successfully polled the voice history again");
+            }
+        } catch (ConnectionException e) {
+            activityPollFailureStreak++;
+            activityPollTicksToSkip = failedPollTicksToSkip(activityPollFailureStreak,
+                    handlerConfig.activityPollingInterval);
+            long nextAttemptSeconds = (activityPollTicksToSkip + 1L) * handlerConfig.activityPollingInterval;
+            if (activityPollFailureStreak == 1) {
+                logger.warn("Voice history poll failed, next attempt in {} s: {}", nextAttemptSeconds, e.getMessage());
+            } else {
+                logger.debug("Voice history poll failed, next attempt in {} s: {}", nextAttemptSeconds, e.getMessage());
+            }
+        } catch (RuntimeException e) {
+            // an exception escaping a fixed-delay task silently ends all further polls
+            logger.warn("Voice history poll failed: {}", e.toString());
+            logger.debug("Voice history poll failure", e);
+        }
+    }
+
+    /** Doubles the effective poll interval per consecutive failure, capped at the hourly data refresh. */
+    static int pollingInterval(int configuredSeconds, int minimumSeconds) {
+        return Math.max(configuredSeconds, minimumSeconds);
+    }
+
+    static int failedPollTicksToSkip(int failureStreak, int pollingIntervalSeconds) {
+        long doublingTicks = (1L << Math.min(failureStreak, 30)) - 1;
+        long hourlyCapTicks = Math.max(0, CHECK_DATA_INTERVAL / Math.max(1, pollingIntervalSeconds) - 1);
+        return (int) Math.min(doublingTicks, hourlyCapTicks);
+    }
+
+    private void dispatchActivityRecords(boolean replayHistory) throws ConnectionException {
+        int lifecycle = activityLifecycle.get();
+        List<CustomerHistoryRecordTO> records = getCustomerActivity(null);
+        if (lifecycle != activityLifecycle.get()) {
+            logger.debug("Discarding {} activity record(s) fetched across a lifecycle change", records.size());
+            return;
+        }
+        logger.debug("Activity request returned {} record(s), {} echo handler(s) registered", records.size(),
+                echoHandlers.size());
+        for (CustomerHistoryRecordTO record : replayHistory ? newestRecordPerDevice(records) : records) {
+            String serialNumber = deviceSerialOf(record);
+            EchoHandler echoHandler = serialNumber.isEmpty() ? null : echoHandlers.get(serialNumber);
+            if (echoHandler == null) {
+                logger.debug("No echo handler for activity record of device ...{}",
+                        serialNumber.substring(Math.max(0, serialNumber.length() - 6)));
+                continue;
+            }
+            try {
+                if (replayHistory) {
+                    echoHandler.handleRequestedActivity(record);
+                } else {
+                    echoHandler.handlePushActivity(record);
+                }
+            } catch (RuntimeException e) {
+                // one malformed record must not cost the well-formed ones their delivery
+                logger.debug("Skipping an unreadable activity record: {}", e.toString());
             }
         }
     }
 
-    private void handlePushDeviceCommand(DopplerId dopplerId, String command, String payload) {
-        EchoHandler echoHandler = findEchoHandlerBySerialNumber(dopplerId.deviceSerialNumber);
-        if (echoHandler != null) {
-            echoHandler.handlePushCommand(command, payload);
+    private static Collection<CustomerHistoryRecordTO> newestRecordPerDevice(List<CustomerHistoryRecordTO> records) {
+        Map<String, CustomerHistoryRecordTO> newest = new HashMap<>();
+        records.forEach(record -> newest.merge(deviceSerialOf(record), record,
+                (known, candidate) -> known.timestamp >= candidate.timestamp ? known : candidate));
+        return newest.values();
+    }
+
+    private static String deviceSerialOf(CustomerHistoryRecordTO record) {
+        String[] keyParts = Objects.requireNonNullElse(record.recordKey, "").split("#");
+        return keyParts[keyParts.length - 1];
+    }
+
+    private List<CustomerHistoryRecordTO> getCustomerActivity(@Nullable Long timestamp) throws ConnectionException {
+        if (!connection.isLoggedIn()) {
+            return List.of();
+        }
+        long realTimestamp = Objects.requireNonNullElse(timestamp, System.currentTimeMillis());
+        long startTimestamp = realTimestamp - handlerConfig.activityRequestWindow * 1000L;
+        long endTimestamp = realTimestamp + 30000;
+
+        return connection.getActivities(startTimestamp, endTimestamp);
+    }
+
+    private void handlePushActivity(@Nullable Long timestamp) {
+        List<CustomerHistoryRecordTO> activityRecords;
+        try {
+            activityRecords = getCustomerActivity(timestamp);
+        } catch (ConnectionException e) {
+            logger.debug("Failed to get the voice history for a push activity: {}", e.getMessage());
+            activityRecords = List.of();
+        }
+
+        while (!pushActivityProcessingQueue.isEmpty()) {
+            String deviceSerialNumber = pushActivityProcessingQueue.poll();
+            try {
+                Objects.requireNonNull(deviceSerialNumber);
+                EchoHandler echoHandler = echoHandlers.get(deviceSerialNumber);
+                if (echoHandler == null) {
+                    logger.warn("Could not find thing handler for serialnumber {}", deviceSerialNumber);
+                    return;
+                }
+                activityRecords.stream().filter(r -> r.recordKey.endsWith(deviceSerialNumber))
+                        .forEach(echoHandler::handlePushActivity);
+            } catch (RuntimeException e) {
+                logger.warn("Could not handle push activity", e);
+            }
         }
     }
 
-    private void handlePushActivity(@Nullable String payload) {
-        if (payload == null) {
-            return;
-        }
-        JsonCommandPayloadPushActivity pushActivity = Objects
-                .requireNonNull(gson.fromJson(payload, JsonCommandPayloadPushActivity.class));
-
-        Key key = pushActivity.key;
-        if (key == null) {
-            return;
-        }
-
-        Connection connection = this.connection;
-        if (connection == null || !connection.getIsLoggedIn()) {
-            return;
-        }
-
-        String search = key.registeredUserId + "#" + key.entryId;
-        connection.getActivities(10, pushActivity.timestamp).stream().filter(activity -> search.equals(activity.id))
-                .findFirst()
-                .ifPresent(currentActivity -> currentActivity.getSourceDeviceIds().stream()
-                        .map(sourceDeviceId -> findEchoHandlerBySerialNumber(sourceDeviceId.serialNumber))
-                        .filter(Objects::nonNull).forEach(echoHandler -> Objects.requireNonNull(echoHandler)
-                                .handlePushActivity(currentActivity)));
-    }
-
-    void refreshAfterCommand() {
-        refreshData();
-    }
-
-    private @Nullable SmartHomeBaseDevice findSmartDeviceHomeJson(SmartHomeDeviceHandler handler) {
+    private @Nullable SmartHomeBaseDevice findSmartHomeDeviceJson(SmartHomeDeviceHandler handler) {
         String id = handler.getId();
         if (!id.isEmpty()) {
             return jsonIdSmartHomeDeviceMapping.get(id);
@@ -800,51 +966,84 @@ public class AccountHandler extends BaseBridgeHandler implements IWebSocketComma
     }
 
     public List<SmartHomeBaseDevice> updateSmartHomeDeviceList(boolean forceUpdate) {
-        Connection currentConnection = connection;
-        if (currentConnection == null) {
-            return Collections.emptyList();
+        if (!forceUpdate && smartHomeDeviceHandlers.isEmpty() && handlerConfig.discoverSmartHome == 0) {
+            return List.of();
         }
 
-        if (!forceUpdate && smartHomeDeviceHandlers.isEmpty() && getSmartHomeDevicesDiscoveryMode() == 0) {
-            return Collections.emptyList();
-        }
+        String jsonQuery = "{\"query\":\"query Endpoints{endpoints{items{endpointId id friendlyName displayCategories{primary{value}} legacyIdentifiers{dmsIdentifier{deviceType{type value{text}} deviceSerialNumber{type value{text}}}} legacyAppliance{applianceId applianceTypes endpointTypeId friendlyName friendlyDescription manufacturerName connectedVia modelName entityId actions mergedApplianceIds capabilities applianceNetworkState version isEnabled customerDefinedDeviceType customerPreference alexaDeviceIdentifierList aliases driverIdentity additionalApplianceDetails isConsentRequired applianceKey appliancePairs deduplicatedPairs entityPairs deduplicatedAliasesByEntityId relations} serialNumber{value{text}} enablement model{value{text}} manufacturer{value{text}} features{name operations{name}}}}}\"}";
 
-        List<SmartHomeBaseDevice> smartHomeDevices = null;
         try {
-            if (currentConnection.getIsLoggedIn()) {
-                smartHomeDevices = currentConnection.getSmarthomeDeviceList();
-            }
-        } catch (IOException | URISyntaxException | InterruptedException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getLocalizedMessage());
-        }
-        if (smartHomeDevices != null) {
-            // create new id map
-            Map<String, SmartHomeBaseDevice> newJsonIdSmartHomeDeviceMapping = new HashMap<>();
-            for (Object smartHomeDevice : smartHomeDevices) {
-                if (smartHomeDevice instanceof SmartHomeBaseDevice smartHomeBaseDevice) {
-                    String id = smartHomeBaseDevice.findId();
+            if (connection.isLoggedIn()) {
+                SmartHomeTO networkDetails = connection.getRequestBuilder()
+                        .post(connection.getAlexaServer() + "/nexus/v1/graphql").withContent(jsonQuery).withJson(true)
+                        .syncSend(SmartHomeTO.class);
+
+                List<JsonSmartHomeDevice> smartHomeDevices = (networkDetails != null)
+                        ? networkDetails.getLegacySmartHomeDevices()
+                        : List.of();
+                connection.setSmartHomeEndpointIds(networkDetails.getEndpointIdsByEntityId());
+                Map<String, SmartHomeBaseDevice> newJsonIdSmartHomeDeviceMapping = new HashMap<>();
+                for (JsonSmartHomeDevice smartHomeDevice : smartHomeDevices) {
+                    String id = smartHomeDevice.findId();
                     if (id != null) {
-                        newJsonIdSmartHomeDeviceMapping.put(id, smartHomeBaseDevice);
+                        newJsonIdSmartHomeDeviceMapping.put(id, smartHomeDevice);
                     }
                 }
+                // TODO previously `searchSmartHomeDevicesRecursive` was called here. Due to changes in the JSON
+                // structure, this may need to be re-implemented.
+                // JsonSmartHomeDevice are now directly accessible from the response, JsonSmartHomeGroups.SmartHomeGroup
+                // seem to be missing
+
+                jsonIdSmartHomeDeviceMapping = newJsonIdSmartHomeDeviceMapping;
+
+                // update handlers
+                smartHomeDeviceHandlers
+                        .forEach(child -> child.setDeviceAndUpdateThingState(this, findSmartHomeDeviceJson(child)));
+                return newJsonIdSmartHomeDeviceMapping.values().stream().toList();
             }
-            jsonIdSmartHomeDeviceMapping = newJsonIdSmartHomeDeviceMapping;
-        }
-        // update handlers
-        smartHomeDeviceHandlers
-                .forEach(child -> child.setDeviceAndUpdateThingState(this, findSmartDeviceHomeJson(child)));
-
-        if (smartHomeDevices != null) {
-            return smartHomeDevices;
+        } catch (ConnectionException e) {
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getLocalizedMessage());
         }
 
-        return Collections.emptyList();
+        return List.of();
     }
 
-    public void forceDelayedSmartHomeStateUpdate(@Nullable String deviceId) {
-        if (deviceId == null) {
-            return;
+    private void searchSmartHomeDevicesRecursive(@Nullable Object jsonNode, List<SmartHomeBaseDevice> devices) {
+        if (jsonNode instanceof Map) {
+            @SuppressWarnings({ "rawtypes", "unchecked" })
+            Map<String, Object> map = (Map) jsonNode;
+            if (map.containsKey("entityId") && map.containsKey("friendlyName") && map.containsKey("actions")) {
+                // device node found, create type element and add it to the results
+                JsonElement element = gson.toJsonTree(jsonNode);
+                JsonSmartHomeDevice shd = parseJson(element.toString(), JsonSmartHomeDevice.class);
+                if (shd != null) {
+                    devices.add(shd);
+                }
+            } else if (map.containsKey("applianceGroupName")) {
+                JsonElement element = gson.toJsonTree(jsonNode);
+                JsonSmartHomeGroups.SmartHomeGroup shg = parseJson(element.toString(),
+                        JsonSmartHomeGroups.SmartHomeGroup.class);
+                if (shg != null) {
+                    devices.add(shg);
+                }
+            } else {
+                map.values().forEach(value -> searchSmartHomeDevicesRecursive(value, devices));
+            }
         }
+    }
+
+    // parser
+    private <T> @Nullable T parseJson(String json, Class<T> type) throws JsonSyntaxException, IllegalStateException {
+        try {
+            // gson.fromJson is non-null if json is non-null and not empty
+            return gson.fromJson(json, type);
+        } catch (JsonParseException | IllegalStateException e) {
+            logger.warn("Parsing json failed: {}", json, e);
+            throw e;
+        }
+    }
+
+    public void forceDelayedSmartHomeStateUpdate(String deviceId) {
         synchronized (synchronizeSmartHomeJobScheduler) {
             requestedDeviceUpdates.add(deviceId);
             ScheduledFuture<?> refreshSmartHomeAfterCommandJob = this.refreshSmartHomeAfterCommandJob;
@@ -860,8 +1059,7 @@ public class AccountHandler extends BaseBridgeHandler implements IWebSocketComma
         Set<String> deviceUpdates = new HashSet<>();
 
         synchronized (synchronizeSmartHomeJobScheduler) {
-            Connection connection = this.connection;
-            if (connection == null || !connection.getIsLoggedIn()) {
+            if (!connection.isLoggedIn()) {
                 this.refreshSmartHomeAfterCommandJob = scheduler.schedule(this::updateSmartHomeStateJob, 1000,
                         TimeUnit.MILLISECONDS);
                 return;
@@ -875,9 +1073,8 @@ public class AccountHandler extends BaseBridgeHandler implements IWebSocketComma
 
     private synchronized void updateSmartHomeState(@Nullable String deviceFilterId) {
         try {
-            logger.debug("updateSmartHomeState started with deviceFilterId={}", deviceFilterId);
-            Connection connection = this.connection;
-            if (connection == null || !connection.getIsLoggedIn()) {
+            logger.trace("updateSmartHomeState started with deviceFilterId={}", deviceFilterId);
+            if (!connection.isLoggedIn()) {
                 return;
             }
             List<SmartHomeBaseDevice> allDevices = getLastKnownSmartHomeDevices();
@@ -893,15 +1090,14 @@ public class AccountHandler extends BaseBridgeHandler implements IWebSocketComma
                 if (smartHomeDeviceHandlers.isEmpty()) {
                     return;
                 }
-                List<SmartHomeDevice> devicesToUpdate = new ArrayList<>();
+                List<JsonSmartHomeDevice> devicesToUpdate = new ArrayList<>();
                 for (SmartHomeDeviceHandler device : smartHomeDeviceHandlers) {
                     String id = device.getId();
                     SmartHomeBaseDevice baseDevice = jsonIdSmartHomeDeviceMapping.get(id);
-                    SmartHomeDeviceHandler.getSupportedSmartHomeDevices(baseDevice, allDevices)
-                            .forEach(devicesToUpdate::add);
+                    devicesToUpdate.addAll(SmartHomeDeviceHandler.getSupportedSmartHomeDevices(baseDevice, allDevices));
                 }
                 smartHomeDeviceStateGroupUpdateCalculator.removeDevicesWithNoUpdate(devicesToUpdate);
-                devicesToUpdate.stream().filter(Objects::nonNull).forEach(targetDevices::add);
+                targetDevices.addAll(devicesToUpdate);
                 if (targetDevices.isEmpty()) {
                     return;
                 }
@@ -923,10 +1119,23 @@ public class AccountHandler extends BaseBridgeHandler implements IWebSocketComma
             }
 
             logger.debug("updateSmartHomeState finished");
-        } catch (HttpException | JsonSyntaxException | ConnectionException e) {
+        } catch (JsonSyntaxException | ConnectionException e) {
             logger.debug("updateSmartHomeState fails", e);
         } catch (Exception e) { // this handler can be removed later, if we know that nothing else can fail.
             logger.warn("updateSmartHomeState fails with unexpected error", e);
+        }
+    }
+
+    @Override
+    public Collection<Class<? extends ThingHandlerService>> getServices() {
+        return Set.of(AmazonEchoDiscovery.class, SmartHomeDevicesDiscovery.class);
+    }
+
+    @Override
+    public void onPushConnectionStateChange(PushConnection.State state) {
+        if (!disposing && state == CLOSED) {
+            // force check of login
+            nextLoginCheck = 0;
         }
     }
 }

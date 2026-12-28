@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -11,6 +11,8 @@
  * SPDX-License-Identifier: EPL-2.0
  */
 package org.openhab.binding.hue.internal.api.dto.clip2;
+
+import java.util.Locale;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -42,7 +44,7 @@ public class ResourceReference {
     @Override
     public boolean equals(@Nullable Object obj) {
         String rid = this.rid;
-        return (obj instanceof ResourceReference) && (rid != null) && rid.equals(((ResourceReference) obj).rid);
+        return obj instanceof ResourceReference resourceRef && rid != null && rid.equals(resourceRef.rid);
     }
 
     public @Nullable String getId() {
@@ -53,19 +55,24 @@ public class ResourceReference {
         return ResourceType.of(rtype);
     }
 
+    public String getTypeAsString() {
+        return getType().toString();
+    }
+
     public ResourceReference setId(String id) {
         rid = id;
         return this;
     }
 
     public ResourceReference setType(ResourceType resourceType) {
-        rtype = resourceType.name().toLowerCase();
+        rtype = resourceType.name().toLowerCase(Locale.ROOT);
         return this;
     }
 
     @Override
     public String toString() {
         String id = rid;
-        return String.format("id:%s, type:%s", id != null ? id : "*" + " ".repeat(35), getType().name().toLowerCase());
+        return String.format("id:%s, type:%s", id != null ? id : "*" + " ".repeat(35),
+                getType().name().toLowerCase(Locale.ROOT));
     }
 }

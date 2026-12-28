@@ -6,17 +6,18 @@ Furthermore it is possible to embed `command tags` in the calendar event descrip
 
 ## Supported Things
 
-The primary thing type is the calendar.
+The primary Thing type is the calendar.
 It is based on a single iCalendar file and implemented as bridge.
 There can be multiple things having different properties representing different calendars.
 
-Each calendar can have event filters which allow to get multiple events, maybe filtered by additional criteria. Time based filtering is done by each event's start.
+Each calendar can have event filters which allow to get multiple events, maybe filtered by additional criteria.
+Standard time-based filtering is done by each event's start, but it can also be configured to match other aspects.
 
 ## Thing Configuration
 
 ### Configuration for `calendar`
 
-Each `calendar` thing requires the following configuration parameters:
+Each `calendar` Thing requires the following configuration parameters:
 
 | parameter name      | description                                                                                                                                                                               | optional                      |
 |---------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------|
@@ -26,10 +27,11 @@ Each `calendar` thing requires the following configuration parameters:
 | `password`          | The password for pulling the calendar. If set, the binding pulls the calendar using basic auth. Only valid in combination with `username`.                                                | optional                      |
 | `maxSize`           | The maximum size of the iCal-file in Mebibytes.                                                                                                                                           | mandatory (default available) |
 | `authorizationCode` | The authorization code to permit the execution of embedded command tags. If set, the binding checks that the authorization code in the command tag matches before executing any commands. | optional                      |
+| `userAgent`         | Some providers require a specific user agent header. If left empty, the default Jetty header is used.                                                                                     | optional                      |
 
 ### Configuration for `eventfilter`
 
-Each `eventfilter` thing requires a bridge of type `calendar` and has following configuration options:
+Each `eventfilter` Thing requires a bridge of type `calendar` and has following configuration options:
 
 | parameter name   | description                                                                                                                                                                                    | optional                                   |
 |------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------|
@@ -39,6 +41,7 @@ Each `eventfilter` thing requires a bridge of type `calendar` and has following 
 | `datetimeStart`  | The start of the time frame where to search for events relative to current time. Combined with `datetimeUnit`.                                                                                 | optional                                   |
 | `datetimeEnd`    | The end of the time frame where to search for events relative to current time. Combined with `datetimeUnit`. The value must be greater than `datetimeStart` to get results.                    | optional                                   |
 | `datetimeRound`  | Whether to round the datetimes of start and end down to the earlier time unit. Example if set: current time is 13:00, timeunit is set to `DAY`. Resulting search will start and end at 0:00.   | optional                                   |
+| `datetimeMode`   | Defines which part of an event must fall within the search period between start and end. Valid values: `START`, `ACTIVE` and `END`.                                                            | optional (default is `START`)              |
 | `textEventField` | A field to filter the events text-based. Valid values: `SUMMARY`, `DESCRIPTION`, `COMMENT`, `CONTACT` and `LOCATION` (as described in RFC 5545).                                               | optional/required for text-based filtering |
 | `textEventValue` | The text to filter events with.                                                                                                                                                                | optional                                   |
 | `textValueType`  | The type of the text to filter with. Valid values: `TEXT` (field must contain value, case insensitive), `REGEX` (field must match value, completely, dot matches all, usually case sensitive). | optional/required for text-based filtering |
@@ -56,9 +59,11 @@ They are all read-only.
 | current_title     | String    | Title of a currently present event                                                  |
 | current_start     | DateTime  | Start of a currently present event                                                  |
 | current_end       | DateTime  | End of a currently present event                                                    |
+| current_location  | String    | Location of a currently present event                                               |
 | next_title        | String    | Title of the next event                                                             |
 | next_start        | DateTime  | Start of the next event                                                             |
 | next_end          | DateTime  | End of the next event                                                               |
+| next_location     | String    | Location of the next event                                                          |
 | last_update       | DateTime  | The time and date of the last successful update of the calendar                     |
 
 ### Channels for `eventfilter`
@@ -70,18 +75,22 @@ The channels of `eventfilter` are generated using following scheme, all are read
 | `result_<no>#begin` | DateTime  | The begin of an event  |
 | `result_<no>#end`   | DateTime  | The end of an event    |
 | `result_<no>#title` | String    | The title of an event  |
+| `result_<no>#location` | String    | The location of an event  |
 
 The scheme replaces `<no>` by the results index, beginning at `0`. An `eventfilter` having `maxEvents` set to 3 will have following channels:
 
 - `result_0#begin`
 - `result_0#end`
 - `result_0#title`
+- `result_0#location`
 - `result_1#begin`
 - `result_1#end`
 - `result_1#title`
+- `result_1#location`
 - `result_2#begin`
 - `result_2#end`
 - `result_2#title`
+- `result_2#location`
 
 ## Command Tags
 
@@ -108,17 +117,17 @@ The `Item_Name` field must be the name of an item.
 
 The `New_State_Value` is the state value that will be sent to the item.
 It must be a value which is compatible with the item type.
-See openHAB Core definitions for [command types](https://www.openhab.org/docs/concepts/items.html#state-and-command-type-formatting) for valid types and formats.
+See openHAB Core definitions for [command types](/docs/concepts/items.html#state-and-command-type-formatting) for valid types and formats.
 
 The `Authorization_Code` may _optionally_ be used as follows:
 
-- When the thing configuration parameter `authorizationCode` is not blank, the binding will compare the `Authorization_Code` field against the `authorizationCode` configuration parameter, and it will only execute the command if the two strings are the same.
+- When the Thing configuration parameter `authorizationCode` is not blank, the binding will compare the `Authorization_Code` field against the `authorizationCode` configuration parameter, and it will only execute the command if the two strings are the same.
 
-- When the thing configuration parameter `authorizationCode` is blank, the binding will NOT check this `Authorization_Code` field, and so it will always execute the command.
+- When the Thing configuration parameter `authorizationCode` is blank, the binding will NOT check this `Authorization_Code` field, and so it will always execute the command.
 
 ## Full Example
 
-All required information must be provided in the thing definition, either via UI or in the `.things` file..
+All required information must be provided in the Thing definition, either via UI or in the `.things` file..
 
 ```java
 Bridge icalendar:calendar:deadbeef    "My calendar" @ "Internet" [ url="http://example.org/calendar.ical", refreshTime=60 ]

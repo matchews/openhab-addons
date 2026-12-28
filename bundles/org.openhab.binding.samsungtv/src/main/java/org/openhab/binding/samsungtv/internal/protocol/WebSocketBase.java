@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -14,12 +14,22 @@ package org.openhab.binding.samsungtv.internal.protocol;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.ByteBuffer;
+import java.util.Optional;
 import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.websocket.api.Callback;
 import org.eclipse.jetty.websocket.api.Session;
-import org.eclipse.jetty.websocket.api.WebSocketAdapter;
+import org.eclipse.jetty.websocket.api.annotations.OnWebSocketClose;
+import org.eclipse.jetty.websocket.api.annotations.OnWebSocketError;
+import org.eclipse.jetty.websocket.api.annotations.OnWebSocketMessage;
+import org.eclipse.jetty.websocket.api.annotations.OnWebSocketOpen;
+import org.eclipse.jetty.websocket.api.annotations.WebSocket;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -27,105 +37,188 @@ import org.slf4j.LoggerFactory;
  * Websocket base class
  *
  * @author Arjan Mels - Initial contribution
+ * @author Nick Waterton - refactoring
  */
 @NonNullByDefault
-class WebSocketBase extends WebSocketAdapter {
+@WebSocket
+public class WebSocketBase {
     private final Logger logger = LoggerFactory.getLogger(WebSocketBase.class);
-    /**
-     *
-     */
+    private static final Pattern TOKEN = Pattern.compile("(\"token\"\\s*:\\s*\")[^\"]*");
     final RemoteControllerWebSocket remoteControllerWebSocket;
+    final int bufferSize = 1048576; // 1 Mb
 
-    private @Nullable Future<?> sessionFuture;
+    protected @Nullable Session session;
+
+    private Optional<Future<?>> sessionFuture = Optional.empty();
+    private volatile Optional<ScheduledFuture<?>> pingJob = Optional.empty();
+
+    private String host = "";
+    private String className = "";
+    private Optional<URI> uri = Optional.empty();
+    private int count = 0;
 
     /**
      * @param remoteControllerWebSocket
      */
     WebSocketBase(RemoteControllerWebSocket remoteControllerWebSocket) {
         this.remoteControllerWebSocket = remoteControllerWebSocket;
+        this.host = remoteControllerWebSocket.host;
+        this.className = this.getClass().getSimpleName();
     }
 
-    boolean isConnecting = false;
+    public boolean isConnected() {
+        Session s = session;
+        return s != null && s.isOpen();
+    }
 
-    @Override
+    protected @Nullable Session getSession() {
+        return session;
+    }
+
+    @OnWebSocketClose
     public void onWebSocketClose(int statusCode, @Nullable String reason) {
-        logger.debug("{} connection closed: {} - {}", this.getClass().getSimpleName(), statusCode, reason);
-        super.onWebSocketClose(statusCode, reason);
-        isConnecting = false;
+        this.session = null;
+        logger.debug("{}: {} connection closed: {} - {}", host, className, statusCode, reason);
+        stopPing();
+        if (statusCode == 1001) {
+            // timeout
+            reconnect();
+        }
+        if (statusCode == 1002 || statusCode == 1006) {
+            // Disconnected, 1002 when the TV closes with an invalid close code after a channel timeout
+            reconnect();
+        }
     }
 
-    @Override
+    @OnWebSocketError
     public void onWebSocketError(@Nullable Throwable error) {
-        if (logger.isTraceEnabled()) {
-            logger.trace("{} connection error", this.getClass().getSimpleName(), error);
-        } else {
-            logger.debug("{} connection error", this.getClass().getSimpleName());
+        logger.debug("{}: {} connection error {}", host, className, error != null ? error.getMessage() : "");
+    }
+
+    void reconnect() {
+        if (!isConnected()) {
+            if (sessionFuture.isPresent() && count++ < 4) {
+                uri.ifPresent(u -> {
+                    try {
+                        logger.debug("{}: Reconnecting : {} try: {}", host, className, count);
+                        remoteControllerWebSocket.callback.handler.getScheduler().schedule(() -> {
+                            reconnect();
+                        }, 2000, TimeUnit.MILLISECONDS);
+                        openSession(u);
+                    } catch (RemoteControllerException e) {
+                        logger.warn("{} Reconnect Failed {} : {}", host, className, e.getMessage());
+                    }
+                });
+            } else {
+                count = 0;
+            }
         }
-        super.onWebSocketError(error);
-        isConnecting = false;
     }
 
     void connect(URI uri) throws RemoteControllerException {
-        if (isConnecting || isConnected()) {
-            logger.trace("{} already connecting or connected", this.getClass().getSimpleName());
+        count = 0;
+        openSession(uri);
+    }
+
+    // does not reset the reconnect count, so reconnect() gives up after its retries
+    private void openSession(URI uri) throws RemoteControllerException {
+        if (isConnected() || sessionFuture.map(sf -> !sf.isDone()).orElse(false)) {
+            logger.trace("{}: {} already connecting or connected", host, className);
             return;
         }
-
-        logger.debug("{} connecting to: {}", this.getClass().getSimpleName(), uri);
-        isConnecting = true;
-
+        // the query holds the websocket token, so leave it out
+        logger.debug("{}: {} connecting to: {}://{}{}", host, className, uri.getScheme(), uri.getAuthority(),
+                uri.getPath());
+        this.uri = Optional.of(uri);
         try {
-            sessionFuture = remoteControllerWebSocket.client.connect(this, uri);
-            logger.trace("Connecting session Future: {}", sessionFuture);
+            sessionFuture = Optional.of(remoteControllerWebSocket.client.connect(this, uri));
         } catch (IOException | IllegalStateException e) {
             throw new RemoteControllerException(e);
         }
     }
 
-    @Override
+    @OnWebSocketOpen
     public void onWebSocketConnect(@Nullable Session session) {
-        logger.debug("{} connection established: {}", this.getClass().getSimpleName(),
-                session != null ? session.getRemoteAddress().getHostString() : "");
-        super.onWebSocketConnect(session);
+        this.session = session;
+        logger.debug("{}: {} connection established: {}", host, className,
+                session != null ? session.getRemoteSocketAddress().toString() : "");
+        if (session != null) {
+            session.setInputBufferSize(bufferSize);
+            session.setMaxTextMessageSize(bufferSize);
+            session.setMaxBinaryMessageSize(bufferSize);
+            logger.trace("{}: {} Buffer Size set to {} Mb", host, className,
+                    Math.round((bufferSize / 1048576.0) * 100.0) / 100.0);
+            // avoid 5 minute idle timeout
+            stopPing();
+            final Session s = session;
+            pingJob = Optional.of(remoteControllerWebSocket.callback.handler.getScheduler()
+                    .scheduleWithFixedDelay(() -> sendPing(s), 4, 4, TimeUnit.MINUTES));
+        }
+        count = 0;
+    }
 
-        isConnecting = false;
+    /**
+     * Ping now, so a session left half-open by a TV restart fails and is reconnected
+     */
+    void ping() {
+        Session session = getSession();
+        if (session != null && isConnected()) {
+            sendPing(session);
+        }
+    }
+
+    private void sendPing(Session session) {
+        session.sendPing(ByteBuffer.wrap("Ping".getBytes()), Callback.from(() -> {
+        }, e -> logger.debug("{}: {} ping failed: {}", host, className, e.getMessage())));
+    }
+
+    private void stopPing() {
+        pingJob.ifPresent(job -> job.cancel(true));
+        pingJob = Optional.empty();
     }
 
     void close() {
-        logger.debug("{} connection close requested", this.getClass().getSimpleName());
-
-        Session session = getSession();
-        if (session != null) {
-            session.close();
-        }
-
-        final Future<?> sessionFuture = this.sessionFuture;
-        logger.trace("Closing session Future: {}", sessionFuture);
-        if (sessionFuture != null && !sessionFuture.isDone()) {
-            sessionFuture.cancel(true);
-        }
+        stopPing();
+        this.sessionFuture.ifPresent(sf -> {
+            if (!sf.isDone()) {
+                logger.trace("{}: Cancelling session Future: {}", host, sf);
+                sf.cancel(true);
+            }
+        });
+        sessionFuture = Optional.empty();
+        Optional.ofNullable(getSession()).ifPresent(s -> {
+            logger.debug("{}: {} Connection close requested", host, className);
+            s.close();
+        });
     }
 
     void sendCommand(String cmd) {
-        try {
-            if (isConnected()) {
-                getRemote().sendString(cmd);
-                logger.trace("{}: sendCommand: {}", this.getClass().getSimpleName(), cmd);
-            } else {
-                logger.warn("{} sending command while socket not connected: {}", this.getClass().getSimpleName(), cmd);
-                // retry opening connection just in case
-                remoteControllerWebSocket.openConnection();
-
-                getRemote().sendString(cmd);
-                logger.trace("{}: sendCommand: {}", this.getClass().getSimpleName(), cmd);
-            }
-        } catch (IOException | RemoteControllerException e) {
-            logger.warn("{}: cannot send command", this.getClass().getSimpleName(), e);
+        Session s = session;
+        if (s != null && s.isOpen()) {
+            s.sendText(cmd, Callback.from(() -> {
+            }, e -> logger.warn("{}: {}: cannot send command: {}", host, className, e.getMessage())));
+            logger.trace("{}: {}: sendCommand: {}", host, className, cmd);
+        } else {
+            logger.debug("{}: {} not connected: {}", host, className, cmd);
         }
     }
 
-    @Override
+    @OnWebSocketMessage
     public void onWebSocketText(@Nullable String str) {
-        logger.trace("{}: onWebSocketText: {}", this.getClass().getSimpleName(), str);
+        if (logger.isTraceEnabled() && str != null) {
+            logger.trace("{}: {}: onWebSocketText: {}", host, className, TOKEN.matcher(str).replaceAll("$1***"));
+        }
+    }
+
+    @OnWebSocketMessage
+    public void onWebSocketBinary(ByteBuffer payload, Callback callback) {
+        byte[] arr = new byte[payload.remaining()];
+        payload.get(arr);
+        callback.succeed();
+        onWebSocketBinary(arr, 0, arr.length);
+    }
+
+    public void onWebSocketBinary(byte @Nullable [] arr, int pos, int len) {
+        logger.trace("{}: {}: onWebSocketBinary: offset: {}, len: {}", host, className, pos, len);
     }
 }

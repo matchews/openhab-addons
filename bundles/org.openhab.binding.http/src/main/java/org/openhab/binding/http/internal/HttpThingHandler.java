@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -33,10 +33,10 @@ import java.util.function.Function;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.eclipse.jetty.client.api.Authentication;
-import org.eclipse.jetty.client.api.AuthenticationStore;
-import org.eclipse.jetty.client.util.BasicAuthentication;
-import org.eclipse.jetty.client.util.DigestAuthentication;
+import org.eclipse.jetty.client.Authentication;
+import org.eclipse.jetty.client.AuthenticationStore;
+import org.eclipse.jetty.client.BasicAuthentication;
+import org.eclipse.jetty.client.DigestAuthentication;
 import org.openhab.binding.http.internal.config.HttpChannelConfig;
 import org.openhab.binding.http.internal.config.HttpThingConfig;
 import org.openhab.binding.http.internal.http.HttpAuthException;
@@ -110,24 +110,28 @@ public class HttpThingHandler extends BaseThingHandler implements HttpStatusList
     public void handleCommand(ChannelUID channelUID, Command command) {
         ChannelHandler itemValueConverter = channels.get(channelUID);
         if (itemValueConverter == null) {
+            if (command instanceof RefreshType && (CHANNEL_LAST_SUCCESS.equals(channelUID.getId())
+                    || CHANNEL_LAST_FAILURE.equals(channelUID.getId()))) {
+                // built-in channels, updated after each request
+                return;
+            }
             logger.warn("Cannot find channel implementation for channel {}.", channelUID);
             return;
         }
 
+        String key = channelUrls.get(channelUID);
+        RefreshingUrlCache refreshingUrlCache = (key != null) ? urlHandlers.get(key) : null;
+
         if (command instanceof RefreshType) {
-            String key = channelUrls.get(channelUID);
-            if (key != null) {
-                RefreshingUrlCache refreshingUrlCache = urlHandlers.get(key);
-                if (refreshingUrlCache != null) {
-                    try {
-                        refreshingUrlCache.get().ifPresentOrElse(itemValueConverter::process, () -> {
-                            if (config.strictErrorHandling) {
-                                itemValueConverter.process(null);
-                            }
-                        });
-                    } catch (IllegalArgumentException | IllegalStateException e) {
-                        logger.warn("Failed processing REFRESH command for channel {}: {}", channelUID, e.getMessage());
-                    }
+            if (refreshingUrlCache != null) {
+                try {
+                    refreshingUrlCache.getCached().ifPresentOrElse(itemValueConverter::process, () -> {
+                        if (config.strictErrorHandling) {
+                            itemValueConverter.process(null);
+                        }
+                    });
+                } catch (IllegalArgumentException | IllegalStateException e) {
+                    logger.warn("Failed processing REFRESH command for channel {}: {}", channelUID, e.getMessage());
                 }
             }
         } else {
@@ -138,6 +142,10 @@ public class HttpThingHandler extends BaseThingHandler implements HttpStatusList
             } catch (IllegalStateException e) {
                 logger.debug("Writing to read-only channel {} not permitted", channelUID);
             }
+
+            if (refreshingUrlCache != null) {
+                refreshingUrlCache.refreshAfterCommand(scheduler);
+            }
         }
     }
 
@@ -146,15 +154,13 @@ public class HttpThingHandler extends BaseThingHandler implements HttpStatusList
         config = getConfigAs(HttpThingConfig.class);
 
         if (config.baseURL.isEmpty()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "Parameter baseURL must not be empty!");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Parameter baseURL must not be empty!");
             return;
         }
 
         // check protocol is set
         if (!config.baseURL.startsWith("http://") && !config.baseURL.startsWith("https://")) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "baseURL is invalid: protocol not defined.");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "baseURL is invalid: protocol not defined.");
             return;
         }
 
@@ -222,7 +228,7 @@ public class HttpThingHandler extends BaseThingHandler implements HttpStatusList
                 logger.debug("No authentication configured for thing '{}'", thing.getUID());
             }
         } catch (URISyntaxException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "Cannot create URI from baseUrl.");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Cannot create URI from baseUrl.");
         }
         // create channels
         thing.getChannels().forEach(this::createChannel);
@@ -332,10 +338,9 @@ public class HttpThingHandler extends BaseThingHandler implements HttpStatusList
             // we need a key consisting of stateContent and URL, only if both are equal, we can use the same cache
             String key = channelConfig.stateContent + "$" + stateUrl;
             channelUrls.put(channelUID, key);
-            Objects.requireNonNull(
-                    urlHandlers.computeIfAbsent(key,
-                            k -> new RefreshingUrlCache(rateLimitedHttpClient, stateUrl, config,
-                                    channelConfig.stateContent, config.contentType, this)))
+            Objects.requireNonNull(urlHandlers.computeIfAbsent(key,
+                    k -> new RefreshingUrlCache(rateLimitedHttpClient, stateUrl, config, channelConfig.stateContent,
+                            config.contentType, this, channelConfig.refreshAfterCommand)))
                     .addConsumer(itemValueConverter::process);
         }
 
@@ -351,8 +356,7 @@ public class HttpThingHandler extends BaseThingHandler implements HttpStatusList
     public void onHttpError(@Nullable String message) {
         updateState(CHANNEL_LAST_FAILURE, new DateTimeType(Instant.now().atZone(timeZoneProvider.getTimeZone())));
         if (config.strictErrorHandling) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                    Objects.requireNonNullElse(message, ""));
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, Objects.requireNonNullElse(message, ""));
         }
     }
 
@@ -369,13 +373,13 @@ public class HttpThingHandler extends BaseThingHandler implements HttpStatusList
     private void sendHttpValue(String commandUrl, String command, boolean isRetry) {
         try {
             // format URL
-            URI uri = Util.uriFromString(String.format(commandUrl, new Date(), command));
+            URI uri = Util.uriFromString(Util.wrappedStringFormat(commandUrl, new Date(), command));
 
             // build request
             rateLimitedHttpClient.newPriorityRequest(uri, config.commandMethod, command, config.contentType)
                     .thenAccept(request -> {
                         request.timeout(config.timeout, TimeUnit.MILLISECONDS);
-                        config.getHeaders().forEach(request::header);
+                        request.headers(h -> config.getHeaders().forEach(h::add));
 
                         CompletableFuture<@Nullable ChannelHandlerContent> responseContentFuture = new CompletableFuture<>();
                         responseContentFuture.exceptionally(t -> {

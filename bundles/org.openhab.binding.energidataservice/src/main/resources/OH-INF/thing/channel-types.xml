@@ -9,6 +9,10 @@
 		<label>Spot Price</label>
 		<description>Spot price.</description>
 		<category>Price</category>
+		<tags>
+			<point>Status</point>
+			<property>Price</property>
+		</tags>
 		<state readOnly="true" pattern="%.9f %unit%"></state>
 	</channel-type>
 
@@ -17,6 +21,10 @@
 		<label>Datahub Price</label>
 		<description>Datahub price.</description>
 		<category>Price</category>
+		<tags>
+			<point>Status</point>
+			<property>Price</property>
+		</tags>
 		<state readOnly="true" pattern="%.6f %unit%"></state>
 		<config-description-ref uri="channel-type:energidataservice:datahub-price"/>
 	</channel-type>
@@ -27,6 +35,17 @@
 		<description>CO₂ emission in g/kWh.</description>
 		<category>Smoke</category>
 		<state readOnly="true" pattern="%.1f %unit%"></state>
+	</channel-type>
+
+	<channel-type id="event" advanced="true">
+		<kind>trigger</kind>
+		<label>Event</label>
+		<description>Event triggered</description>
+		<event>
+			<options>
+				<option value="DAY_AHEAD_AVAILABLE">Day-ahead prices are available</option>
+			</options>
+		</event>
 	</channel-type>
 
 </thing:thing-descriptions>

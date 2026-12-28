@@ -20,16 +20,31 @@
 				<label>API Key</label>
 				<description>API-Key from your local distributor</description>
 			</parameter>
+			<parameter name="cloudVendor" type="text" required="true">
+				<label>Cloud Vendor</label>
+				<description>Select the cloud used by your device, or "Custom" to configure API-URL and Customer ID
+					manually below.
+					The API Key is always required.</description>
+				<default>OJELECTRONICS</default>
+				<options>
+					<option value="OJELECTRONICS">OJ Electronics</option>
+					<option value="SWATT">SWATT</option>
+					<option value="SCHLUETER">Schlüter</option>
+					<option value="MICROTEMP">Microtemp</option>
+					<option value="CUSTOM">Custom</option>
+				</options>
+			</parameter>
 			<parameter name="apiUrl" type="text" required="true">
 				<label>API-URL</label>
-				<description>URL to cloud API-service and Socket-Notification.</description>
+				<description>URL to cloud API-service and Socket-Notification. Only used when Cloud Vendor is set to
+					"Custom".</description>
 				<context>url</context>
 				<advanced>true</advanced>
 				<default>https://OWD5-OJ001-App.ojelectronics.com</default>
 			</parameter>
 			<parameter name="customerId" type="integer" required="true">
 				<label>Customer ID</label>
-				<description>Customer ID</description>
+				<description>Customer ID. Only used when Cloud Vendor is set to "Custom".</description>
 				<advanced>true</advanced>
 				<default>1</default>
 			</parameter>
@@ -48,6 +63,7 @@
 		<label>OWD5/MWD5 Thermostat</label>
 		<description>OWD5/MWD5 Thermostat</description>
 		<category>RadiatorControl</category>
+		<semantic-equipment-tag>RadiatorControl</semantic-equipment-tag>
 		<channels>
 			<channel id="floorTemperature" typeId="floorTemperature"/>
 			<channel id="roomTemperature" typeId="roomTemperature"/>
@@ -67,6 +83,7 @@
 		</channels>
 		<properties>
 			<property name="vendor">OJ Electronics</property>
+			<property name="thingTypeVersion">1</property>
 		</properties>
 		<representation-property>serialNumber</representation-property>
 		<config-description>
@@ -80,6 +97,10 @@
 		<item-type>Number:Temperature</item-type>
 		<label>Floor Temperature</label>
 		<category>Temperature</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Temperature</property>
+		</tags>
 		<state pattern="%.1f %unit%" readOnly="true"/>
 	</channel-type>
 	<channel-type id="groupName">
@@ -100,12 +121,20 @@
 	<channel-type id="heating">
 		<item-type>Contact</item-type>
 		<label>Heating</label>
+		<tags>
+			<point>Status</point>
+			<property>Heating</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="roomTemperature">
 		<item-type>Number:Temperature</item-type>
 		<label>Room Temperature</label>
 		<category>Temperature</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Temperature</property>
+		</tags>
 		<state pattern="%.1f %unit%" readOnly="true"/>
 	</channel-type>
 	<channel-type id="thermostatName">
@@ -116,6 +145,10 @@
 	<channel-type id="regulationMode">
 		<item-type>String</item-type>
 		<label>Regulation Mode</label>
+		<tags>
+			<point>Control</point>
+			<property>Mode</property>
+		</tags>
 		<state>
 			<options>
 				<option value="auto">Auto</option>
@@ -132,6 +165,10 @@
 		<item-type>Number:Temperature</item-type>
 		<label>Comfort Set Point Temperature</label>
 		<category>Temperature</category>
+		<tags>
+			<point>Setpoint</point>
+			<property>Temperature</property>
+		</tags>
 		<state pattern="%.1f %unit%"/>
 	</channel-type>
 	<channel-type id="comfortEndTime">
@@ -146,19 +183,29 @@
 		<item-type>Number:Temperature</item-type>
 		<label>Manual Set Point Temperature</label>
 		<category>Temperature</category>
+		<tags>
+			<point>Setpoint</point>
+			<property>Temperature</property>
+		</tags>
 		<state pattern="%.1f %unit%"/>
 	</channel-type>
 	<channel-type id="vacationEnabled">
 		<item-type>Switch</item-type>
 		<label>Vacation Mode Enabled</label>
+		<tags>
+			<point>Status</point>
+			<property>Mode</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="vacationBeginDay">
-		<item-type>Switch</item-type>
+		<item-type>DateTime</item-type>
 		<label>Vacation Begin Day</label>
+		<description>Vacation start date</description>
 	</channel-type>
 	<channel-type id="vacationEndDay">
-		<item-type>Switch</item-type>
+		<item-type>DateTime</item-type>
 		<label>Vacation End Day</label>
+		<description>Vacation end date</description>
 	</channel-type>
 </thing:thing-descriptions>

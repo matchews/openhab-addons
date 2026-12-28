@@ -7,10 +7,18 @@
 	<channel-type id="ungroup">
 		<item-type>Switch</item-type>
 		<label>Group</label>
+		<tags>
+			<point>Switch</point>
+			<property>Mode</property>
+		</tags>
 	</channel-type>
 	<channel-type id="album">
 		<item-type>String</item-type>
 		<label>Album</label>
+		<tags>
+			<point>Status</point>
+			<property>Info</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="cover" advanced="true">
@@ -21,6 +29,14 @@
 	<channel-type id="buildGroup">
 		<item-type>Switch</item-type>
 		<label>Make Group</label>
+		<tags>
+			<point>Switch</point>
+			<property>Mode</property>
+		</tags>
+	</channel-type>
+	<channel-type id="chPlayer">
+		<item-type>Switch</item-type>
+		<label>Player</label>
 	</channel-type>
 	<channel-type id="playlists" advanced="true">
 		<item-type>String</item-type>
@@ -51,14 +67,22 @@
 		<label>Track Position</label>
 		<description>The current track position</description>
 		<category>Time</category>
-		<state readOnly="true" pattern="%d %unit%"/>
+		<tags>
+			<point>Status</point>
+			<property>Progress</property>
+		</tags>
+		<state readOnly="true" pattern="%1$tT"/>
 	</channel-type>
 	<channel-type id="duration" advanced="true">
 		<item-type>Number:Time</item-type>
 		<label>Track Duration</label>
 		<description>The overall duration of the track</description>
 		<category>Time</category>
-		<state readOnly="true" pattern="%d %unit%"/>
+		<tags>
+			<point>Status</point>
+			<property>Duration</property>
+		</tags>
+		<state readOnly="true" pattern="%1$tT"/>
 	</channel-type>
 	<channel-type id="rawCommand" advanced="true">
 		<item-type>String</item-type>
@@ -75,6 +99,10 @@
 		<item-type>String</item-type>
 		<label>Station</label>
 		<description>The name of the station currently played</description>
+		<tags>
+			<point>Status</point>
+			<property>Channel</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 	<channel-type id="playUrl" advanced="true">

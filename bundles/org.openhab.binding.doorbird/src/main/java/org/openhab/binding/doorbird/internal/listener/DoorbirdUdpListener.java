@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -22,6 +22,7 @@ import java.util.Arrays;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.binding.doorbird.internal.DoorbirdBindingConstants;
 import org.openhab.binding.doorbird.internal.api.DoorbirdSession;
 import org.openhab.binding.doorbird.internal.handler.DoorbellHandler;
 import org.slf4j.Logger;
@@ -51,13 +52,14 @@ public class DoorbirdUdpListener extends Thread {
     private final DoorbellHandler thingHandler;
 
     // UDP socket used to receive status events from doorbell
-    private @Nullable DatagramSocket socket;
+    private volatile @Nullable DatagramSocket socket;
 
     private byte @Nullable [] lastData;
     private int lastDataLength;
     private long lastDataTime;
 
     public DoorbirdUdpListener(DoorbellHandler thingHandler) {
+        super(String.format("OH-binding-%s-%s", DoorbirdBindingConstants.BINDING_ID, "UdpListener"));
         this.thingHandler = thingHandler;
     }
 
@@ -91,15 +93,20 @@ public class DoorbirdUdpListener extends Thread {
         }
 
         DatagramPacket packet = new DatagramPacket(new byte[BUFFER_SIZE], BUFFER_SIZE);
-        while (socket != null) {
+        while (true) {
+            DatagramSocket socket = this.socket;
+            if (socket == null) {
+                break;
+            }
             try {
                 socket.receive(packet);
                 processPacket(packet);
             } catch (SocketTimeoutException e) {
                 // Nothing to do on socket timeout
             } catch (IOException e) {
-                logger.debug("Listener got IOException waiting for datagram: {}", e.getMessage());
-                socket = null;
+                logger.debug("Listener got IOException waiting for datagram: {}", e.getMessage(), e);
+                socket.close();
+                this.socket = null;
             }
         }
         logger.debug("Listener exiting");

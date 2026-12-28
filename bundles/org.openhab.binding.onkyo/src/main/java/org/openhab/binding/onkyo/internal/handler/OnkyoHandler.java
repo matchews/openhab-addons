@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -189,6 +189,13 @@ public class OnkyoHandler extends OnkyoUpnpHandler implements OnkyoEventListener
                     sendCommand(EiscpCommand.LISTEN_MODE_SET, command);
                 } else if (command.equals(RefreshType.REFRESH)) {
                     sendCommand(EiscpCommand.LISTEN_MODE_QUERY);
+                }
+                break;
+            case CHANNEL_AUDYSSEYEQ:
+                if (command instanceof DecimalType) {
+                    sendCommand(EiscpCommand.AUDYSSEYEQ_SET, command);
+                } else if (command.equals(RefreshType.REFRESH)) {
+                    sendCommand(EiscpCommand.AUDYSSEYEQ_QUERY);
                 }
                 break;
 
@@ -419,6 +426,10 @@ public class OnkyoHandler extends OnkyoUpnpHandler implements OnkyoEventListener
                     updateState(CHANNEL_LISTENMODE,
                             convertDeviceValueToOpenHabState(data.getValue(), DecimalType.class));
                     break;
+                case AUDYSSEYEQ:
+                    updateState(CHANNEL_AUDYSSEYEQ,
+                            convertDeviceValueToOpenHabState(data.getValue(), DecimalType.class));
+                    break;
 
                 /*
                  * ZONE 2
@@ -540,14 +551,14 @@ public class OnkyoHandler extends OnkyoUpnpHandler implements OnkyoEventListener
                 populateInputs(selectableInputs);
             }
         } catch (ParserConfigurationException | SAXException | IOException e) {
-            logger.debug("Error occured during Info XML parsing.", e);
+            logger.debug("Error occurred during Info XML parsing.", e);
         }
     }
 
     @Override
     public void connectionError(String ip, String errorMsg) {
         logger.debug("Connection error occurred to Onkyo Receiver @{}", ip);
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, errorMsg);
+        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, errorMsg);
     }
 
     private State convertDeviceValueToOpenHabState(String data, Class<?> classToConvert) {
@@ -826,6 +837,7 @@ public class OnkyoHandler extends OnkyoUpnpHandler implements OnkyoEventListener
             sendCommand(EiscpCommand.INFO_QUERY);
             sendCommand(EiscpCommand.AUDIOINFO_QUERY);
             sendCommand(EiscpCommand.VIDEOINFO_QUERY);
+            sendCommand(EiscpCommand.AUDYSSEYEQ_QUERY);
 
             if (isChannelAvailable(CHANNEL_POWERZONE2)) {
                 sendCommand(EiscpCommand.ZONE2_POWER_QUERY);

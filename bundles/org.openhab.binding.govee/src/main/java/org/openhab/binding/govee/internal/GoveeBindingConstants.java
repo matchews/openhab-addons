@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -24,14 +24,15 @@ import org.openhab.core.thing.ThingTypeUID;
 @NonNullByDefault
 public class GoveeBindingConstants {
 
-    // Thing properties
-    public static final String MAC_ADDRESS = "macAddress";
+    // Thing configuration and properties
+    public static final String DEVICE_ID = "deviceId";
+    public static final String LEGACY_DEVICE_ID = "macAddress";
     public static final String IP_ADDRESS = "hostname";
     public static final String DEVICE_TYPE = "deviceType";
     public static final String PRODUCT_NAME = "productName";
     public static final String HW_VERSION = "wifiHardwareVersion";
     public static final String SW_VERSION = "wifiSoftwareVersion";
-    private static final String BINDING_ID = "govee";
+    public static final String BINDING_ID = "govee";
 
     // List of all Thing Type UIDs
     public static final ThingTypeUID THING_TYPE_LIGHT = new ThingTypeUID(BINDING_ID, "govee-light");
@@ -44,4 +45,7 @@ public class GoveeBindingConstants {
     // Limit values of channels
     public static final Double COLOR_TEMPERATURE_MIN_VALUE = 2000.0;
     public static final Double COLOR_TEMPERATURE_MAX_VALUE = 9000.0;
+
+    public static final String PROPERTY_COLOR_TEMPERATURE_MIN = "minKelvin";
+    public static final String PROPERTY_COLOR_TEMPERATURE_MAX = "maxKelvin";
 }

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -40,19 +40,18 @@ import org.openhab.core.util.ColorUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import tuwien.auto.calimero.KNXException;
-import tuwien.auto.calimero.dptxlator.DPT;
-import tuwien.auto.calimero.dptxlator.DPTXlator;
-import tuwien.auto.calimero.dptxlator.DPTXlator1BitControlled;
-import tuwien.auto.calimero.dptxlator.DPTXlator2ByteFloat;
-import tuwien.auto.calimero.dptxlator.DPTXlator2ByteUnsigned;
-import tuwien.auto.calimero.dptxlator.DPTXlator3BitControlled;
-import tuwien.auto.calimero.dptxlator.DPTXlator4ByteFloat;
-import tuwien.auto.calimero.dptxlator.DPTXlatorBoolean;
-import tuwien.auto.calimero.dptxlator.DPTXlatorDate;
-import tuwien.auto.calimero.dptxlator.DPTXlatorDateTime;
-import tuwien.auto.calimero.dptxlator.DPTXlatorTime;
-import tuwien.auto.calimero.dptxlator.TranslatorTypes;
+import io.calimero.KNXException;
+import io.calimero.dptxlator.DPT;
+import io.calimero.dptxlator.DPTXlator;
+import io.calimero.dptxlator.DPTXlator1BitControlled;
+import io.calimero.dptxlator.DPTXlator2ByteFloat;
+import io.calimero.dptxlator.DPTXlator3BitControlled;
+import io.calimero.dptxlator.DPTXlator4ByteFloat;
+import io.calimero.dptxlator.DPTXlatorBoolean;
+import io.calimero.dptxlator.DPTXlatorDate;
+import io.calimero.dptxlator.DPTXlatorDateTime;
+import io.calimero.dptxlator.DPTXlatorTime;
+import io.calimero.dptxlator.TranslatorTypes;
 
 /**
  * This class encodes openHAB data types to strings for sending via Calimero
@@ -106,8 +105,10 @@ public class ValueEncoder {
             } else if (value instanceof StopMoveType) {
                 return StopMoveType.STOP == value ? dpt.getLowerValue() : dpt.getUpperValue();
             } else if (value instanceof PercentType type) {
-                int intValue = type.intValue();
-                return "251.600".equals(dptId) ? String.format("- - - %d %%", intValue) : String.valueOf(intValue);
+                if ("251.600".equals(dptId)) {
+                    return String.format("- - - %,.1f %%", type.doubleValue());
+                }
+                return type.toBigDecimal().stripTrailingZeros().toPlainString();
             } else if (value instanceof DecimalType || value instanceof QuantityType<?>) {
                 return handleNumericTypes(dptId, mainNumber, dpt, value);
             } else if (value instanceof StringType) {
@@ -166,8 +167,9 @@ public class ValueEncoder {
                 return "r:" + hue + " g:" + convertPercentToByte(hsb.getSaturation()) + " b:"
                         + convertPercentToByte(hsb.getBrightness());
             case "242.600":
-                double[] xyY = ColorUtil.hsbToXY(hsb);
-                return String.format("(%,.4f %,.4f) %,.1f %%", xyY[0], xyY[1], xyY[2] * 100.0);
+                // xy from the color at full brightness, Y is the brightness itself, see ValueDecoder
+                double[] xy = ColorUtil.hsbToXY(new HSBType(hsb.getHue(), hsb.getSaturation(), PercentType.HUNDRED));
+                return String.format("(%,.4f %,.4f) %,.1f %%", xy[0], xy[1], hsb.getBrightness().doubleValue());
             case "251.600":
                 PercentType[] rgbw = ColorUtil.hsbToRgbPercent(hsb);
                 return String.format("%,.1f %,.1f %,.1f - %%", rgbw[0].doubleValue(), rgbw[1].doubleValue(),
@@ -199,14 +201,14 @@ public class ValueEncoder {
             if (DPTXlator2ByteFloat.DPT_TEMPERATURE_DIFFERENCE.getID().equals(dptId)
                     || DPTXlator2ByteFloat.DPT_TEMPERATURE_GRADIENT.getID().equals(dptId)
                     || DPTXlator2ByteFloat.DPT_KELVIN_PER_PERCENT.getID().equals(dptId)) {
-                // match unicode character or °C
+                // match Unicode character or °C
                 if (value.toString().contains(SIUnits.CELSIUS.getSymbol()) || value.toString().contains("°C")) {
                     if (unit != null) {
                         unit = unit.replace("K", "°C");
                     }
                 } else if (value.toString().contains("°F")) {
-                    // an new approach to handle temperature differences was introduced to core
-                    // after 4.0, stripping the unit and and creating a new QuantityType works
+                    // A new approach to handle temperature differences was introduced to core
+                    // after 4.0, stripping the unit and creating a new QuantityType works
                     // both with core release 4.0 and current snapshot
                     boolean perPercent = value.toString().contains("/%");
                     value = new QuantityType<>(((QuantityType<?>) value).doubleValue() * 5.0 / 9.0, Units.KELVIN);
@@ -229,7 +231,14 @@ public class ValueEncoder {
             }
 
             if (unit != null) {
-                QuantityType<?> converted = ((QuantityType<?>) value).toUnit(unit);
+                QuantityType<?> converted = null;
+                if ("K".equals(unit) || "°C".equals(unit)) {
+                    // workaround for color temperatures given in MIRED, required as long as toUnit does
+                    // not convert MIRED to Kelvin
+                    converted = ((QuantityType<?>) value).toInvertibleUnit(unit);
+                } else {
+                    converted = ((QuantityType<?>) value).toUnit(unit);
+                }
                 if (converted == null) {
                     LOGGER.warn("Could not convert {} to unit {}, stripping unit only. Check your configuration.",
                             value, unit);
@@ -249,24 +258,12 @@ public class ValueEncoder {
                 return bigDecimal.stripTrailingZeros().toPlainString();
             case "2":
                 DPT valueDPT = ((DPTXlator1BitControlled.DPT1BitControlled) dpt).getValueDPT();
-                switch (bigDecimal.intValue()) {
-                    case 0:
-                        return "0 " + valueDPT.getLowerValue();
-                    case 1:
-                        return "0 " + valueDPT.getUpperValue();
-                    case 2:
-                        return "1 " + valueDPT.getLowerValue();
-                    default:
-                        return "1 " + valueDPT.getUpperValue();
-                }
-            case "7":
-                if (DPTXlator2ByteUnsigned.DPT_TIMEPERIOD_10.getID().equals(dptId)
-                        || DPTXlator2ByteUnsigned.DPT_TIMEPERIOD_100.getID().equals(dptId)) {
-                    return bigDecimal.divide(BigDecimal.valueOf(1000)).stripTrailingZeros().toPlainString().replace('.',
-                            ((DecimalFormat) DecimalFormat.getInstance()).getDecimalFormatSymbols()
-                                    .getDecimalSeparator());
-                }
-                return bigDecimal.stripTrailingZeros().toPlainString();
+                return switch (bigDecimal.intValue()) {
+                    case 0 -> "0 " + valueDPT.getLowerValue();
+                    case 1 -> "0 " + valueDPT.getUpperValue();
+                    case 2 -> "1 " + valueDPT.getLowerValue();
+                    default -> "1 " + valueDPT.getUpperValue();
+                };
             case "18":
                 int intVal = bigDecimal.intValue();
                 if (intVal > 63) {
@@ -290,7 +287,7 @@ public class ValueEncoder {
     /**
      * convert 0...100% to 1 byte 0..255
      *
-     * @param percent
+     * @param percent percentage 0..1
      * @return int 0..255
      */
     private static int convertPercentToByte(PercentType percent) {

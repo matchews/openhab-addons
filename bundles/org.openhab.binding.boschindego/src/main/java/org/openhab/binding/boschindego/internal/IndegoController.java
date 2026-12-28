@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -20,12 +20,12 @@ import java.util.concurrent.TimeoutException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
 import org.eclipse.jetty.client.HttpResponseException;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.api.Response;
-import org.eclipse.jetty.client.util.StringContentProvider;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.Response;
+import org.eclipse.jetty.client.StringRequestContent;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
@@ -39,7 +39,6 @@ import org.openhab.binding.boschindego.internal.exceptions.IndegoInvalidCommandE
 import org.openhab.binding.boschindego.internal.exceptions.IndegoInvalidResponseException;
 import org.openhab.binding.boschindego.internal.exceptions.IndegoTimeoutException;
 import org.openhab.core.library.types.RawType;
-import org.osgi.framework.FrameworkUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -75,7 +74,7 @@ public class IndegoController {
     public IndegoController(HttpClient httpClient, AuthorizationProvider authorizationProvider) {
         this.httpClient = httpClient;
         this.authorizationProvider = authorizationProvider;
-        userAgent = "openHAB/" + FrameworkUtil.getBundle(this.getClass()).getVersion().toString();
+        userAgent = "Indego-Connect_4.0.3.12955";
     }
 
     /**
@@ -118,8 +117,9 @@ public class IndegoController {
             throws IndegoAuthenticationException, IndegoTimeoutException, IndegoException {
         int status = 0;
         try {
-            Request request = httpClient.newRequest(BASE_URL + path).method(HttpMethod.GET)
-                    .header(HttpHeader.AUTHORIZATION, authorizationProvider.getAuthorizationHeader()).agent(userAgent);
+            final String authHeader = authorizationProvider.getAuthorizationHeader();
+            Request request = httpClient.newRequest(BASE_URL + path).method(HttpMethod.GET).agent(userAgent);
+            request.headers(headers -> headers.put(HttpHeader.AUTHORIZATION, authHeader));
             if (logger.isTraceEnabled()) {
                 logger.trace("GET request for {}", BASE_URL + path);
             }
@@ -157,8 +157,7 @@ public class IndegoController {
         } catch (TimeoutException e) {
             throw new IndegoException(e);
         } catch (ExecutionException e) {
-            Throwable cause = e.getCause();
-            if (cause != null && cause instanceof HttpResponseException httpResponseException) {
+            if (e.getCause() instanceof HttpResponseException httpResponseException) {
                 Response response = httpResponseException.getResponse();
                 if (response.getStatus() == HttpStatus.UNAUTHORIZED_401) {
                     /*
@@ -184,8 +183,9 @@ public class IndegoController {
     protected RawType getRawRequest(String path) throws IndegoAuthenticationException, IndegoException {
         int status = 0;
         try {
-            Request request = httpClient.newRequest(BASE_URL + path).method(HttpMethod.GET)
-                    .header(HttpHeader.AUTHORIZATION, authorizationProvider.getAuthorizationHeader()).agent(userAgent);
+            final String authHeader = authorizationProvider.getAuthorizationHeader();
+            Request request = httpClient.newRequest(BASE_URL + path).method(HttpMethod.GET).agent(userAgent);
+            request.headers(headers -> headers.put(HttpHeader.AUTHORIZATION, authHeader));
             if (logger.isTraceEnabled()) {
                 logger.trace("GET request for {}", BASE_URL + path);
             }
@@ -217,8 +217,7 @@ public class IndegoController {
         } catch (TimeoutException e) {
             throw new IndegoException(e);
         } catch (ExecutionException e) {
-            Throwable cause = e.getCause();
-            if (cause != null && cause instanceof HttpResponseException httpResponseException) {
+            if (e.getCause() instanceof HttpResponseException httpResponseException) {
                 Response response = httpResponseException.getResponse();
                 if (response.getStatus() == HttpStatus.UNAUTHORIZED_401) {
                     /*
@@ -271,12 +270,15 @@ public class IndegoController {
     protected void putPostRequest(HttpMethod method, String path, @Nullable Object requestDto)
             throws IndegoAuthenticationException, IndegoException {
         try {
-            Request request = httpClient.newRequest(BASE_URL + path).method(method)
-                    .header(HttpHeader.AUTHORIZATION, authorizationProvider.getAuthorizationHeader())
-                    .header(HttpHeader.CONTENT_TYPE, CONTENT_TYPE_HEADER).agent(userAgent);
+            final String authHeader = authorizationProvider.getAuthorizationHeader();
+            Request request = httpClient.newRequest(BASE_URL + path).method(method).agent(userAgent)
+                    .headers(headers -> {
+                        headers.put(HttpHeader.AUTHORIZATION, authHeader);
+                        headers.put(HttpHeader.CONTENT_TYPE, CONTENT_TYPE_HEADER);
+                    });
             if (requestDto != null) {
                 String payload = gson.toJson(requestDto);
-                request.content(new StringContentProvider(payload));
+                request.body(new StringRequestContent(payload));
                 if (logger.isTraceEnabled()) {
                     logger.trace("{} request for {} with payload '{}'", method, BASE_URL + path, payload);
                 }
@@ -316,8 +318,7 @@ public class IndegoController {
         } catch (TimeoutException e) {
             throw new IndegoException(e);
         } catch (ExecutionException e) {
-            Throwable cause = e.getCause();
-            if (cause != null && cause instanceof HttpResponseException httpResponseException) {
+            if (e.getCause() instanceof HttpResponseException httpResponseException) {
                 Response response = httpResponseException.getResponse();
                 if (response.getStatus() == HttpStatus.UNAUTHORIZED_401) {
                     /*

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -51,7 +51,6 @@ public class A5_38_08_Dimming extends _4BSMessage {
     static final byte SWITCH_100_PERCENT = 0x64;
 
     public A5_38_08_Dimming() {
-        super();
     }
 
     public A5_38_08_Dimming(ERP1Message packet) {
@@ -82,7 +81,7 @@ public class A5_38_08_Dimming extends _4BSMessage {
                     byte storeByte = ZERO; // "Store final value" (standard) vs. "block value" (Eltako)
 
                     if (!c.eltakoDimmer) {
-                        dimmValue *= 2.55; // 0-100% = 0-255
+                        dimmValue = (byte) (dimmValue * 2.55); // 0-100% = 0-255
 
                         if (c.storeValue) {
                             storeByte = 0x02; // set DB0.1

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -24,7 +24,6 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -39,6 +38,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import javax.measure.quantity.Acceleration;
@@ -64,7 +64,7 @@ import org.mockito.quality.Strictness;
 import org.openhab.binding.mqtt.discovery.MQTTTopicDiscoveryService;
 import org.openhab.binding.mqtt.ruuvigateway.internal.RuuviGatewayBindingConstants;
 import org.openhab.binding.mqtt.ruuvigateway.internal.discovery.RuuviGatewayDiscoveryService;
-import org.openhab.binding.mqtt.ruuvigateway.internal.handler.RuuviTagHandler;
+import org.openhab.binding.mqtt.ruuvigateway.internal.handler.RuuviHandler;
 import org.openhab.core.config.core.Configuration;
 import org.openhab.core.i18n.UnitProvider;
 import org.openhab.core.io.transport.mqtt.MqttBrokerConnection;
@@ -171,9 +171,14 @@ public class RuuviGatewayTest extends MqttOSGiTest {
         Bridge bridge = BridgeBuilder.create(new ThingTypeUID("mqtt", "broker"), "mybroker").withLabel("MQTT Broker")
                 .withConfiguration(configuration).build();
         thingProvider.add(bridge);
+        things.add(bridge);
         waitForAssert(() -> assertNotNull(bridge.getHandler()));
         assertNotNull(bridge.getConfiguration());
-        things.add(bridge);
+        // Wait until the broker bridge is really connected before any Ruuvi things are created. A Ruuvi thing that
+        // is initialized while the bridge is not ONLINE immediately reports OFFLINE (BRIDGE_OFFLINE) or
+        // OFFLINE (COMMUNICATION_ERROR), which would show up as an extra, unexpected thing status update in the
+        // assertions of the tests.
+        waitForAssert(() -> assertEquals(ThingStatus.ONLINE, bridge.getStatus(), bridge.getStatusInfo().toString()));
         return bridge;
     }
 
@@ -193,11 +198,18 @@ public class RuuviGatewayTest extends MqttOSGiTest {
             thingBuilder.withChannel(ChannelBuilder.create(new ChannelUID(thingUID, channelId)).build());
         });
 
+        /*
+         * Since we now have an 'upgrade/instructions.xml' file the {@link ManagedThingProvider} is now obliged to apply
+         * those instructions to this test thing. And if the test thing is undergoing such an upgrade, the tests beyond
+         * this line will fail. So we add a 'thingTypeVersion' property to prevent such update process.
+         */
+        thingBuilder.withProperty("thingTypeVersion", "1");
+
         Thing thing = thingBuilder.build();
         thingProvider.add(thing);
+        things.add(thing);
         waitForAssert(() -> assertNotNull(thing.getHandler()));
         assertNotNull(thing.getConfiguration());
-        things.add(thing);
         return thing;
     }
 
@@ -218,10 +230,10 @@ public class RuuviGatewayTest extends MqttOSGiTest {
     private void callInternalHeartbeat(Thing ruuviThing) {
         ThingHandler handler = ruuviThing.getHandler();
         Objects.requireNonNull(handler);
-        assertInstanceOf(RuuviTagHandler.class, handler);
-        RuuviTagHandler ruuviHandler = (RuuviTagHandler) handler;
+        assertInstanceOf(RuuviHandler.class, handler);
+        RuuviHandler ruuviHandler = (RuuviHandler) handler;
         try {
-            Method heartbeatMethod = RuuviTagHandler.class.getDeclaredMethod("heartbeat");
+            Method heartbeatMethod = RuuviHandler.class.getDeclaredMethod("heartbeat");
             Objects.requireNonNull(heartbeatMethod);
             heartbeatMethod.setAccessible(true);
             heartbeatMethod.invoke(ruuviHandler);
@@ -278,17 +290,41 @@ public class RuuviGatewayTest extends MqttOSGiTest {
     @Override
     @AfterEach
     public void afterEach() throws Exception {
-        if (mqttConnection != null) {
-            mqttConnection.removeConnectionObserver(failIfChange);
-            mqttConnection.stop().get(5, TimeUnit.SECONDS);
+        try {
+            unregisterService(statusSubscriber);
+            removeThings();
+        } finally {
+            try {
+                if (mqttConnection != null) {
+                    mqttConnection.removeConnectionObserver(failIfChange);
+                    mqttConnection.stop().get(5, TimeUnit.SECONDS);
+                }
+            } finally {
+                try {
+                    if (scheduler != null) {
+                        scheduler.shutdownNow();
+                    }
+                } finally {
+                    super.afterEach();
+                }
+            }
         }
-        things.stream().map(thing -> thingProvider.remove(thing.getUID()));
-        unregisterService(statusSubscriber);
+    }
 
-        if (scheduler != null) {
-            scheduler.shutdownNow();
-        }
-        super.afterEach();
+    /**
+     * Remove the things created by the test and wait until their handlers have been disposed.
+     *
+     * This is done while the MQTT broker is still running. Without the explicit removal the things are removed only
+     * later on, when {@link org.openhab.core.test.java.JavaOSGiTest} unregisters the volatile storage service, i.e.
+     * after the broker has already been stopped. The broker connection of such a late disposed bridge handler keeps
+     * on reconnecting in the background and leaks into the next test.
+     */
+    private void removeThings() {
+        // Remove the ruuvi things first, so that their handlers are disposed before the bridge handler
+        things.stream().filter(thing -> !(thing instanceof Bridge)).map(Thing::getUID).forEach(thingProvider::remove);
+        things.stream().filter(Bridge.class::isInstance).map(Thing::getUID).forEach(thingProvider::remove);
+        waitForAssert(() -> things.forEach(thing -> assertNull(thing.getHandler(), thing.getUID().getAsString())));
+        things.clear();
     }
 
     @Test
@@ -299,25 +335,44 @@ public class RuuviGatewayTest extends MqttOSGiTest {
                 "Connection " + mqttConnection.getClientId() + " not retrieving all topics ");
     }
 
+    @Test
+    public void unsubscribeAllCompletesNormally() throws Exception {
+        String topic = BASE_TOPIC_RUUVI + "/mygwid/DE:AD:BE:EF:AA:01";
+        Thing ruuviThing = createRuuviThing("mygwid", topic, null);
+        waitForAssert(() -> assertEquals(ThingStatus.ONLINE, ruuviThing.getStatus()));
+
+        RuuviHandler handler = assertInstanceOf(RuuviHandler.class, ruuviThing.getHandler());
+        handler.unsubscribeAll().get(5, TimeUnit.SECONDS);
+    }
+
+    /**
+     * Describe all status updates received so far. Since the tests assert the status updates by their index, the
+     * whole sequence is needed to make sense of a failed assertion. For example an unexpected
+     * OFFLINE (BRIDGE_OFFLINE) update in the sequence tells that the MQTT broker connection of the bridge was
+     * disturbed during the test.
+     */
+    private Supplier<@Nullable String> describeStatusUpdates(List<ThingStatusInfo> statusUpdates, int index) {
+        return () -> String.format("Unexpected thing status update at index %d. Status updates received: %s", index,
+                statusUpdates.stream().map(ThingStatusInfo::toString).collect(Collectors.joining(", ", "[", "]")));
+    }
+
     private void assertThingStatus(List<ThingStatusInfo> statusUpdates, int index, ThingStatus status,
             @Nullable ThingStatusDetail detail, @Nullable String description) {
-        assertTrue(statusUpdates.size() > index,
-                String.format("Not enough status updates. Expected %d, but only had %d. Status updates received: %s",
-                        index + 1, statusUpdates.size(),
-                        statusUpdates.stream().map(ThingStatusInfo::getStatus).collect(Collectors.toList())));
-        assertEquals(status, statusUpdates.get(index).getStatus(), statusUpdates.get(index).toString());
-        assertEquals(detail, statusUpdates.get(index).getStatusDetail(), statusUpdates.get(index).toString());
-        assertEquals(description, statusUpdates.get(index).getDescription(), statusUpdates.get(index).toString());
+        Supplier<@Nullable String> message = describeStatusUpdates(statusUpdates, index);
+        assertTrue(statusUpdates.size() > index, message);
+        assertEquals(status, statusUpdates.get(index).getStatus(), message);
+        assertEquals(detail, statusUpdates.get(index).getStatusDetail(), message);
+        assertEquals(description, statusUpdates.get(index).getDescription(), message);
     }
 
     @SuppressWarnings("null")
     private void assertThingStatusWithDescriptionPattern(List<ThingStatusInfo> statusUpdates, int index,
             ThingStatus status, ThingStatusDetail detail, String descriptionPattern) {
-        assertTrue(statusUpdates.size() > index, "assert " + statusUpdates.size() + " > " + index + " failed");
-        assertEquals(status, statusUpdates.get(index).getStatus(), statusUpdates.get(index).toString());
-        assertEquals(detail, statusUpdates.get(index).getStatusDetail(), statusUpdates.get(index).toString());
-        assertTrue(statusUpdates.get(index).getDescription().matches(descriptionPattern),
-                statusUpdates.get(index).toString());
+        Supplier<@Nullable String> message = describeStatusUpdates(statusUpdates, index);
+        assertTrue(statusUpdates.size() > index, message);
+        assertEquals(status, statusUpdates.get(index).getStatus(), message);
+        assertEquals(detail, statusUpdates.get(index).getStatusDetail(), message);
+        assertTrue(statusUpdates.get(index).getDescription().matches(descriptionPattern), message);
     }
 
     private void assertThingStatus(List<ThingStatusInfo> statusUpdates, int index, ThingStatus status) {
@@ -353,8 +408,8 @@ public class RuuviGatewayTest extends MqttOSGiTest {
 
         assertEquals(new QuantityType<>(new BigDecimal(rssiDecibelMilliwatts), Units.DECIBEL_MILLIWATTS),
                 channelStateGetter.apply(CHANNEL_ID_RSSI));
-        assertEquals(new DateTimeType(ts.atZone(ZoneId.of("UTC"))), channelStateGetter.apply(CHANNEL_ID_TS));
-        assertEquals(new DateTimeType(gwts.atZone(ZoneId.of("UTC"))), channelStateGetter.apply(CHANNEL_ID_GWTS));
+        assertEquals(new DateTimeType(ts), channelStateGetter.apply(CHANNEL_ID_TS));
+        assertEquals(new DateTimeType(gwts), channelStateGetter.apply(CHANNEL_ID_GWTS));
         assertEquals(new StringType(gwMac), channelStateGetter.apply(CHANNEL_ID_GWMAC));
     }
 

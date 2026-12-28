@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -38,4 +38,9 @@ public class TPLinkSmartHomeConfiguration {
      * Transition period of light bulb state changes in seconds.
      */
     public int transitionPeriod;
+
+    /**
+     * UID of the TP-Link account Thing whose credentials are used to connect with KLAP.
+     */
+    public String account;
 }

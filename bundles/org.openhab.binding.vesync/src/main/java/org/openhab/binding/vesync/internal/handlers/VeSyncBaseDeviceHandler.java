@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -13,30 +13,33 @@
 package org.openhab.binding.vesync.internal.handlers;
 
 import static org.openhab.binding.vesync.internal.VeSyncConstants.*;
-import static org.openhab.binding.vesync.internal.dto.requests.VeSyncProtocolConstants.V2_BYPASS_ENDPOINT;
+import static org.openhab.binding.vesync.internal.dto.requests.ProtocolConstants.V2_BYPASS_ENDPOINT;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Collectors;
-
-import javax.validation.constraints.NotNull;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.vesync.internal.VeSyncBridgeConfiguration;
 import org.openhab.binding.vesync.internal.VeSyncDeviceConfiguration;
-import org.openhab.binding.vesync.internal.dto.requests.VeSyncAuthenticatedRequest;
-import org.openhab.binding.vesync.internal.dto.requests.VeSyncRequestManagedDeviceBypassV2;
-import org.openhab.binding.vesync.internal.dto.responses.VeSyncManagedDeviceBase;
+import org.openhab.binding.vesync.internal.dto.requests.login.AuthenticatedReq;
+import org.openhab.binding.vesync.internal.dto.requests.v2.EmptyPayload;
+import org.openhab.binding.vesync.internal.dto.requests.v2.rev2.ManagedDeviceBypassReq;
+import org.openhab.binding.vesync.internal.dto.responses.management.DeviceInfo;
 import org.openhab.binding.vesync.internal.exceptions.AuthenticationException;
 import org.openhab.binding.vesync.internal.exceptions.DeviceUnknownException;
 import org.openhab.core.cache.ExpiringCache;
+import org.openhab.core.i18n.LocaleProvider;
+import org.openhab.core.i18n.TranslationProvider;
 import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.Channel;
 import org.openhab.core.thing.ChannelUID;
@@ -47,8 +50,14 @@ import org.openhab.core.thing.binding.BaseThingHandler;
 import org.openhab.core.thing.binding.BridgeHandler;
 import org.openhab.core.thing.binding.ThingHandler;
 import org.openhab.core.thing.binding.builder.ThingBuilder;
+import org.openhab.core.types.State;
+import org.osgi.framework.Bundle;
+import org.osgi.framework.FrameworkUtil;
+import org.osgi.service.component.annotations.Reference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import jakarta.validation.constraints.NotNull;
 
 /**
  * The {@link VeSyncBaseDeviceHandler} is responsible for handling commands, which are
@@ -88,8 +97,23 @@ public abstract class VeSyncBaseDeviceHandler extends BaseThingHandler {
     @Nullable
     ScheduledFuture<?> readbackPollTask = null;
 
-    public VeSyncBaseDeviceHandler(Thing thing) {
+    private final TranslationProvider translationProvider;
+    private final LocaleProvider localeProvider;
+    private final Bundle bundle;
+
+    private String deviceId = "";
+
+    public VeSyncBaseDeviceHandler(Thing thing, @Reference TranslationProvider translationProvider,
+            @Reference LocaleProvider localeProvider) {
         super(thing);
+        this.translationProvider = translationProvider;
+        this.localeProvider = localeProvider;
+        this.bundle = FrameworkUtil.getBundle(getClass());
+    }
+
+    public String getLocalizedText(String key, @Nullable Object @Nullable... arguments) {
+        String result = translationProvider.getText(bundle, key, key, localeProvider.getLocale(), arguments);
+        return Objects.nonNull(result) ? result : key;
     }
 
     protected @Nullable Channel findChannelById(final String channelGroupId) {
@@ -150,13 +174,8 @@ public abstract class VeSyncBaseDeviceHandler extends BaseThingHandler {
         BridgeHandler bridgeHandler = getBridgeHandler();
         if (bridgeHandler instanceof VeSyncBridgeHandler veSyncBridgeHandler) {
             @Nullable
-            VeSyncManagedDeviceBase metadata = veSyncBridgeHandler.api.getMacLookupMap().get(deviceLookupKey);
-
-            if (metadata == null) {
-                return false;
-            }
-
-            return ("online".equals(metadata.connectionStatus));
+            DeviceInfo metadata = veSyncBridgeHandler.api.getMacLookupMap().get(deviceLookupKey);
+            return metadata != null && "online".equals(metadata.connectionStatus);
         }
         return false;
     }
@@ -167,13 +186,15 @@ public abstract class VeSyncBaseDeviceHandler extends BaseThingHandler {
         BridgeHandler bridgeHandler = getBridgeHandler();
         if (bridgeHandler instanceof VeSyncBridgeHandler veSyncBridgeHandler) {
             @Nullable
-            VeSyncManagedDeviceBase metadata = veSyncBridgeHandler.api.getMacLookupMap().get(deviceLookupKey);
+            DeviceInfo metadata = veSyncBridgeHandler.api.getMacLookupMap().get(deviceLookupKey);
 
             if (metadata == null) {
                 return;
             }
 
-            newProps = getMetadataProperities(metadata);
+            newProps = getMetadataProperties(metadata);
+
+            deviceId = metadata.getUuid();
 
             // Refresh the device -> protocol mapping
             deviceLookupKey = getValidatedIdString();
@@ -189,8 +210,7 @@ public abstract class VeSyncBaseDeviceHandler extends BaseThingHandler {
             this.updateProperties(newProps);
             removeChannels();
             if (!isDeviceSupported()) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                        "Device Model or Type not supported by this thing");
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Device Model or Type not supported by this thing");
             }
         }
     }
@@ -225,7 +245,7 @@ public abstract class VeSyncBaseDeviceHandler extends BaseThingHandler {
      * @param metadata - the meta-data of a device
      * @return - Map of common props
      */
-    public Map<String, String> getMetadataProperities(final @Nullable VeSyncManagedDeviceBase metadata) {
+    public Map<String, String> getMetadataProperties(final @Nullable DeviceInfo metadata) {
         if (metadata == null) {
             return Map.of();
         }
@@ -276,8 +296,8 @@ public abstract class VeSyncBaseDeviceHandler extends BaseThingHandler {
             if (configMac != null) {
                 logger.debug("Searching for device mac id : {}", configMac);
                 @Nullable
-                VeSyncManagedDeviceBase metadata = vesyncBridgeHandler.api.getMacLookupMap()
-                        .get(configMac.toLowerCase());
+                DeviceInfo metadata = vesyncBridgeHandler.api.getMacLookupMap()
+                        .get(configMac.toLowerCase(Locale.ENGLISH));
 
                 if (metadata != null && metadata.macId != null) {
                     return metadata.macId;
@@ -315,9 +335,14 @@ public abstract class VeSyncBaseDeviceHandler extends BaseThingHandler {
 
     private void intializeDeviceForUse() {
         // Sanity check basic setup
-        final VeSyncBridgeHandler bridge = (VeSyncBridgeHandler) getBridgeHandler();
+        Bridge bridgeRef = getBridge();
+        if (bridgeRef == null) {
+            logger.debug("Bridge unavailable while initializing Thing: {}", thing.getUID());
+            return;
+        }
+        final VeSyncBridgeHandler bridge = (VeSyncBridgeHandler) bridgeRef.getHandler();
         if (bridge == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_UNINITIALIZED, "Missing bridge for API link");
+            logger.debug("Bridge handler unavailable while initializing Thing: {}", thing.getUID());
             return;
         } else {
             updateStatus(ThingStatus.UNKNOWN);
@@ -387,8 +412,7 @@ public abstract class VeSyncBaseDeviceHandler extends BaseThingHandler {
      * @param payload - The payload to send in within the V2 bypass command
      * @return - The body of the response, or EMPTY_STRING if the command could not be issued.
      */
-    protected final String sendV2BypassControlCommand(final String method,
-            final VeSyncRequestManagedDeviceBypassV2.EmptyPayload payload) {
+    protected final String sendV2BypassControlCommand(final String method, final EmptyPayload payload) {
         return sendV2BypassControlCommand(method, payload, true);
     }
 
@@ -401,16 +425,29 @@ public abstract class VeSyncBaseDeviceHandler extends BaseThingHandler {
      *            should be run.
      * @return - The body of the response, or EMPTY_STRING if the command could not be issued.
      */
-    protected final String sendV2BypassControlCommand(final String method,
-            final VeSyncRequestManagedDeviceBypassV2.EmptyPayload payload, final boolean readbackDevice) {
+    protected final String sendV2BypassControlCommand(final String method, final EmptyPayload payload,
+            final boolean readbackDevice) {
         final String result = sendV2BypassCommand(method, payload);
-        if (!result.equals(EMPTY_STRING) && readbackDevice) {
+        if (!EMPTY_STRING.equals(result) && readbackDevice) {
             performReadbackPoll();
         }
         return result;
     }
 
-    public final String sendV1Command(final String method, final String url, final VeSyncAuthenticatedRequest request) {
+    protected final String sendV1ControlCommand(final String urlPath, final AuthenticatedReq request) {
+        return sendV1ControlCommand(urlPath, request, true);
+    }
+
+    protected final String sendV1ControlCommand(final String urlPath, final AuthenticatedReq request,
+            final boolean readbackDevice) {
+        final String result = sendV1Command(urlPath, request);
+        if (!EMPTY_STRING.equals(result) && readbackDevice) {
+            performReadbackPoll();
+        }
+        return result;
+    }
+
+    public final String sendV1Command(final String urlPath, final AuthenticatedReq request) {
         if (ThingStatus.OFFLINE.equals(this.thing.getStatus())) {
             logger.debug("Command blocked as device is offline");
             return EMPTY_STRING;
@@ -422,6 +459,7 @@ public abstract class VeSyncBaseDeviceHandler extends BaseThingHandler {
             }
             VeSyncClient client = getVeSyncClient();
             if (client != null) {
+                final String url = "/" + urlPath;
                 return client.reqV2Authorized(url, deviceLookupKey, request);
             } else {
                 throw new DeviceUnknownException("Missing client");
@@ -430,8 +468,7 @@ public abstract class VeSyncBaseDeviceHandler extends BaseThingHandler {
             logger.debug("Auth exception {}", e.getMessage());
             return EMPTY_STRING;
         } catch (final DeviceUnknownException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                    "Check configuration details - " + e.getMessage());
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Check configuration details - " + e.getMessage());
             // In case the name is updated server side - request the scan rate is increased
             requestBridgeFreqScanMetadataIfReq();
             return EMPTY_STRING;
@@ -445,16 +482,16 @@ public abstract class VeSyncBaseDeviceHandler extends BaseThingHandler {
      * @param payload - The payload to send in within the V2 bypass command
      * @return - The body of the response, or EMPTY_STRING if the command could not be issued.
      */
-    protected final String sendV2BypassCommand(final String method,
-            final VeSyncRequestManagedDeviceBypassV2.EmptyPayload payload) {
+    protected final String sendV2BypassCommand(final String method, final EmptyPayload payload) {
         if (ThingStatus.OFFLINE.equals(this.thing.getStatus())) {
             logger.debug("Command blocked as device is offline");
             return EMPTY_STRING;
         }
 
-        VeSyncRequestManagedDeviceBypassV2 readReq = new VeSyncRequestManagedDeviceBypassV2();
+        ManagedDeviceBypassReq readReq = new ManagedDeviceBypassReq();
         readReq.payload.method = method;
         readReq.payload.data = payload;
+        readReq.deviceId = deviceId;
 
         try {
             if (MARKER_INVALID_DEVICE_KEY.equals(deviceLookupKey)) {
@@ -470,8 +507,7 @@ public abstract class VeSyncBaseDeviceHandler extends BaseThingHandler {
             logger.debug("Auth exception {}", e.getMessage());
             return EMPTY_STRING;
         } catch (final DeviceUnknownException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                    "Check configuration details - " + e.getMessage());
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Check configuration details - " + e.getMessage());
             // In case the name is updated server side - request the scan rate is increased
             requestBridgeFreqScanMetadataIfReq();
             return EMPTY_STRING;
@@ -529,14 +565,22 @@ public abstract class VeSyncBaseDeviceHandler extends BaseThingHandler {
         if (deviceType == null) {
             return UNKNOWN;
         }
+
+        // First look for a direct ID match, if no matches are found scan for the matches based on the generation ID.
+        final Optional<VeSyncDeviceMetadata> directIdMatch = metadata.stream()
+                .filter(x -> x.nonStandardIds.contains(deviceType)).findFirst();
+        if (directIdMatch.isPresent()) {
+            return directIdMatch.get();
+        }
+
         final String[] idParts = deviceType.split("-");
         if (idParts.length == 3) {
             if (!deviceProtocolPrefix.equals(idParts[0])) {
                 return UNKNOWN;
             }
         }
-        List<VeSyncDeviceMetadata> foundMatch = metadata.stream()
-                .filter(x -> x.deviceTypeIdMatches(deviceType, idParts)).collect(Collectors.toList());
+        final List<VeSyncDeviceMetadata> foundMatch = metadata.stream().filter(x -> x.deviceTypeIdMatches(idParts))
+                .toList();
         if (foundMatch.size() == 1) {
             return foundMatch.get(0);
         } else {
@@ -546,5 +590,16 @@ public abstract class VeSyncBaseDeviceHandler extends BaseThingHandler {
 
     public VeSyncDeviceMetadata getDeviceFamilyMetadata(final @Nullable String deviceType) {
         return getDeviceFamilyMetadata(deviceType, getDeviceFamilyProtocolPrefix(), getSupportedDeviceMetadata());
+    }
+
+    @Override
+    protected void updateState(final String channelID, final State state) {
+        // In case of any unexpected decoding issues log them, so that the necessary adjustments can
+        // be done. (Not expected but just in case).
+        try {
+            super.updateState(channelID, state);
+        } catch (final Exception e) {
+            logger.warn("Please report issue - could not update channel {} with error {}", channelID, e.toString());
+        }
     }
 }

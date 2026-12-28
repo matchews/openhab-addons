@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -16,11 +16,12 @@ import static org.openhab.binding.heos.internal.HeosBindingConstants.*;
 import static org.openhab.binding.heos.internal.handler.FutureUtil.cancel;
 import static org.openhab.binding.heos.internal.json.dto.HeosCommandGroup.*;
 import static org.openhab.binding.heos.internal.json.dto.HeosCommunicationAttribute.*;
-import static org.openhab.binding.heos.internal.resources.HeosConstants.*;
 import static org.openhab.core.thing.ThingStatus.*;
 
 import java.io.IOException;
 import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.util.HashMap;
 import java.util.List;
@@ -100,9 +101,7 @@ public abstract class HeosThingBaseHandler extends BaseThingHandler implements H
 
     @Override
     public void initialize() {
-        @Nullable
         Bridge bridge = getBridge();
-        @Nullable
         HeosBridgeHandler localBridgeHandler;
         if (bridge != null) {
             localBridgeHandler = (HeosBridgeHandler) bridge.getHandler();
@@ -110,12 +109,11 @@ public abstract class HeosThingBaseHandler extends BaseThingHandler implements H
                 bridgeHandler = localBridgeHandler;
                 channelHandlerFactory = localBridgeHandler.getChannelHandlerFactory();
             } else {
-                updateStatus(OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE);
+                updateStatus(ThingStatusDetail.BRIDGE_OFFLINE);
                 return;
             }
         } else {
-            logger.warn("No Bridge set within child handler");
-            updateStatus(OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE);
+            logger.debug("Bridge unavailable while initializing Thing: {}", thing.getUID());
             return;
         }
 
@@ -128,7 +126,7 @@ public abstract class HeosThingBaseHandler extends BaseThingHandler implements H
                 scheduleImmediatelyHandleDynamicStatesSignedIn();
             }
         } catch (HeosNotConnectedException e) {
-            updateStatus(OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR);
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR);
         }
     }
 
@@ -142,12 +140,11 @@ public abstract class HeosThingBaseHandler extends BaseThingHandler implements H
         failureCount++;
 
         if (failureCount > FAILURE_COUNT_LIMIT) {
-            updateStatus(OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "Failed to handle command: " + e.getMessage());
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Failed to handle command: " + e.getMessage());
         }
     }
 
     public HeosFacade getApiConnection() throws HeosNotConnectedException {
-        @Nullable
         HeosBridgeHandler localBridge = bridgeHandler;
         if (localBridge != null) {
             return localBridge.getApiConnection();
@@ -171,7 +168,6 @@ public abstract class HeosThingBaseHandler extends BaseThingHandler implements H
 
     @Nullable
     HeosChannelHandler getHeosChannelHandler(ChannelUID channelUID) {
-        @Nullable
         HeosChannelHandlerFactory localChannelHandlerFactory = this.channelHandlerFactory;
         return localChannelHandlerFactory != null ? localChannelHandlerFactory.getChannelHandler(channelUID, this, null)
                 : null;
@@ -216,11 +212,11 @@ public abstract class HeosThingBaseHandler extends BaseThingHandler implements H
     @Override
     public void bridgeStatusChanged(ThingStatusInfo bridgeStatusInfo) {
         if (ThingStatus.OFFLINE.equals(bridgeStatusInfo.getStatus())) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE);
+            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE);
         } else if (ThingStatus.ONLINE.equals(bridgeStatusInfo.getStatus())) {
             updateStatus(ThingStatus.ONLINE);
         } else if (ThingStatus.UNINITIALIZED.equals(bridgeStatusInfo.getStatus())) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_UNINITIALIZED);
+            updateStatus(ThingStatus.UNKNOWN);
         }
     }
 
@@ -251,9 +247,9 @@ public abstract class HeosThingBaseHandler extends BaseThingHandler implements H
      */
     public void playURL(String urlStr) throws IOException, ReadException {
         try {
-            URL url = new URL(urlStr);
+            URL url = new URI(urlStr).toURL();
             getApiConnection().playURL(getId(), url);
-        } catch (MalformedURLException e) {
+        } catch (URISyntaxException e) {
             logger.debug("Command '{}' is not a proper URL. Error: {}", urlStr, e.getMessage());
         }
     }
@@ -267,9 +263,8 @@ public abstract class HeosThingBaseHandler extends BaseThingHandler implements H
      * @param eventObject containing information about the even which was sent to us by the HEOS device
      */
     protected void handleThingStateUpdate(HeosEventObject eventObject) {
-        updateStatus(ONLINE, ThingStatusDetail.NONE, "Receiving events");
+        updateStatus(ONLINE, "Receiving events");
 
-        @Nullable
         HeosEvent command = eventObject.command;
 
         if (command == null) {
@@ -284,7 +279,6 @@ public abstract class HeosThingBaseHandler extends BaseThingHandler implements H
 
             case PLAYER_VOLUME_CHANGED:
             case GROUP_VOLUME_CHANGED:
-                @Nullable
                 String level = eventObject.getAttribute(LEVEL);
                 if (level != null) {
                     notificationVolume = level;
@@ -298,9 +292,7 @@ public abstract class HeosThingBaseHandler extends BaseThingHandler implements H
                 break;
 
             case PLAYER_NOW_PLAYING_PROGRESS:
-                @Nullable
                 Long position = eventObject.getNumericAttribute(CURRENT_POSITION);
-                @Nullable
                 Long duration = eventObject.getNumericAttribute(DURATION);
                 if (position != null && duration != null) {
                     updateState(CH_ID_CUR_POS, quantityFromMilliSeconds(position));
@@ -313,7 +305,7 @@ public abstract class HeosThingBaseHandler extends BaseThingHandler implements H
                 break;
 
             case PLAYER_PLAYBACK_ERROR:
-                updateStatus(UNKNOWN, ThingStatusDetail.NONE, eventObject.getAttribute(ERROR));
+                updateStatus(UNKNOWN, eventObject.getAttribute(ERROR));
                 break;
 
             case PLAYER_QUEUE_CHANGED:
@@ -352,7 +344,6 @@ public abstract class HeosThingBaseHandler extends BaseThingHandler implements H
     protected <T> void handleThingStateUpdate(HeosResponseObject<T> responseObject) throws HeosFunctionalException {
         handleResponseError(responseObject);
 
-        @Nullable
         HeosCommandTuple cmd = responseObject.heosCommand;
 
         if (cmd == null) {
@@ -371,7 +362,6 @@ public abstract class HeosThingBaseHandler extends BaseThingHandler implements H
                     break;
 
                 case GET_VOLUME:
-                    @Nullable
                     String level = responseObject.getAttribute(LEVEL);
                     if (level != null) {
                         notificationVolume = level;
@@ -399,12 +389,15 @@ public abstract class HeosThingBaseHandler extends BaseThingHandler implements H
                         handlePlayerInfo(player);
                     }
                     break;
+
+                default:
+                    logger.trace("Unhandled command {} for command group {}", cmd.command, cmd.commandGroup);
+                    break;
             }
         }
     }
 
     private <T> void handleResponseError(HeosResponseObject<T> responseObject) throws HeosFunctionalException {
-        @Nullable
         HeosError error = responseObject.getError();
         if (error != null) {
             throw new HeosFunctionalException(error.code);
@@ -412,7 +405,6 @@ public abstract class HeosThingBaseHandler extends BaseThingHandler implements H
     }
 
     private void handleRepeatMode(HeosObject eventObject) {
-        @Nullable
         String repeatMode = eventObject.getAttribute(REPEAT);
         if (repeatMode == null) {
             updateState(CH_ID_REPEAT_MODE, UnDefType.NULL);
@@ -435,7 +427,6 @@ public abstract class HeosThingBaseHandler extends BaseThingHandler implements H
     }
 
     private void playerStateChanged(HeosObject eventObject) {
-        @Nullable
         String attribute = eventObject.getAttribute(STATE);
         if (attribute == null) {
             updateState(CH_ID_CONTROL, UnDefType.NULL);
@@ -491,13 +482,13 @@ public abstract class HeosThingBaseHandler extends BaseThingHandler implements H
         String imageUrl = info.imageUrl;
         if (imageUrl != null && !imageUrl.isBlank()) {
             try {
-                URL url = new URL(imageUrl); // checks if String is proper URL
+                URL url = new URI(imageUrl).toURL(); // checks if String is proper URL
                 RawType cover = HttpUtil.downloadImage(url.toString());
                 if (cover != null) {
                     updateState(CH_ID_COVER, cover);
                     return;
                 }
-            } catch (MalformedURLException e) {
+            } catch (URISyntaxException | MalformedURLException e) {
                 logger.debug("Cover can't be loaded. No proper URL: {}", imageUrl, e);
             }
         }
@@ -513,8 +504,9 @@ public abstract class HeosThingBaseHandler extends BaseThingHandler implements H
     }
 
     private void handleSourceId(Media info) {
-        if (info.sourceId == INPUT_SID && info.mediaId != null) {
-            String inputName = info.mediaId.substring(info.mediaId.indexOf("/") + 1);
+        String mediaId = info.mediaId;
+        if (info.sourceId == INPUT_SID && mediaId != null) {
+            String inputName = mediaId.substring(mediaId.indexOf("/") + 1);
             updateState(CH_ID_INPUTS, StringType.valueOf(inputName));
             updateState(CH_ID_TYPE, StringType.valueOf(info.station));
         } else {

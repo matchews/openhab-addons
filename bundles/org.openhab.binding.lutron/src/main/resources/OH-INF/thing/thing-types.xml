@@ -7,6 +7,7 @@
 	<bridge-type id="ipbridge">
 		<label>Lutron IP Access Point</label>
 		<description>Lutron controller using Lutron Integration Protocol (LIP) over TCP/IP</description>
+		<semantic-equipment-tag>NetworkAppliance</semantic-equipment-tag>
 		<properties>
 			<property name="vendor">Lutron</property>
 		</properties>
@@ -107,7 +108,7 @@
 				<label>Keepalive Heartbeat Interval</label>
 				<description>The period in minutes between connection heartbeat checks</description>
 				<unitLabel>minutes</unitLabel>
-				<default>5</default>
+				<default>1</default>
 				<advanced>true</advanced>
 			</parameter>
 			<parameter name="delay" type="integer" min="0" max="250" unit="ms">
@@ -135,6 +136,7 @@
 		<label>Lutron Dimmer</label>
 		<description>Controls dimmable loads</description>
 		<category>Lightbulb</category>
+		<semantic-equipment-tag>LightSource</semantic-equipment-tag>
 
 		<channels>
 			<channel id="lightlevel" typeId="lightDimmer"/>
@@ -181,7 +183,7 @@
 
 		<label>Fan Speed Controller</label>
 		<description>Controls ceiling fans</description>
-
+		<semantic-equipment-tag>Fan</semantic-equipment-tag>
 		<channels>
 			<channel id="fanspeed" typeId="fanControl"/>
 			<channel id="fanlevel" typeId="lightDimmer"/>
@@ -206,7 +208,7 @@
 		<label>Lutron Shade</label>
 		<description>Controls roller shades, drapes, and motor controllers</description>
 		<category>Blinds</category>
-
+		<semantic-equipment-tag>Blinds</semantic-equipment-tag>
 		<channels>
 			<channel id="shadelevel" typeId="shadeControl"/>
 		</channels>
@@ -229,7 +231,7 @@
 		<label>Lutron Blind</label>
 		<description>Controls venetian and horizontal sheer blinds</description>
 		<category>Blinds</category>
-
+		<semantic-equipment-tag>Blinds</semantic-equipment-tag>
 		<channels>
 			<channel id="blindliftlevel" typeId="blindLift"/>
 			<channel id="blindtiltlevel" typeId="blindTilt"/>
@@ -263,7 +265,7 @@
 		<label>Lutron Switch</label>
 		<description>On/off switch</description>
 		<category>WallSwitch</category>
-
+		<semantic-equipment-tag>WallSwitch</semantic-equipment-tag>
 		<channels>
 			<channel id="switchstatus" typeId="switchState"/>
 		</channels>
@@ -372,7 +374,7 @@
 		<label>Radio Powr Savr Sensor</label>
 		<description>Motion sensor to detect occupancy status</description>
 		<category>MotionDetector</category>
-
+		<semantic-equipment-tag>OccupancySensor</semantic-equipment-tag>
 		<channels>
 			<channel id="occupancystatus" typeId="occupiedState"/>
 		</channels>
@@ -416,7 +418,7 @@
 		<label>Occupancy Group</label>
 		<description>Shows state of occupancy sensor group</description>
 		<category>MotionDetector</category>
-
+		<semantic-equipment-tag>OccupancySensor</semantic-equipment-tag>
 		<channels>
 			<channel id="groupstate" typeId="groupState"/>
 		</channels>
@@ -438,7 +440,7 @@
 
 		<label>seeTouch Keypad</label>
 		<description>Lutron seeTouch/Hybrid seeTouch wall keypad</description>
-
+		<semantic-equipment-tag>Keypad</semantic-equipment-tag>
 		<representation-property>integrationId</representation-property>
 
 		<config-description>
@@ -479,11 +481,6 @@
 				</options>
 				<default>Generic</default>
 			</parameter>
-			<parameter name="autorelease" type="boolean">
-				<label>Auto-release</label>
-				<description>Automatically release pressed buttons</description>
-				<default>true</default>
-			</parameter>
 		</config-description>
 	</thing-type>
 
@@ -494,7 +491,7 @@
 
 		<label>Tabletop seeTouch Keypad</label>
 		<description>Lutron wireless tabletop keypad</description>
-
+		<semantic-equipment-tag>Keypad</semantic-equipment-tag>
 		<representation-property>integrationId</representation-property>
 
 		<config-description>
@@ -516,11 +513,6 @@
 				</options>
 				<default>Generic</default>
 			</parameter>
-			<parameter name="autorelease" type="boolean">
-				<label>Auto-release</label>
-				<description>Automatically release pressed buttons</description>
-				<default>true</default>
-			</parameter>
 		</config-description>
 	</thing-type>
 
@@ -531,7 +523,7 @@
 
 		<label>International seeTouch Keypad</label>
 		<description>Lutron International seeTouch keypad (HomeWorks QS Only)</description>
-
+		<semantic-equipment-tag>Keypad</semantic-equipment-tag>
 		<representation-property>integrationId</representation-property>
 
 		<config-description>
@@ -555,11 +547,6 @@
 				</options>
 				<default>Generic</default>
 			</parameter>
-			<parameter name="autorelease" type="boolean">
-				<label>Auto-release</label>
-				<description>Automatically release pressed buttons</description>
-				<default>true</default>
-			</parameter>
 		</config-description>
 	</thing-type>
 
@@ -570,7 +557,7 @@
 
 		<label>Palladiom Keypad</label>
 		<description>Lutron Palladiom keypad (HomeWorks QS Only)</description>
-
+		<semantic-equipment-tag>Keypad</semantic-equipment-tag>
 		<representation-property>integrationId</representation-property>
 
 		<config-description>
@@ -597,11 +584,6 @@
 				</options>
 				<default>Generic</default>
 			</parameter>
-			<parameter name="autorelease" type="boolean">
-				<label>Auto-release</label>
-				<description>Automatically release pressed buttons</description>
-				<default>true</default>
-			</parameter>
 		</config-description>
 	</thing-type>
 
@@ -613,7 +595,7 @@
 
 		<label>Pico Keypad</label>
 		<description>Lutron wireless Pico keypad</description>
-
+		<semantic-equipment-tag>Keypad</semantic-equipment-tag>
 		<representation-property>integrationId</representation-property>
 
 		<config-description>
@@ -634,11 +616,6 @@
 				</options>
 				<default>Generic</default>
 			</parameter>
-			<parameter name="autorelease" type="boolean">
-				<label>Auto-release</label>
-				<description>Automatically release pressed buttons</description>
-				<default>true</default>
-			</parameter>
 		</config-description>
 	</thing-type>
 
@@ -649,7 +626,7 @@
 
 		<label>GRAFIK Eye QS Keypad</label>
 		<description>Lutron GRAFIK Eye QS for RadioRA 2/HomeWorks QS</description>
-
+		<semantic-equipment-tag>Keypad</semantic-equipment-tag>
 		<representation-property>integrationId</representation-property>
 
 		<config-description>
@@ -668,11 +645,6 @@
 				</options>
 				<default>3COL</default>
 			</parameter>
-			<parameter name="autorelease" type="boolean">
-				<label>Auto-release</label>
-				<description>Automatically release pressed buttons</description>
-				<default>true</default>
-			</parameter>
 		</config-description>
 	</thing-type>
 
@@ -683,18 +655,13 @@
 
 		<label>VCRX</label>
 		<description>Lutron visor control receiver</description>
-
+		<semantic-equipment-tag>Sensor</semantic-equipment-tag>
 		<representation-property>integrationId</representation-property>
 
 		<config-description>
 			<parameter name="integrationId" type="integer" required="true">
 				<label>Integration ID</label>
 				<description>Address of VCRX in the Lutron control system</description>
-			</parameter>
-			<parameter name="autorelease" type="boolean">
-				<label>Auto-release</label>
-				<description>Automatically release pressed buttons</description>
-				<default>true</default>
 			</parameter>
 		</config-description>
 	</thing-type>
@@ -714,11 +681,6 @@
 				<label>Integration ID</label>
 				<description>Address of WCI in the Lutron control system</description>
 			</parameter>
-			<parameter name="autorelease" type="boolean">
-				<label>Auto-release</label>
-				<description>Automatically release pressed buttons</description>
-				<default>true</default>
-			</parameter>
 		</config-description>
 	</thing-type>
 
@@ -730,7 +692,7 @@
 
 		<label>Virtual Keypad</label>
 		<description>Virtual integration keypad on repeater</description>
-
+		<semantic-equipment-tag>Keypad</semantic-equipment-tag>
 		<representation-property>integrationId</representation-property>
 
 		<config-description>
@@ -843,7 +805,7 @@
 	<bridge-type id="prgbridge">
 		<label>Lutron GRX-PRG or GRX-CI-PRG Bridge</label>
 		<description>Ethernet access point to Lutron GRAFIK Eye 3x/4x Systems</description>
-
+		<semantic-equipment-tag>NetworkAppliance</semantic-equipment-tag>
 		<channels>
 			<channel id="buttonpress" typeId="buttonpress"/>
 			<channel id="zonelowerstop" typeId="button">
@@ -918,7 +880,7 @@
 
 		<label>GRAFIK Eye</label>
 		<description>Controls a GRAFIK Eye</description>
-
+		<semantic-equipment-tag>ControlDevice</semantic-equipment-tag>
 		<channels>
 			<channel id="scene" typeId="scene"/>
 			<channel id="scenelock" typeId="scenelock"/>
@@ -1137,18 +1099,63 @@
 		</config-description>
 	</bridge-type>
 
+	<bridge-type id="hwtelnetbridge">
+		<label>Lutron HomeWorks Telnet Bridge</label>
+		<description>Ethernet (telnet) access point to Legacy Lutron HomeWorks lighting control system</description>
+
+		<config-description>
+			<parameter name="ipAddress" type="text" required="true">
+				<context>network-address</context>
+				<label>IP or Host Name</label>
+				<description>The IP or host name of the HomeWorks processor (Link 9 Ethernet port)</description>
+			</parameter>
+
+			<parameter name="port" type="integer" min="1" max="65535">
+				<label>Telnet Port</label>
+				<description>The telnet port of the HomeWorks processor</description>
+				<default>23</default>
+				<advanced>true</advanced>
+			</parameter>
+
+			<parameter name="user" type="text">
+				<label>User Name</label>
+				<description>The telnet login name, as defined in the HomeWorks Illumination software (Link 9 Telnet Logins)</description>
+			</parameter>
+
+			<parameter name="password" type="text">
+				<context>password</context>
+				<label>Password</label>
+				<description>The password for the telnet login</description>
+			</parameter>
+
+			<parameter name="reconnect" type="integer" min="1" max="60" unit="min">
+				<label>Reconnect Interval</label>
+				<description>The period in minutes that the handler will wait between connection attempts</description>
+				<unitLabel>minutes</unitLabel>
+				<default>5</default>
+				<advanced>true</advanced>
+			</parameter>
+		</config-description>
+	</bridge-type>
+
 	<thing-type id="hwdimmer">
 		<supported-bridge-type-refs>
 			<bridge-type-ref id="hwserialbridge"/>
+			<bridge-type-ref id="hwtelnetbridge"/>
 		</supported-bridge-type-refs>
 
 		<label>Lutron Dimmer (Legacy HomeWorks)</label>
 		<description>Controls dimmable loads for legacy HomeWorks systems</description>
 		<category>Lightbulb</category>
-
+		<semantic-equipment-tag>LightSource</semantic-equipment-tag>
 		<channels>
 			<channel id="lightlevel" typeId="lightDimmer"/>
+			<channel id="tap" typeId="buttonTrigger"/>
 		</channels>
+
+		<properties>
+			<property name="thingTypeVersion">1</property>
+		</properties>
 
 		<config-description>
 			<parameter name="address" type="text" required="true">
@@ -1164,6 +1171,51 @@
 				<label>Default Level</label>
 				<description>The default dimmer level to use when turning the light on</description>
 				<default>100</default>
+			</parameter>
+		</config-description>
+	</thing-type>
+
+	<thing-type id="hwkeypad">
+		<supported-bridge-type-refs>
+			<bridge-type-ref id="hwserialbridge"/>
+			<bridge-type-ref id="hwtelnetbridge"/>
+		</supported-bridge-type-refs>
+
+		<label>Lutron Keypad (Legacy HomeWorks)</label>
+		<description>Keypad of a legacy HomeWorks system, with a trigger channel and an LED channel for each button</description>
+		<semantic-equipment-tag>Keypad</semantic-equipment-tag>
+		<representation-property>address</representation-property>
+
+		<config-description>
+			<parameter name="address" type="text" required="true">
+				<label>Address</label>
+				<description>Address of the keypad in the Lutron lighting system, for example [01:04:02]</description>
+			</parameter>
+			<parameter name="model" type="text">
+				<label>Model</label>
+				<description>Keypad model, which determines the buttons and LEDs that the keypad has</description>
+				<default>GENERIC</default>
+				<options>
+					<option value="GENERIC">Generic (24 buttons and LEDs)</option>
+					<option value="HWI-KP5">HWI-KP5</option>
+					<option value="HWI-KP10">HWI-KP10</option>
+					<option value="HWI-KP15">HWI-KP15</option>
+					<option value="HWI-KP5-DN">HWI-KP5-DN</option>
+					<option value="HWI-KP5-DW">HWI-KP5-DW</option>
+					<option value="HWI-KP-LB6">HWI-KP-LB6</option>
+					<option value="HWI-KP-LB9">HWI-KP-LB9</option>
+					<option value="HWI-2B">HWI-2B</option>
+					<option value="HWI-2SE">HWI-2SE</option>
+					<option value="HWI-4SE-M">HWI-4SE-M</option>
+					<option value="HWI-4SE-IR">HWI-4SE-IR</option>
+					<option value="HWI-8SE-M">HWI-8SE-M</option>
+					<option value="HWI-8SE-IR">HWI-8SE-IR</option>
+					<option value="HWI-5S-M">HWI-5S-M</option>
+					<option value="HWI-5S-IR">HWI-5S-IR</option>
+					<option value="HWI-5S-NM">HWI-5S-NM</option>
+					<option value="ST-4S">ST-4S</option>
+				</options>
+				<limitToOptions>true</limitToOptions>
 			</parameter>
 		</config-description>
 	</thing-type>
@@ -1193,7 +1245,7 @@
 		<label>Lutron Dimmer (Legacy RadioRA)</label>
 		<description>Controls dimmable loads for legacy RadioRA systems</description>
 		<category>Lightbulb</category>
-
+		<semantic-equipment-tag>LightSource</semantic-equipment-tag>
 		<channels>
 			<channel id="lightlevel" typeId="lightDimmer"/>
 		</channels>
@@ -1226,7 +1278,7 @@
 		<label>Lutron Switch (Legacy RadioRA)</label>
 		<description>On/off switch for Legacy RadioRA systems</description>
 		<category>WallSwitch</category>
-
+		<semantic-equipment-tag>ControlDevice</semantic-equipment-tag>
 		<channels>
 			<channel id="switchstatus" typeId="switchState"/>
 		</channels>
@@ -1250,7 +1302,7 @@
 		</supported-bridge-type-refs>
 		<label>Phantom Button (Legacy RadioRA)</label>
 		<description>Phantom Button for Legacy RadioRA systems</description>
-
+		<semantic-equipment-tag>Button</semantic-equipment-tag>
 		<channels>
 			<channel id="switchstatus" typeId="switchState"/>
 		</channels>
@@ -1273,6 +1325,10 @@
 		<label>Light Level</label>
 		<description>Increase/decrease the light level</description>
 		<category>Light</category>
+		<tags>
+			<point>Control</point>
+			<property>Brightness</property>
+		</tags>
 		<state min="0" max="100" pattern="%d %%"/>
 	</channel-type>
 
@@ -1281,6 +1337,10 @@
 		<label>Shade Level</label>
 		<description>Raise/lower the shade level</description>
 		<category>Rollershutter</category>
+		<tags>
+			<point>Control</point>
+			<property>OpenLevel</property>
+		</tags>
 		<state min="0" max="100" pattern="%d %%"/>
 	</channel-type>
 
@@ -1289,6 +1349,10 @@
 		<label>Blind Level</label>
 		<description>Raise/lower the blind level</description>
 		<category>Rollershutter</category>
+		<tags>
+			<point>Control</point>
+			<property>OpenLevel</property>
+		</tags>
 		<state min="0" max="100" pattern="%d %%"/>
 	</channel-type>
 
@@ -1297,6 +1361,10 @@
 		<label>Blind Tilt</label>
 		<description>Tilt the blinds up/down</description>
 		<category>Rollershutter</category>
+		<tags>
+			<point>Control</point>
+			<property>Tilt</property>
+		</tags>
 		<state min="0" max="50" pattern="%d %%"/>
 	</channel-type>
 
@@ -1305,6 +1373,10 @@
 		<label>Switch State</label>
 		<description>On/off status of the switch</description>
 		<category>Switch</category>
+		<tags>
+			<point>Switch</point>
+			<property>Power</property>
+		</tags>
 	</channel-type>
 
 	<channel-type id="occupiedState">
@@ -1312,12 +1384,20 @@
 		<label>Occupied State</label>
 		<description>Occupancy status</description>
 		<category>Motion</category>
+		<tags>
+			<point>Status</point>
+			<property>Presence</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 
 	<channel-type id="fanControl">
 		<item-type>String</item-type>
 		<label>Fan Speed</label>
+		<tags>
+			<point>Control</point>
+			<property>Speed</property>
+		</tags>
 		<state readOnly="false">
 			<options>
 				<option value="OFF">Off</option>
@@ -1333,6 +1413,10 @@
 		<item-type>String</item-type>
 		<label>Occupancy State</label>
 		<category>Motion</category>
+		<tags>
+			<point>Status</point>
+			<property>Presence</property>
+		</tags>
 		<state readOnly="true">
 			<options>
 				<option value="OCCUPIED">Occupied</option>
@@ -1354,6 +1438,53 @@
 		<label>Keypad Button</label>
 		<description>Button to trigger a scene or rule</description>
 		<category>Switch</category>
+	</channel-type>
+
+	<channel-type id="hwLedState">
+		<item-type>String</item-type>
+		<label>Keypad LED State</label>
+		<description>State of the LED of a button. LEDs that are programmed to follow a scene or a load ignore commands.</description>
+		<state>
+			<options>
+				<option value="OFF">Off</option>
+				<option value="ON">On</option>
+				<option value="FLASH1">Flash 1</option>
+				<option value="FLASH2">Flash 2</option>
+			</options>
+		</state>
+	</channel-type>
+
+	<channel-type id="hwKeypadPress">
+		<item-type>String</item-type>
+		<label>Press Button</label>
+		<description>Send a button number to simulate a press and release of that button</description>
+	</channel-type>
+
+	<channel-type id="buttonTrigger">
+		<kind>trigger</kind>
+		<label>Keypad Button Event</label>
+		<description>Fires PRESSED and RELEASED events, plus LONG_PRESSED and DOUBLE_PRESSED if the keypad and button
+			programming support them</description>
+		<event>
+			<options>
+				<option value="PRESSED">PRESSED</option>
+				<option value="RELEASED">RELEASED</option>
+				<option value="LONG_PRESSED">LONG_PRESSED</option>
+				<option value="DOUBLE_PRESSED">DOUBLE_PRESSED</option>
+			</options>
+		</event>
+	</channel-type>
+
+	<channel-type id="picoButtonTrigger">
+		<kind>trigger</kind>
+		<label>Pico Button Event</label>
+		<description>Fires PRESSED and RELEASED events for a Pico keypad button</description>
+		<event>
+			<options>
+				<option value="PRESSED">PRESSED</option>
+				<option value="RELEASED">RELEASED</option>
+			</options>
+		</event>
 	</channel-type>
 
 	<channel-type id="ledIndicator">
@@ -1404,6 +1535,10 @@
 		<label>Sunrise/Sunset</label>
 		<description>Today's sunrise/sunset time</description>
 		<category>Schedule</category>
+		<tags>
+			<point>Calculation</point>
+			<property>Timestamp</property>
+		</tags>
 		<state readOnly="true"/>
 	</channel-type>
 
@@ -1527,6 +1662,10 @@
 		<label>Zone Intensity</label>
 		<description>Specifies the intensity of the zone</description>
 		<category>Zone</category>
+		<tags>
+			<point>Control</point>
+			<property>Brightness</property>
+		</tags>
 		<state min="0" max="100"/>
 	</channel-type>
 

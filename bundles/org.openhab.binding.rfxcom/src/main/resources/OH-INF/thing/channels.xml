@@ -28,6 +28,10 @@
 		<item-type>Switch</item-type>
 		<label>Command</label>
 		<description>Command channel</description>
+		<tags>
+			<point>Switch</point>
+			<property>Power</property>
+		</tags>
 	</channel-type>
 
 	<channel-type id="commandId">
@@ -47,6 +51,11 @@
 		<item-type>Contact</item-type>
 		<label>Contact</label>
 		<description>Contact channel</description>
+		<tags>
+			<point>Status</point>
+			<property>OpenState</property>
+		</tags>
+		<state readOnly="true"/>
 	</channel-type>
 
 	<channel-type id="datetime">
@@ -59,6 +68,10 @@
 		<item-type>Dimmer</item-type>
 		<label>Dimming Level</label>
 		<description>Dimming level channel</description>
+		<tags>
+			<point>Control</point>
+			<property>Brightness</property>
+		</tags>
 		<state min="0" max="100" step="1" readOnly="false"></state>
 	</channel-type>
 
@@ -66,6 +79,10 @@
 		<item-type>Number</item-type>
 		<label>Fan Speed</label>
 		<description>Speed of fan</description>
+		<tags>
+			<point>Control</point>
+			<property>Speed</property>
+		</tags>
 		<state min="1" max="6" step="1" readOnly="false"></state>
 	</channel-type>
 
@@ -79,6 +96,10 @@
 		<item-type>String</item-type>
 		<label>Fan Speed</label>
 		<description>Speed of fan</description>
+		<tags>
+			<point>Status</point>
+			<property>Speed</property>
+		</tags>
 		<state readOnly="true">
 			<options>
 				<option value="HI">Hi</option>
@@ -93,6 +114,10 @@
 		<item-type>Switch</item-type>
 		<label>Reverse Fan</label>
 		<description>Reverse direction of the Fan</description>
+		<tags>
+			<point>Switch</point>
+			<property>Mode</property>
+		</tags>
 	</channel-type>
 
 	<channel-type id="mood">
@@ -106,6 +131,10 @@
 		<item-type>String</item-type>
 		<label>Status</label>
 		<description>Status channel</description>
+		<tags>
+			<point>Status</point>
+			<property>Info</property>
+		</tags>
 		<state readOnly="false"></state>
 	</channel-type>
 
@@ -113,6 +142,10 @@
 		<item-type>Number</item-type>
 		<label>Set-point</label>
 		<description>Requested temperature</description>
+		<tags>
+			<point>Setpoint</point>
+			<property>Temperature</property>
+		</tags>
 		<state min="0" max="255" step="1" pattern="%d °C" readOnly="false"></state>
 	</channel-type>
 
@@ -126,6 +159,10 @@
 		<item-type>Switch</item-type>
 		<label>Motion</label>
 		<description>Motion detection sensor state</description>
+		<tags>
+			<point>Status</point>
+			<property>Motion</property>
+		</tags>
 		<state readOnly="false"></state>
 	</channel-type>
 
@@ -133,6 +170,10 @@
 		<item-type>Number</item-type>
 		<label>Rain Rate</label>
 		<description>Rain fall rate in millimeters per hour</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Rain</property>
+		</tags>
 		<state pattern="%d mm/h" readOnly="true"></state>
 	</channel-type>
 
@@ -140,6 +181,10 @@
 		<item-type>Number</item-type>
 		<label>Rain Total</label>
 		<description>Total rain in millimeters</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Rain</property>
+		</tags>
 		<state pattern="%.1f mm" readOnly="true"></state>
 	</channel-type>
 
@@ -147,18 +192,30 @@
 		<item-type>Rollershutter</item-type>
 		<label>Shutter</label>
 		<description>Open/Close shutter/blind</description>
+		<tags>
+			<point>Control</point>
+			<property>OpenLevel</property>
+		</tags>
 	</channel-type>
 
 	<channel-type id="venetianBlind">
 		<item-type>Dimmer</item-type>
 		<label>Venetian Blind</label>
 		<description>Open/close and adjust angle of venetian blind</description>
+		<tags>
+			<point>Control</point>
+			<property>Tilt</property>
+		</tags>
 	</channel-type>
 
 	<channel-type id="voltage">
 		<item-type>Number</item-type>
 		<label>Voltage</label>
 		<description>Measured voltage</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Voltage</property>
+		</tags>
 		<state pattern="%d V" readOnly="true"></state>
 	</channel-type>
 
@@ -166,6 +223,10 @@
 		<item-type>Number</item-type>
 		<label>Instant Power</label>
 		<description>Instant power consumption in Watts</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Power</property>
+		</tags>
 		<state pattern="%d W" readOnly="true"></state>
 	</channel-type>
 
@@ -173,6 +234,10 @@
 		<item-type>Number</item-type>
 		<label>Total Usage</label>
 		<description>Used energy in Watt hours</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Energy</property>
+		</tags>
 		<state pattern="%.2f Wh" readOnly="true"></state>
 	</channel-type>
 
@@ -180,6 +245,10 @@
 		<item-type>Number</item-type>
 		<label>Instant Amp</label>
 		<description>Instant current in Amperes</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Current</property>
+		</tags>
 		<state pattern="%.2f A" readOnly="true"></state>
 	</channel-type>
 
@@ -194,6 +263,10 @@
 		<item-type>Number</item-type>
 		<label>UV</label>
 		<description>Current UV level</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Ultraviolet</property>
+		</tags>
 		<state pattern="%.1f" readOnly="true"></state>
 	</channel-type>
 
@@ -202,6 +275,10 @@
 		<label>Temperature</label>
 		<description>Current temperature in degree Celsius</description>
 		<category>Temperature</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Temperature</property>
+		</tags>
 		<state pattern="%.1f °C" readOnly="true"></state>
 	</channel-type>
 
@@ -210,6 +287,10 @@
 		<label>Food Temperature</label>
 		<description>Current food temperature in degrees Celsius</description>
 		<category>Temperature</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Temperature</property>
+		</tags>
 		<state pattern="%.1f °C" readOnly="true"></state>
 	</channel-type>
 
@@ -218,6 +299,10 @@
 		<label>BBQ Temperature</label>
 		<description>Current BBQ temperature in degrees Celsius</description>
 		<category>Temperature</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Temperature</property>
+		</tags>
 		<state pattern="%.1f °C" readOnly="true"></state>
 	</channel-type>
 
@@ -226,6 +311,10 @@
 		<label>Humidity</label>
 		<description>Relative humidity level in percentages</description>
 		<category>Humidity</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Humidity</property>
+		</tags>
 		<state min="0" max="100" step="1" pattern="%d %%" readOnly="true"></state>
 	</channel-type>
 
@@ -233,6 +322,10 @@
 		<item-type>String</item-type>
 		<label>Humidity Status</label>
 		<description>Current humidity status</description>
+		<tags>
+			<point>Status</point>
+			<property>Mode</property>
+		</tags>
 		<state readOnly="true">
 			<options>
 				<option value="NORMAL">Normal</option>
@@ -248,6 +341,10 @@
 		<label>Pressure</label>
 		<description>Barometric value in hPa.</description>
 		<category>Pressure</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Pressure</property>
+		</tags>
 		<state min="0" max="2000" step="1" pattern="%d hPa." readOnly="true"></state>
 	</channel-type>
 
@@ -255,6 +352,9 @@
 		<item-type>String</item-type>
 		<label>Forecast</label>
 		<description>Weather forecast from device</description>
+		<tags>
+			<point>Forecast</point>
+		</tags>
 		<state readOnly="true">
 			<options>
 				<option value="NO_INFO_AVAILABLE">No information available</option>
@@ -270,6 +370,10 @@
 		<item-type>Number</item-type>
 		<label>Wind Speed</label>
 		<description>Average wind speed in meters per second</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Speed</property>
+		</tags>
 		<state pattern="%d m/s" readOnly="true"></state>
 	</channel-type>
 
@@ -277,6 +381,10 @@
 		<item-type>Number</item-type>
 		<label>Wind Direction</label>
 		<description>Wind direction in degrees</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Wind</property>
+		</tags>
 		<state min="0" max="360" step="1" readOnly="true"></state>
 	</channel-type>
 

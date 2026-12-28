@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,11 +12,16 @@
  */
 package org.openhab.binding.netatmo.internal.handler;
 
+import static org.openhab.binding.netatmo.internal.NetatmoBindingConstants.CHANNEL_PUSH_MODE;
+
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -28,10 +33,13 @@ import org.openhab.binding.netatmo.internal.api.dto.NAThing;
 import org.openhab.binding.netatmo.internal.config.NAThingConfiguration;
 import org.openhab.binding.netatmo.internal.handler.capability.Capability;
 import org.openhab.binding.netatmo.internal.handler.capability.CapabilityMap;
+import org.openhab.binding.netatmo.internal.handler.capability.ChannelHelperCapability;
 import org.openhab.binding.netatmo.internal.handler.capability.HomeCapability;
 import org.openhab.binding.netatmo.internal.handler.capability.ParentUpdateCapability;
 import org.openhab.binding.netatmo.internal.handler.capability.RefreshCapability;
 import org.openhab.binding.netatmo.internal.handler.capability.RestCapability;
+import org.openhab.binding.netatmo.internal.handler.capability.WebhookListenerCapability;
+import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.Channel;
 import org.openhab.core.thing.ChannelUID;
@@ -75,7 +83,7 @@ public interface CommonInterface {
     void setThingStatus(ThingStatus thingStatus, ThingStatusDetail thingStatusDetail,
             @Nullable String thingStatusReason);
 
-    void triggerChannel(String channelID, String event);
+    void triggerChannel(String groupID, String channelID, String event);
 
     void updateThing(Thing thing);
 
@@ -86,6 +94,10 @@ public interface CommonInterface {
         Bridge bridge = getBridge();
         return bridge != null && bridge.getHandler() instanceof DeviceHandler ? (DeviceHandler) bridge.getHandler()
                 : null;
+    }
+
+    default ScheduledFuture<?> schedule(Runnable arg0, Duration delay) {
+        return getScheduler().schedule(arg0, delay.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     default @Nullable ApiBridgeHandler getAccountHandler() {
@@ -107,16 +119,14 @@ public interface CommonInterface {
     }
 
     default void expireData() {
-        getCapabilities().values().forEach(cap -> cap.expireData());
+        getCapabilities().values().forEach(Capability::expireData);
     }
 
     default String getId() {
         return getThingConfigAs(NAThingConfiguration.class).getId();
     }
 
-    default <T> T getThingConfigAs(Class<T> configurationClass) {
-        return getThing().getConfiguration().as(configurationClass);
-    }
+    <T> T getThingConfigAs(Class<T> configurationClass);
 
     default Stream<Channel> getActiveChannels() {
         return getThing().getChannels().stream()
@@ -152,13 +162,12 @@ public interface CommonInterface {
     }
 
     default List<CommonInterface> getActiveChildren() {
-        Thing thing = getThing();
-        if (thing instanceof Bridge bridge) {
-            return bridge.getThings().stream().filter(Thing::isEnabled)
-                    .filter(th -> th.getStatusInfo().getStatusDetail() != ThingStatusDetail.BRIDGE_OFFLINE)
-                    .map(Thing::getHandler).filter(Objects::nonNull).map(CommonInterface.class::cast).toList();
-        }
-        return List.of();
+        return getThing() instanceof Bridge bridge
+                ? bridge.getThings().stream().filter(Thing::isEnabled)
+                        .filter(th -> th.getStatusInfo().getStatusDetail() != ThingStatusDetail.BRIDGE_OFFLINE)
+                        .map(Thing::getHandler).filter(CommonInterface.class::isInstance)
+                        .map(CommonInterface.class::cast).toList()
+                : List.of();
     }
 
     default Stream<CommonInterface> getActiveChildren(FeatureArea area) {
@@ -166,29 +175,46 @@ public interface CommonInterface {
     }
 
     default <T extends RestCapability<?>> Optional<T> getHomeCapability(Class<T> clazz) {
-        return recurseUpToHomeHandler(this).map(handler -> handler.getCapabilities().get(clazz))
-                .orElse(Optional.empty());
+        return Objects.requireNonNull(recurseUpToHomeHandler(this).map(handler -> handler.getCapabilities().get(clazz))
+                .orElse(Optional.empty()));
     }
 
-    default void setNewData(NAObject newData) {
-        if (newData instanceof NAThing thingData) {
-            if (getId().equals(thingData.getBridge())) {
-                getActiveChildren().stream().filter(child -> child.getId().equals(thingData.getId())).findFirst()
-                        .ifPresent(child -> child.setNewData(thingData));
-                return;
-            }
+    default boolean pushMode() {
+        Optional<WebhookListenerCapability> capability = getCapabilities().get(WebhookListenerCapability.class);
+        return capability.isPresent() && capability.get().inPushMode();
+    }
+
+    default void setNewData(Object newData) {
+        if (newData instanceof NAThing thingData && getId().equals(thingData.getBridge())) {
+            getActiveChildren().stream().filter(child -> child.getId().equals(thingData.getId())). //
+                    findFirst().ifPresent(child -> child.setNewData(thingData));
+            return;
         }
+
         String finalReason = null;
+        ChannelHelperCapability channelHelper = null;
         for (Capability cap : getCapabilities().values()) {
-            String thingStatusReason = cap.setNewData(newData);
-            if (thingStatusReason != null) {
-                finalReason = thingStatusReason;
+            if (cap instanceof ChannelHelperCapability) {
+                channelHelper = (ChannelHelperCapability) cap;
+            } else {
+                if (cap.setNewData(newData) instanceof String statusReason) {
+                    finalReason = statusReason;
+                }
             }
         }
+
+        // Handle channel updates only if no error was raised
+        if (channelHelper != null && finalReason == null) {
+            channelHelper.setNewData(newData);
+        }
+
+        if (newData instanceof NAObject naObject && naObject.isIgnoredForThingUpdate()) {
+            return;
+        }
+
         // Prevent turning ONLINE myself if in the meantime something turned account OFFLINE
-        ApiBridgeHandler accountHandler = getAccountHandler();
-        if (accountHandler != null && accountHandler.isConnected() && !newData.isIgnoredForThingUpdate()) {
-            setThingStatus(finalReason == null ? ThingStatus.ONLINE : ThingStatus.OFFLINE, ThingStatusDetail.NONE,
+        if (getAccountHandler() instanceof ApiBridgeHandler accountHandler && accountHandler.isConnected()) {
+            setThingStatus(finalReason != null ? ThingStatus.OFFLINE : ThingStatus.ONLINE, ThingStatusDetail.NONE,
                     finalReason);
         }
     }
@@ -207,7 +233,7 @@ public interface CommonInterface {
     }
 
     default void proceedWithUpdate() {
-        updateReadings().forEach(dataSet -> setNewData(dataSet));
+        updateReadings().forEach(this::setNewData);
     }
 
     default List<NAObject> updateReadings() {
@@ -223,15 +249,15 @@ public interface CommonInterface {
             setThingStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_UNINITIALIZED, null);
         } else if (!ThingStatus.ONLINE.equals(bridge.getStatus())) {
             setThingStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE, null);
-            getCapabilities().remove(RefreshCapability.class);
-            getCapabilities().remove(ParentUpdateCapability.class);
+            getCapabilities().get(ParentUpdateCapability.class).ifPresent(Capability::dispose);
+            getCapabilities().getOrDescendant(RefreshCapability.class).ifPresent(Capability::dispose);
         } else {
             setThingStatus(ThingStatus.UNKNOWN, ThingStatusDetail.NONE, null);
-            if (ModuleType.ACCOUNT.equals(getModuleType().getBridge())) {
-                NAThingConfiguration config = getThing().getConfiguration().as(NAThingConfiguration.class);
-                getCapabilities().put(new RefreshCapability(this, config.refreshInterval));
-            }
-            getCapabilities().put(new ParentUpdateCapability(this));
+            getCapabilities().get(ParentUpdateCapability.class).ifPresentOrElse(Capability::initialize, () -> {
+                int interval = getThingConfigAs(NAThingConfiguration.class).getRefreshInterval();
+                getCapabilities().getOrDescendant(RefreshCapability.class)
+                        .ifPresent(cap -> cap.setInterval(Duration.ofSeconds(interval)));
+            });
         }
     }
 
@@ -244,7 +270,10 @@ public interface CommonInterface {
     }
 
     default void removeChannels(List<Channel> channels) {
-        ThingBuilder builder = editThing().withoutChannels(channels);
-        updateThing(builder.build());
+        updateThing(editThing().withoutChannels(channels).build());
+    }
+
+    default void setPushMode(boolean enabled) {
+        updateState(new ChannelUID(getThing().getUID(), CHANNEL_PUSH_MODE), OnOffType.from(enabled));
     }
 }

@@ -7,7 +7,7 @@
 	<bridge-type id="bridge">
 		<label>Verisure Bridge</label>
 		<description>This bridge represents the http://mypages.verisure.com web page connector.</description>
-
+		<semantic-equipment-tag>NetworkAppliance</semantic-equipment-tag>
 		<channels>
 			<channel id="status" typeId="status"/>
 		</channels>
@@ -31,6 +31,14 @@
 				<description>Specifies the refresh interval in seconds.</description>
 				<default>600</default>
 			</parameter>
+			<parameter name="climateRefresh" type="integer" min="0" unit="min">
+				<label>Climate Refresh Interval</label>
+				<description>How often, in minutes, Verisure is asked to fetch the latest temperature and humidity values from the
+					climate sensors. 0 disables the request, the values are then updated about once per hour. The sensors measure every
+					10 to 30 minutes, so a shorter interval is not useful.</description>
+				<default>0</default>
+				<advanced>true</advanced>
+			</parameter>
 			<parameter name="pin" type="text">
 				<label>Pin Code</label>
 				<description>The username's pin code to arm/disarm alarm and lock/unlock door. Comma separated in case of many
@@ -47,7 +55,7 @@
 
 		<label>Verisure Alarm</label>
 		<description>A Verisure Alarm.</description>
-
+		<semantic-equipment-tag>AlarmDevice</semantic-equipment-tag>
 		<channels>
 			<channel id="changedByUser" typeId="changedByUser"/>
 			<channel id="changedVia" typeId="changedVia"/>
@@ -56,10 +64,24 @@
 			<channel id="installationId" typeId="installationId"/>
 			<channel id="alarmStatus" typeId="alarmStatus"/>
 			<channel id="alarmTriggerChannel" typeId="triggerChannel"/>
+			<channel id="systemHealth" typeId="systemHealth"/>
+			<channel id="systemHealthAlerts" typeId="systemHealthAlerts"/>
+			<channel id="armCheck" typeId="armCheck"/>
+			<channel id="armCheckResult" typeId="armCheckResult"/>
+			<channel id="vacationMode" typeId="vacationMode"/>
+			<channel id="vacationModeStart" typeId="timestamp">
+				<label>Vacation Mode Start</label>
+				<description>Start of the vacation mode period.</description>
+			</channel>
+			<channel id="vacationModeEnd" typeId="timestamp">
+				<label>Vacation Mode End</label>
+				<description>End of the vacation mode period.</description>
+			</channel>
 		</channels>
 
 		<properties>
 			<property name="vendor">Verisure</property>
+			<property name="thingTypeVersion">2</property>
 		</properties>
 
 		<representation-property>deviceId</representation-property>
@@ -80,7 +102,7 @@
 
 		<label>Yale Doorman SmartLock</label>
 		<description>Integrated Yale Doorman SmartLock.</description>
-
+		<semantic-equipment-tag>Lock</semantic-equipment-tag>
 		<channels>
 			<channel id="changedByUser" typeId="changedByUser"/>
 			<channel id="timestamp" typeId="timestamp"/>
@@ -94,10 +116,13 @@
 			<channel id="smartLockVolume" typeId="smartLockVolume"/>
 			<channel id="smartLockVoiceLevel" typeId="smartLockVoiceLevel"/>
 			<channel id="smartLockTriggerChannel" typeId="triggerChannel"/>
+			<channel id="lowBattery" typeId="system.low-battery"/>
+			<channel id="batteryLevel" typeId="system.battery-level"/>
 		</channels>
 
 		<properties>
 			<property name="vendor">Verisure</property>
+			<property name="thingTypeVersion">1</property>
 		</properties>
 
 		<representation-property>deviceId</representation-property>
@@ -118,7 +143,7 @@
 
 		<label>Verisure SmartPlug</label>
 		<description>A Verisure SmartPlug in your system.</description>
-
+		<semantic-equipment-tag>PowerOutlet</semantic-equipment-tag>
 		<channels>
 			<channel id="hazardous" typeId="hazardous"/>
 			<channel id="location" typeId="location"/>
@@ -150,7 +175,7 @@
 
 		<label>Verisure Smoke Detector</label>
 		<description>A climate device in a Smoke detector.</description>
-
+		<semantic-equipment-tag>SmokeDetector</semantic-equipment-tag>
 		<channels>
 			<channel id="temperature" typeId="temperature"/>
 			<channel id="humidityEnabled" typeId="humidityEnabled"/>
@@ -161,10 +186,44 @@
 			<channel id="installationId" typeId="installationId"/>
 			<channel id="smokeDetectorTriggerChannel" typeId="triggerChannel"/>
 			<channel id="lowBattery" typeId="system.low-battery"/>
+			<channel id="batteryLevel" typeId="system.battery-level"/>
+			<channel id="temperatureAlertMin" typeId="temperatureAlertLimit">
+				<label>Low Temperature Alert Limit</label>
+				<description>Verisure sends an alert when the temperature falls below this limit.</description>
+			</channel>
+			<channel id="temperatureAlertMinEnabled" typeId="alertLimitEnabled">
+				<label>Low Temperature Alert</label>
+				<description>Enables the alert for low temperature.</description>
+			</channel>
+			<channel id="temperatureAlertMax" typeId="temperatureAlertLimit">
+				<label>High Temperature Alert Limit</label>
+				<description>Verisure sends an alert when the temperature rises above this limit.</description>
+			</channel>
+			<channel id="temperatureAlertMaxEnabled" typeId="alertLimitEnabled">
+				<label>High Temperature Alert</label>
+				<description>Enables the alert for high temperature.</description>
+			</channel>
+			<channel id="humidityAlertMin" typeId="humidityAlertLimit">
+				<label>Low Humidity Alert Limit</label>
+				<description>Verisure sends an alert when the humidity falls below this limit.</description>
+			</channel>
+			<channel id="humidityAlertMinEnabled" typeId="alertLimitEnabled">
+				<label>Low Humidity Alert</label>
+				<description>Enables the alert for low humidity.</description>
+			</channel>
+			<channel id="humidityAlertMax" typeId="humidityAlertLimit">
+				<label>High Humidity Alert Limit</label>
+				<description>Verisure sends an alert when the humidity rises above this limit.</description>
+			</channel>
+			<channel id="humidityAlertMaxEnabled" typeId="alertLimitEnabled">
+				<label>High Humidity Alert</label>
+				<description>Enables the alert for high humidity.</description>
+			</channel>
 		</channels>
 
 		<properties>
 			<property name="vendor">Verisure</property>
+			<property name="thingTypeVersion">2</property>
 		</properties>
 
 		<representation-property>deviceId</representation-property>
@@ -185,7 +244,7 @@
 
 		<label>Verisure Water Detector</label>
 		<description>A climate device in a Water detector.</description>
-
+		<semantic-equipment-tag>LeakSensor</semantic-equipment-tag>
 		<channels>
 			<channel id="temperature" typeId="temperature"/>
 			<channel id="timestamp" typeId="timestamp"/>
@@ -193,10 +252,28 @@
 			<channel id="installationName" typeId="installationName"/>
 			<channel id="installationId" typeId="installationId"/>
 			<channel id="waterDetectorTriggerChannel" typeId="triggerChannel"/>
+			<channel id="batteryLevel" typeId="system.battery-level"/>
+			<channel id="temperatureAlertMin" typeId="temperatureAlertLimit">
+				<label>Low Temperature Alert Limit</label>
+				<description>Verisure sends an alert when the temperature falls below this limit.</description>
+			</channel>
+			<channel id="temperatureAlertMinEnabled" typeId="alertLimitEnabled">
+				<label>Low Temperature Alert</label>
+				<description>Enables the alert for low temperature.</description>
+			</channel>
+			<channel id="temperatureAlertMax" typeId="temperatureAlertLimit">
+				<label>High Temperature Alert Limit</label>
+				<description>Verisure sends an alert when the temperature rises above this limit.</description>
+			</channel>
+			<channel id="temperatureAlertMaxEnabled" typeId="alertLimitEnabled">
+				<label>High Temperature Alert</label>
+				<description>Enables the alert for high temperature.</description>
+			</channel>
 		</channels>
 
 		<properties>
 			<property name="vendor">Verisure</property>
+			<property name="thingTypeVersion">2</property>
 		</properties>
 
 		<representation-property>deviceId</representation-property>
@@ -217,7 +294,7 @@
 
 		<label>Verisure Siren</label>
 		<description>A climate device in a Siren.</description>
-
+		<semantic-equipment-tag>Siren</semantic-equipment-tag>
 		<channels>
 			<channel id="temperature" typeId="temperature"/>
 			<channel id="timestamp" typeId="timestamp"/>
@@ -226,10 +303,28 @@
 			<channel id="installationId" typeId="installationId"/>
 			<channel id="sirenTriggerChannel" typeId="triggerChannel"/>
 			<channel id="lowBattery" typeId="system.low-battery"/>
+			<channel id="batteryLevel" typeId="system.battery-level"/>
+			<channel id="temperatureAlertMin" typeId="temperatureAlertLimit">
+				<label>Low Temperature Alert Limit</label>
+				<description>Verisure sends an alert when the temperature falls below this limit.</description>
+			</channel>
+			<channel id="temperatureAlertMinEnabled" typeId="alertLimitEnabled">
+				<label>Low Temperature Alert</label>
+				<description>Enables the alert for low temperature.</description>
+			</channel>
+			<channel id="temperatureAlertMax" typeId="temperatureAlertLimit">
+				<label>High Temperature Alert Limit</label>
+				<description>Verisure sends an alert when the temperature rises above this limit.</description>
+			</channel>
+			<channel id="temperatureAlertMaxEnabled" typeId="alertLimitEnabled">
+				<label>High Temperature Alert</label>
+				<description>Enables the alert for high temperature.</description>
+			</channel>
 		</channels>
 
 		<properties>
 			<property name="vendor">Verisure</property>
+			<property name="thingTypeVersion">2</property>
 		</properties>
 
 		<representation-property>deviceId</representation-property>
@@ -250,7 +345,7 @@
 
 		<label>Verisure Night Control</label>
 		<description>A climate device in a Night Control.</description>
-
+		<semantic-equipment-tag>AlarmDevice</semantic-equipment-tag>
 		<channels>
 			<channel id="temperature" typeId="temperature"/>
 			<channel id="timestamp" typeId="timestamp"/>
@@ -259,10 +354,28 @@
 			<channel id="installationId" typeId="installationId"/>
 			<channel id="nightControlTriggerChannel" typeId="triggerChannel"/>
 			<channel id="lowBattery" typeId="system.low-battery"/>
+			<channel id="batteryLevel" typeId="system.battery-level"/>
+			<channel id="temperatureAlertMin" typeId="temperatureAlertLimit">
+				<label>Low Temperature Alert Limit</label>
+				<description>Verisure sends an alert when the temperature falls below this limit.</description>
+			</channel>
+			<channel id="temperatureAlertMinEnabled" typeId="alertLimitEnabled">
+				<label>Low Temperature Alert</label>
+				<description>Enables the alert for low temperature.</description>
+			</channel>
+			<channel id="temperatureAlertMax" typeId="temperatureAlertLimit">
+				<label>High Temperature Alert Limit</label>
+				<description>Verisure sends an alert when the temperature rises above this limit.</description>
+			</channel>
+			<channel id="temperatureAlertMaxEnabled" typeId="alertLimitEnabled">
+				<label>High Temperature Alert</label>
+				<description>Enables the alert for high temperature.</description>
+			</channel>
 		</channels>
 
 		<properties>
 			<property name="vendor">Verisure</property>
+			<property name="thingTypeVersion">2</property>
 		</properties>
 
 		<representation-property>deviceId</representation-property>
@@ -283,7 +396,7 @@
 
 		<label>Verisure Door or Window Sensor</label>
 		<description>A Verisure door or window sensor in your system.</description>
-
+		<semantic-equipment-tag>ContactSensor</semantic-equipment-tag>
 		<channels>
 			<channel id="state" typeId="state"/>
 			<channel id="timestamp" typeId="timestamp"/>
@@ -292,10 +405,12 @@
 			<channel id="installationId" typeId="installationId"/>
 			<channel id="doorWindowTriggerChannel" typeId="triggerChannel"/>
 			<channel id="lowBattery" typeId="system.low-battery"/>
+			<channel id="batteryLevel" typeId="system.battery-level"/>
 		</channels>
 
 		<properties>
 			<property name="vendor">Verisure</property>
+			<property name="thingTypeVersion">1</property>
 		</properties>
 
 		<representation-property>deviceId</representation-property>
@@ -316,7 +431,7 @@
 
 		<label>Verisure User Presence</label>
 		<description>Verisure Presence information about your configured and active Verisure users.</description>
-
+		<semantic-equipment-tag>OccupancySensor</semantic-equipment-tag>
 		<channels>
 			<channel id="userName" typeId="userName"/>
 			<channel id="webAccount" typeId="webAccount"/>
@@ -349,7 +464,7 @@
 
 		<label>Verisure Broadband Connection</label>
 		<description>Status of the Verisure broadband connection.</description>
-
+		<semantic-equipment-tag>Router</semantic-equipment-tag>
 		<channels>
 			<channel id="timestamp" typeId="timestamp"/>
 			<channel id="connected" typeId="connected"/>
@@ -378,7 +493,7 @@
 
 		<label>Verisure Mice Detection</label>
 		<description>Status of the Verisure mice detection.</description>
-
+		<semantic-equipment-tag>Sensor</semantic-equipment-tag>
 		<channels>
 			<channel id="countLatestDetection" typeId="countLatestDetection"/>
 			<channel id="countLast24Hours" typeId="countLast24Hours"/>
@@ -387,6 +502,22 @@
 			<channel id="timestamp" typeId="timestamp"/>
 			<channel id="temperature" typeId="temperature"/>
 			<channel id="temperatureTimestamp" typeId="timestamp"/>
+			<channel id="temperatureAlertMin" typeId="temperatureAlertLimit">
+				<label>Low Temperature Alert Limit</label>
+				<description>Verisure sends an alert when the temperature falls below this limit.</description>
+			</channel>
+			<channel id="temperatureAlertMinEnabled" typeId="alertLimitEnabled">
+				<label>Low Temperature Alert</label>
+				<description>Enables the alert for low temperature.</description>
+			</channel>
+			<channel id="temperatureAlertMax" typeId="temperatureAlertLimit">
+				<label>High Temperature Alert Limit</label>
+				<description>Verisure sends an alert when the temperature rises above this limit.</description>
+			</channel>
+			<channel id="temperatureAlertMaxEnabled" typeId="alertLimitEnabled">
+				<label>High Temperature Alert</label>
+				<description>Enables the alert for high temperature.</description>
+			</channel>
 			<channel id="location" typeId="location"/>
 			<channel id="installationName" typeId="installationName"/>
 			<channel id="installationId" typeId="installationId"/>
@@ -395,6 +526,7 @@
 
 		<properties>
 			<property name="vendor">Verisure</property>
+			<property name="thingTypeVersion">1</property>
 		</properties>
 
 		<representation-property>deviceId</representation-property>
@@ -460,7 +592,7 @@
 
 		<label>Verisure Gateway</label>
 		<description>Communication status for the Verisure Gateway.</description>
-
+		<semantic-equipment-tag>NetworkAppliance</semantic-equipment-tag>
 		<channels>
 			<channel id="statusGSMOverUDP" typeId="communicationTestResult"/>
 			<channel id="testTimeGSMOverUDP" typeId="timestamp"/>
@@ -503,7 +635,7 @@
 				<option value="WATER">Water alarm</option>
 				<option value="MICE">Mice alarm</option>
 				<option value="BATTERY_LOW">Battery low</option>
-				<option value="BATTERY_RESTORED">Battery low</option>
+				<option value="BATTERY_RESTORED">Battery restored</option>
 				<option value="COM_FAILURE">Communication failure</option>
 				<option value="COM_RESTORED">Communication restored</option>
 				<option value="COM_TEST">Communication test</option>
@@ -512,7 +644,7 @@
 				<option value="DOORWINDOW_OPENED">Door/Window opened</option>
 				<option value="DOORWINDOW_CLOSED">Door/Window closed</option>
 				<option value="LOCATION_AWAY">Location away</option>
-				<option value="LOCATION_HOME">Location away</option>
+				<option value="LOCATION_HOME">Location home</option>
 			</options>
 		</event>
 	</channel-type>
@@ -542,6 +674,10 @@
 		<item-type>String</item-type>
 		<label>User Location Status</label>
 		<description>Information on user location status (HOME/AWAY).</description>
+		<tags>
+			<point>Status</point>
+			<property>Mode</property>
+		</tags>
 		<state readOnly="true" pattern="%s"/>
 	</channel-type>
 
@@ -573,6 +709,26 @@
 		<state readOnly="true" pattern="%s"/>
 	</channel-type>
 
+	<channel-type id="systemHealth">
+		<item-type>String</item-type>
+		<label>System Health</label>
+		<description>Highest urgency among the system health alerts of the installation.</description>
+		<state readOnly="true">
+			<options>
+				<option value="INFORMATION">Good</option>
+				<option value="WARNING">Warning</option>
+				<option value="CRITICAL">Critical</option>
+			</options>
+		</state>
+	</channel-type>
+
+	<channel-type id="systemHealthAlerts">
+		<item-type>String</item-type>
+		<label>System Health Alerts</label>
+		<description>Comma separated types of the system health alerts that need attention.</description>
+		<state readOnly="true" pattern="%s"/>
+	</channel-type>
+
 	<channel-type id="changedVia">
 		<item-type>String</item-type>
 		<label>Changed via</label>
@@ -591,6 +747,10 @@
 		<item-type>String</item-type>
 		<label>Alarm Status</label>
 		<description>Verisure alarm status.</description>
+		<tags>
+			<point>Control</point>
+			<property>Mode</property>
+		</tags>
 		<state>
 			<options>
 				<option value="DISARMED">DISARMED</option>
@@ -604,6 +764,10 @@
 		<item-type>Switch</item-type>
 		<label>SmartLock Status</label>
 		<description>Verisure smart lock status.</description>
+		<tags>
+			<point>Status</point>
+			<property>LockState</property>
+		</tags>
 	</channel-type>
 
 	<channel-type id="autoRelock">
@@ -641,6 +805,10 @@
 		<item-type>Switch</item-type>
 		<label>SmartPlug Status</label>
 		<description>Verisure smart plug status.</description>
+		<tags>
+			<point>Status</point>
+			<property>Power</property>
+		</tags>
 	</channel-type>
 
 	<channel-type id="connected">
@@ -653,7 +821,63 @@
 		<item-type>Contact</item-type>
 		<label>Door/Window State</label>
 		<description>Is door/window opened or closed. (OPEN/CLOSED)</description>
+		<tags>
+			<point>Status</point>
+			<property>OpenState</property>
+		</tags>
 		<state readOnly="true" pattern="%s"/>
+	</channel-type>
+
+	<channel-type id="armCheck">
+		<item-type>Switch</item-type>
+		<label>Arm Check</label>
+		<description>Send ON to check if the alarm is ready to be armed. The channel goes back to OFF when the result is
+			available.</description>
+	</channel-type>
+
+	<channel-type id="armCheckResult">
+		<item-type>String</item-type>
+		<label>Arm Check Result</label>
+		<description>Result of the latest arm check: OK, a comma separated list of devices that prevent arming, FAILED,
+			TIMEOUT or THROTTLED.</description>
+		<state readOnly="true" pattern="%s"/>
+	</channel-type>
+
+	<channel-type id="vacationMode">
+		<item-type>Switch</item-type>
+		<label>Vacation Mode</label>
+		<description>Reports if vacation mode is active for the installation.</description>
+		<state readOnly="true"/>
+	</channel-type>
+
+	<channel-type id="temperatureAlertLimit" advanced="true">
+		<item-type>Number:Temperature</item-type>
+		<label>Temperature Alert Limit</label>
+		<description>Temperature limit for alerts. Setting a value also enables the alert.</description>
+		<category>Temperature</category>
+		<tags>
+			<tag>Setpoint</tag>
+			<tag>Temperature</tag>
+		</tags>
+		<state pattern="%.1f °C"/>
+	</channel-type>
+
+	<channel-type id="humidityAlertLimit" advanced="true">
+		<item-type unitHint="%">Number:Dimensionless</item-type>
+		<label>Humidity Alert Limit</label>
+		<description>Humidity limit for alerts. Setting a value also enables the alert.</description>
+		<category>Humidity</category>
+		<tags>
+			<tag>Setpoint</tag>
+			<tag>Humidity</tag>
+		</tags>
+		<state min="0" max="100" pattern="%d %%"/>
+	</channel-type>
+
+	<channel-type id="alertLimitEnabled" advanced="true">
+		<item-type>Switch</item-type>
+		<label>Alert Enabled</label>
+		<description>Enables or disables the alert.</description>
 	</channel-type>
 
 	<channel-type id="temperature">
@@ -661,14 +885,22 @@
 		<label>Temperature</label>
 		<description>Current temperature.</description>
 		<category>Temperature</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Temperature</property>
+		</tags>
 		<state readOnly="true" pattern="%.1f °C"/>
 	</channel-type>
 
 	<channel-type id="humidity">
-		<item-type>Number:Dimensionless</item-type>
+		<item-type unitHint="%">Number:Dimensionless</item-type>
 		<label>Humidity</label>
 		<description>Current humidity in %.</description>
 		<category>Humidity</category>
+		<tags>
+			<point>Measurement</point>
+			<property>Humidity</property>
+		</tags>
 		<state readOnly="true" min="0" max="100" pattern="%d %%"/>
 	</channel-type>
 

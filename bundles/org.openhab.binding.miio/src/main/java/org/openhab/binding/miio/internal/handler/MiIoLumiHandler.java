@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -60,13 +60,12 @@ public class MiIoLumiHandler extends MiIoBasicHandler {
 
         final MiIoBindingConfiguration config = this.configuration;
         if (config != null && config.deviceId.isBlank()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "Missing required deviceId");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Missing required deviceId");
             return;
         }
         Bridge bridge = getBridge();
         if (bridge == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "No device bridge has been configured");
+            logger.debug("Bridge unavailable while initializing Thing: {}", thing.getUID());
             return;
         } else {
             logger.debug("Bridge for {} {} = {} {} ({})", getThing().getUID(), getThing().getLabel(),
@@ -144,7 +143,7 @@ public class MiIoLumiHandler extends MiIoBasicHandler {
                 logger.debug("Refresh custom commands for child device {}", getThing().getLabel());
                 refreshCustomProperties(midevice, false);
             } else {
-                logger.debug("Null value occured for device {}: {}", midevice, config);
+                logger.debug("Null value occurred for device {}: {}", midevice, config);
             }
         } catch (Exception e) {
             logger.debug("Error while performing periodic refresh for '{}': {}", getThing().getUID(), e.getMessage());

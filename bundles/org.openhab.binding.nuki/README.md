@@ -1,6 +1,6 @@
 # Nuki Binding
 
-This is the binding for the [Nuki Smart Lock](https://nuki.io).  
+This is the binding for the [Nuki Smart Lock](https://nuki.io).
 This binding allows you to integrate, view, control and configure the Nuki Bridge, Nuki Smart Lock and Nuki Opener.
 
 ## Prerequisites
@@ -10,23 +10,23 @@ This binding allows you to integrate, view, control and configure the Nuki Bridg
     - [Nuki Combo](https://nuki.io/en/shop/nuki-combo/)
 1. The Bridge HTTP-API has to be enabled during [Initial Bridge setup](https://nuki.io/en/support/bridge/bridge-setup/initial-bridge-setup/).
 
-It is absolutely recommended to configure static IP addresses for both, the openHAB server and the Nuki Bridge!  
+It is absolutely recommended to configure static IP addresses for both, the openHAB server and the Nuki Bridge!
 
 ### Nuki Bridge Callback
 
 The Nuki Binding will manage the required callback from the Nuki Bridge to the openHAB server if _manageCallbacks_ is set to `true`.
-If _manageCallbacks_ is not set it will default to `true`.  
-Make sure that you've selected the correct primary address in the [network settings](https://www.openhab.org/docs/settings/services_system.html#network-settings).
+If _manageCallbacks_ is not set it will default to `true`.<br>
+Make sure that you've selected the correct primary address in the [network settings](/docs/settings/services_system.html#network-settings).
 
 If you want to manage the callbacks from the Nuki Bridge to the openHAB server by yourself, you need to set _manageCallbacks_ to `false`.
-Then add the callback on the Nuki Bridge via Bridge API Endpoint _/callback/add_ in the format `http://<openHAB_IP>:<openHAB_PORT>/nuki/bcb`.  
-The Sheet [NukiBridgeAPI](https://docs.google.com/spreadsheets/d/1SGKWhqwqRyOGbv4NEq-8PAPjBORRixvEjRuzO-nVabQ) is a helpfull tool for listing, adding and removing callbacks.  
+Then add the callback on the Nuki Bridge via Bridge API Endpoint _/callback/add_ in the format `http://<openHAB_IP>:<openHAB_PORT>/nuki/bcb`.
+The sheet [NukiBridgeAPI](https://docs.google.com/spreadsheets/d/1SGKWhqwqRyOGbv4NEq-8PAPjBORRixvEjRuzO-nVabQ) is a helpful tool for listing, adding and removing callbacks.
 
 ## Supported Bridges
 
-This binding supports just one bridge type: The Nuki Bridge (`nuki:bridge`). Create one `bridge` per Nuki Bridge available in your home automation environment.  
+This binding supports just one bridge type: The Nuki Bridge (`nuki:bridge`). Create one `bridge` per Nuki Bridge available in your home automation environment.
 
-The following configuration options are available:  
+The following configuration options are available:
 
 | Parameter       | Description                                                                                                                                                                                        | Comment      |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
@@ -35,13 +35,14 @@ The following configuration options are available:
 | apiToken        | The API Token which you configured during [Initial Bridge setup](https://nuki.io/en/support/bridge/bridge-setup/initial-bridge-setup/).                                                            | Required     |
 | manageCallbacks | Let the Nuki Binding manage the callbacks on the Nuki Bridge. It will add the required callback on the Nuki Bridge. If there are already 3 callbacks, it **will delete** the callback with ID `0`. | Default true |
 | secureToken     | Whether hashed token should be used when communicating with Nuki Bridge. If disabled, API token will be sent in plaintext with each request.                                                       | Default true |
+| timeout         | Maximum time in seconds to wait for a response to a single request to the Nuki Bridge. Lock actions are answered only after the lock has finished moving, so do not set this too low.              | Default 30   |
 
 ### Bridge discovery
 
 Bridges on local network can be discovered automatically if both Nuki Bridge and openHAB have working internet connection. You can check whether discovery
 is working by checking [discovery API endpoint](https://api.nuki.io/discover/bridges). To discover bridges do the following:
 
-- In openHAB UI add new thing, select Nuki Binding and start scan. LED on bridge should light up.
+- In openHAB UI add new Thing, select Nuki Binding and start scan. LED on bridge should light up.
 - Within 30s press button on Nuki Bridge you want to discover.
 - Bridge should appear in inbox.
 
@@ -58,7 +59,7 @@ connected to is configured and online.
 
 ### Nuki Smart Lock
 
-This is a common thing for all Nuki smart lock products - Nuki Smart Lock 1.0/2.0/3.0 (Pro) and Nuki Smart Door. The following configuration options are available:
+This is a common Thing for all Nuki smart lock products - Nuki Smart Lock 1.0/2.0/3.0 (Pro) and Nuki Smart Door. The following configuration options are available:
 
 | Parameter  | Description                                                                                                                                                                                               | Comment                                                          |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -75,12 +76,12 @@ This is a common thing for all Nuki smart lock products - Nuki Smart Lock 1.0/2.
 | lowBattery       | Switch | Low battery warning channel                                                                                                                                                             |
 | keypadLowBattery | Switch | Indicates if keypad connected to Nuki Lock has low battery                                                                                                                              |
 | batteryLevel     | Number | Current battery level                                                                                                                                                                   |
-| batteryCharging  | Swtich | Flag indicating if the batteries of the Nuki device are charging at the moment                                                                                                          |
+| batteryCharging  | Switch | Flag indicating if the batteries of the Nuki device are charging at the moment                                                                                                          |
 | doorsensorState  | Number | Read only channel for monitoring door sensor state, see [supported values](#supported-doorsensorstate-values)                                                                           |
 
 ##### Supported lockState commands
 
-These values can be sent to _lockState_ channel as a commands:
+These values can be sent to the _lockState_ channel as commands:
 
 | Command | Name                     |
 | ------- | ------------------------ |
@@ -114,7 +115,7 @@ Unfortunately the Nuki Bridge is not reporting any transition states (e.g. for L
 | 1     | Deactivated         |
 | 2     | Closed              |
 | 3     | Open                |
-| 4     | Door state unknonwn |
+| 4     | Door state unknown  |
 | 5     | Calibrating         |
 | 16    | Uncalibrated        |
 | 240   | Removed             |
@@ -159,7 +160,7 @@ Unfortunately the Nuki Bridge is not reporting any transition states (e.g. for L
 | 255   | Undefined           |
 
 ##### Supported openerMode values
-  
+
 | Mode | Name            |
 | ---- | --------------- |
 | 2    | Door mode       |

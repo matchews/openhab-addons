@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -21,6 +21,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -46,7 +47,6 @@ import org.openhab.binding.lgwebos.internal.handler.LGWebOSTVSocket.WebOSTVSocke
 import org.openhab.binding.lgwebos.internal.handler.core.AppInfo;
 import org.openhab.binding.lgwebos.internal.handler.core.ResponseListener;
 import org.openhab.core.config.core.Configuration;
-import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingStatus;
@@ -131,8 +131,7 @@ public class LGWebOSHandler extends BaseThingHandler
         logger.trace("Handler initialized with config {}", c);
         String host = c.getHost();
         if (host.isEmpty()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/offline.config-error-unknown-host");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.config-error-unknown-host");
             return;
         }
 
@@ -140,7 +139,7 @@ public class LGWebOSHandler extends BaseThingHandler
         s.setListener(this);
         socket = s;
 
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.NONE, "@text/offline.tv-off");
+        updateStatus(ThingStatus.OFFLINE, "@text/offline.tv-off");
 
         startReconnectJob();
     }
@@ -187,7 +186,7 @@ public class LGWebOSHandler extends BaseThingHandler
         ScheduledFuture<?> job = keepAliveJob;
         if (job == null || job.isCancelled()) {
             // half of idle time out setting
-            long keepAliveInterval = this.webSocketClient.getMaxIdleTimeout() / 2;
+            long keepAliveInterval = this.webSocketClient.getIdleTimeout().toMillis() / 2;
 
             // it is irrelevant which service is queried. Only need to send some packets over the wire
 
@@ -252,6 +251,11 @@ public class LGWebOSHandler extends BaseThingHandler
     }
 
     @Override
+    public String getBroadcastAddress() {
+        return getLGWebOSConfig().getBroadcastAddress();
+    }
+
+    @Override
     public void storeKey(@Nullable String key) {
         if (!getKey().equals(key)) {
             logger.debug("Store new access Key in the thing configuration");
@@ -277,10 +281,10 @@ public class LGWebOSHandler extends BaseThingHandler
     public void onStateChanged(LGWebOSTVSocket.State state) {
         switch (state) {
             case DISCONNECTING:
-                postUpdate(CHANNEL_POWER, OnOffType.OFF);
+                // The WebSocket can still deliver power updates until it closes.
                 break;
             case DISCONNECTED:
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.NONE, "@text/offline.tv-off");
+                updateStatus(ThingStatus.OFFLINE, "@text/offline.tv-off");
                 channelHandlers.forEach((k, v) -> {
                     v.onDeviceRemoved(k, this);
                     v.removeAnySubscription(this);
@@ -293,12 +297,12 @@ public class LGWebOSHandler extends BaseThingHandler
                 stopReconnectJob();
                 break;
             case REGISTERING:
-                updateStatus(ThingStatus.ONLINE, ThingStatusDetail.NONE, "@text/online.registering");
+                updateStatus(ThingStatus.ONLINE, "@text/online.registering");
                 findMacAddress();
                 break;
             case REGISTERED:
                 startKeepAliveJob();
-                updateStatus(ThingStatus.ONLINE, ThingStatusDetail.NONE, "@text/online.connected");
+                updateStatus(ThingStatus.ONLINE);
 
                 channelHandlers.forEach((k, v) -> {
                     // refresh subscriptions except on channel, which can only be subscribe in livetv app. see
@@ -325,7 +329,7 @@ public class LGWebOSHandler extends BaseThingHandler
             case CONNECTING:
             case REGISTERING:
             case REGISTERED:
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR,
                         String.format("@text/offline.comm-error-connexion-failed [ \"%s\" ]", error));
                 break;
         }
@@ -357,7 +361,8 @@ public class LGWebOSHandler extends BaseThingHandler
         if (job == null || job.isCancelled()) {
             logger.debug("Schedule channel subscription job");
             channelSubscriptionJob = scheduler.schedule(
-                    () -> channelHandlers.get(CHANNEL_CHANNEL).refreshSubscription(CHANNEL_CHANNEL, this),
+                    () -> Objects.requireNonNull(channelHandlers.get(CHANNEL_CHANNEL))
+                            .refreshSubscription(CHANNEL_CHANNEL, this),
                     CHANNEL_SUBSCRIPTION_DELAY_SECONDS, TimeUnit.SECONDS);
         }
     }
@@ -405,6 +410,7 @@ public class LGWebOSHandler extends BaseThingHandler
     }
 
     public List<String> reportChannels() {
-        return ((TVControlChannel) channelHandlers.get(CHANNEL_CHANNEL)).reportChannels(getThing().getUID());
+        return ((TVControlChannel) Objects.requireNonNull(channelHandlers.get(CHANNEL_CHANNEL)))
+                .reportChannels(getThing().getUID());
     }
 }

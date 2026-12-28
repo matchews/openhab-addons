@@ -23,7 +23,7 @@ It can be bound to Switch and Dimmer items.
 If more than one DMX channel is defined, the item will be updated according to the state of the first DMX channel.
 There are two other things similar to the dimmer thing.
 One is the color thing, it can be bound to Switch, Dimmer or Color Items and is best used for RGB lamps.
-The second one is the tunable white thing, it allows to control the color temperature of lamps with seperate DMX channels for cool white and warm white.
+The second one is the tunable white thing, it allows to control the color temperature of lamps with separate DMX channels for cool white and warm white.
 
 The last supported thing is a chaser.
 It can contain one or more DMX channels and binds to Switch items only.
@@ -137,72 +137,75 @@ The next `ON` command uses these values instead of the default (or configuration
 
 ### Color Thing (`color`)
 
-There is one mandatory configuration value for a dimmer thing.
-It is the `dmxid`, a list of DMX channels that are associated with this thing.
+A color thing maps RGB fixtures.
+There is one mandatory configuration value: `dmxid`, a list of DMX channels associated with this thing.
 There are several possible formats: `channel1,channel2,channel3,...` or `channel/width` or a combination of both.
-The number of channels has to be a multiple of three.
+The number of channels has to be a multiple of three (red, green, blue, then the next RGB group, and so on).
+Commands on the `color` channel are applied to each RGB group.
 
 The `fadetime` option allows a smooth transition from the current to the new value.
 The time unit is ms and the interval is for a fade from 0-100%.
 If the current value is 25% and the new value is 75% the time needed for this change is half of `fadetime`.
-`fadetime`is used for absolute values or ON/OFF commands send to the `brightness` channel.
-Related is the `dimtime` option: it defines the time in ms from 0-100% if incremental dimming (`INCREASE`/`DECREASE`) is used.
+`fadetime` is used for color values or ON/OFF commands sent to the `color` channel.
+Related is the `dimtime` option: it defines the time in ms from 0-100% if incremental dimming (`INCREASE`/`DECREASE`) is used on the `color` channel.
 For convenient use `dimtime` usually is set to a larger value than `fadetime`.
 Typical values are 500-1000 ms for `fadetime` and 2000-5000 ms for `dimtime`.
 
-Advanced options are the `turnonvalue`and the `turnoffvalue`.
-They default to 255 (equals 100%) and 0 (equals 0%) respectively.
+Advanced options are the `turnonvalue` and the `turnoffvalue`.
+They default to 255,255,255 (equals 100% white) and 0,0,0 (equals 0%) respectively.
 This value can be set individually for all DMX channels, the format is `value1,value2, ...` with values from 0 to 255.
-If less values than DMX channels are defined, the values will be re-used from the beginning (i.e. if two values are defined, value1 will be used for channel1, channel3, ... and value2 will be used for channel2, channel4, ...).
-For color things the number of values has to be a multiple of three.
+The number of values has to be a multiple of three.
+If less values than DMX channels are defined, the values will be re-used from the beginning (i.e. if three values are defined, they are used for every RGB group).
 These values will be used if the thing receives an ON or OFF command.
 
 The `dynamicturnonvalue` can be set to `true` or `false` (default).
-If enabled, thing overwrites the previous turn-on value with the current channel values.
+If enabled, the thing overwrites the previous turn-on value with the current channel values.
 The next `ON` command uses these values instead of the default (or configuration supplied) values.
 
 ### Tunable White Thing (`tunablewhite`)
 
-There is one mandatory configuration value for a dimmer thing.
-It is the `dmxid`, a list of DMX channels that are associated with this thing.
+A tunable white thing controls fixtures with separate cool-white and warm-white DMX channels.
+There is one mandatory configuration value: `dmxid`, a list of DMX channels associated with this thing.
 There are several possible formats: `channel1,channel2,channel3,...` or `channel/width` or a combination of both.
-The number of channels has to be even. In the order "cool white, warm white".
-Additionally a channel for cool and warm white brightness as well as color temperature (`0` being the coolest, `100` being the warmest) will be provided.
+The number of channels has to be even, in the order cool white, warm white (then the next CW/WW pair, and so on).
+
+The thing provides a `brightness` channel for overall intensity, `brightness_cw` and `brightness_ww` for the two whites, and `color_temperature` (`0` being the coolest, `100` being the warmest).
+Changing color temperature keeps the current brightness and redistributes it between the cool-white and warm-white channels.
 
 The `fadetime` option allows a smooth transition from the current to the new value.
 The time unit is ms and the interval is for a fade from 0-100%.
 If the current value is 25% and the new value is 75% the time needed for this change is half of `fadetime`.
-`fadetime`is used for absolute values or ON/OFF commands send to the `brightness` channel.
+`fadetime` is used for absolute values or ON/OFF commands sent to the `brightness` channel.
 Related is the `dimtime` option: it defines the time in ms from 0-100% if incremental dimming (`INCREASE`/`DECREASE`) is used.
 For convenient use `dimtime` usually is set to a larger value than `fadetime`.
 Typical values are 500-1000 ms for `fadetime` and 2000-5000 ms for `dimtime`.
 
-Advanced options are the `turnonvalue`and the `turnoffvalue`.
-They default to 255 (equals 100%) and 0 (equals 0%) respectively.
+Advanced options are the `turnonvalue` and the `turnoffvalue`.
+They default to 255,255 (equals 100%) and 0,0 (equals 0%) respectively.
 This value can be set individually for all DMX channels, the format is `value1,value2, ...` with values from 0 to 255.
-If less values than DMX channels are defined, the values will be re-used from the beginning (i.e. if two values are defined, value1 will be used for channel1, channel3, ... and value2 will be used for channel2, channel4, ...).
-For tunable white things the number of values has to be a multiple of two.
+The number of values has to be a multiple of two.
+If less values than DMX channels are defined, the values will be re-used from the beginning (i.e. if two values are defined, they are used for every CW/WW pair).
 These values will be used if the thing receives an ON or OFF command.
 
 The `dynamicturnonvalue` can be set to `true` or `false` (default).
-If enabled, thing overwrites the previous turn-on value with the current channel values.
+If enabled, the thing overwrites the previous turn-on value with the current channel values.
 The next `ON` command uses these values instead of the default (or configuration supplied) values.
 
 ## Channels
 
-| Type-ID         | Thing               | Item                 | Description                                        |
-|-----------------|---------------------|----------------------|----------------------------------------------------|
-|brightness       |dimmer, tunablewhite |Switch, Dimmer        | controls the brightness                            |
-|color            |color                |Switch, Dimmer, Color | allows to set the color and brightness             |
-|color_temperature|tunablewhite         |Number                | allows to set the color temperature                |
-|brightness_r     |color                |Switch, Dimmer        | controls the brightness of the red channel         |
-|brightness_g     |color                |Switch, Dimmer        | controls the brightness of the green channel       |
-|brightness_b     |color                |Switch, Dimmer        | controls the brightness of the blue channel        |
-|brightness_cw    |tunablewhite         |Switch, Dimmer        | controls the brightness of the cool white channel  |
-|brightness_ww    |tunablewhite         |Switch, Dimmer        | controls the brightness of the warm white channel  |
-|control          |chaser               |String                | allows to change the chaser steps                  |
-|switch           |chaser               |Switch                | turns the chaser ON or OFF                         |
-|mute             |(all bridges)        |Switch                | mutes the DMX output of the bridge                 |
+| Type-ID           | Thing                | Item                  | Description                                       |
+| ----------------- | -------------------- | --------------------- | ------------------------------------------------- |
+| brightness        | dimmer, tunablewhite | Switch, Dimmer        | controls the brightness                           |
+| color             | color                | Switch, Dimmer, Color | allows to set the color and brightness            |
+| color_temperature | tunablewhite         | Number                | allows to set the color temperature               |
+| brightness_r      | color                | Switch, Dimmer        | controls the brightness of the red channel        |
+| brightness_g      | color                | Switch, Dimmer        | controls the brightness of the green channel      |
+| brightness_b      | color                | Switch, Dimmer        | controls the brightness of the blue channel       |
+| brightness_cw     | tunablewhite         | Switch, Dimmer        | controls the brightness of the cool white channel |
+| brightness_ww     | tunablewhite         | Switch, Dimmer        | controls the brightness of the warm white channel |
+| control           | chaser               | String                | allows to change the chaser steps                 |
+| switch            | chaser               | Switch                | turns the chaser ON or OFF                        |
+| mute              | (all bridges)        | Switch                | mutes the DMX output of the bridge                |
 
 _Note:_ the string send to the control channel of chaser things has to be formatted like the `steps` configuration of the chaser thing.
 If the new string is invalid, the old configuration will be used.
@@ -216,19 +219,19 @@ There is a separate instance for each bridge, which can be retrieved e.g. throug
 
 ::: tab DSL
 
-```php
+```java
 val dmxActions = getActions("dmx","dmx:sacn-bridge:mydmxbridge")
 ```
 
 where the first parameter always has to be `dmx` and the second is the full Thing UID of the bridge that should be used.
 Once this action instance is retrieved, you can invoke the `sendFade(String channels, String fade, Boolean resumeAfter)` method on it:
 
-```php
+```java
 dmxActions.sendFade("1:41/3","10000:255,255,255:-1", false)
 ```
 
 The parameters are the same as in a chaser thing configuration.
-Defining more than one step in `fadeString` is supported, too.
+Defining more than one step in `fadeString` is supported.
 
 :::
 
@@ -237,11 +240,22 @@ Defining more than one step in `fadeString` is supported, too.
 The first parameter always has to be `dmx` and the second is the full Thing UID of the bridge that should be used.
 
 ```javascript
-actions.get("dmx","dmx:sacn-bridge:mydmxbridge").sendFade("1:41/3","10000:255,255,255:-1", false);
+actions.get("dmx","dmx:sacn-bridge:mydmxbridge").sendFade("1:41/3", "10000:255,255,255:-1", false);
 ```
 
 The sendFade parameters are the same as in a chaser thing configuration.
-Defining more than one step in `fadeString` is supported, too.
+Defining more than one step in `fadeString` is supported.
+
+:::
+
+::: tab JRuby
+
+```ruby
+things["dmx:sacn-bridge:mydmxbridge"].send_fade("1:41/3", "10000:255,255,255:-1", false)
+```
+
+The `send_fade` parameters are the same as in a chaser thing configuration.
+Defining more than one step in `fadeString` is supported.
 
 :::
 
@@ -251,17 +265,17 @@ Defining more than one step in `fadeString` is supported, too.
 
 This example defines a sACN/E1.31 bridge in unicast mode which transmits universe 2 and three things: a three channel dimmer used to control a RGB light, which takes 1s to fade from one color to another and 10s from 0-100% on incremental dim commands, a single channel dimmer which will turn on only to 90% if it receives an ON command and does not fully switch off (to 10%) if it receives an OFF command and chaser which changes the colors like a traffic light.
 
-### demo.things:
+### `demo.things` Example
 
 ```java
 Bridge dmx:sacn-bridge:mybridge [ mode="unicast", address="192.168.0.60", universe=2 ] {
  color  rgb    [dmxid="5/3", fadetime=1000, dimtime=10000 ]
  dimmer single [dmxid="50", fadetime=1000, turnonvalue="230", turnoffvalue="25" ]
- chaser ampel  [dmxid="10,12,13", steps="100:255,0,0:1000|100:255,255,0:500|100:0,0,255:1000|100:0,255,0:500" ] 
+ chaser ampel  [dmxid="10,12,13", steps="100:255,0,0:1000|100:255,255,0:500|100:0,0,255:1000|100:0,255,0:500" ]
 }
 ```
 
-### demo.items:
+### `demo.items` Example
 
 ```java
 Color MyColorItem "My Color Item" { channel="dmx:color:mybridge:rgb:color" }
@@ -269,7 +283,7 @@ Dimmer MyDimmerItem "My Dimmer Item" { channel="dmx:dimmer:mybridge:single:brigh
 Switch MyChaserItem "My Chaser Item" { channel="dmx:chaser:mybridge:ampel:switch" }
 ```
 
-### demo.sitemap:
+### `demo.sitemap` Example
 
 ```perl
 sitemap demo label="Main Menu"
@@ -277,11 +291,11 @@ sitemap demo label="Main Menu"
     Frame {
         // Color
         Colorpicker item=MyColorItem
-        
+
         // Dimmer
         Switch item=MyDimmerItem
         Slider item=MyDimmerItem
-        
+
         // Chaser
         Switch item=MyChaserItem
     }

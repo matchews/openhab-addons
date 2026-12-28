@@ -8,6 +8,7 @@
 		<label>Roomba</label>
 		<description>A Roomba vacuum robot</description>
 		<category>CleaningRobot</category>
+		<semantic-equipment-tag>CleaningRobot</semantic-equipment-tag>
 
 		<channels>
 			<channel id="command" typeId="command"/>
@@ -113,6 +114,10 @@
 		<item-type>Number</item-type>
 		<label>Battery</label>
 		<description>Battery charge percentage</description>
+		<tags>
+			<point>Measurement</point>
+			<property>Energy</property>
+		</tags>
 		<state readOnly="true"></state>
 	</channel-type>
 	<channel-type id="bin">
@@ -207,6 +212,10 @@
 		<item-type>Number</item-type>
 		<label>RSSI</label>
 		<description>Wi-Fi signal strength</description>
+		<tags>
+			<point>Measurement</point>
+			<property>RSSI</property>
+		</tags>
 		<state readOnly="true"></state>
 	</channel-type>
 	<channel-type id="snr" advanced="true">

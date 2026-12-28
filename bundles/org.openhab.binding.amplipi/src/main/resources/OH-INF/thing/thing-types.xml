@@ -7,6 +7,7 @@
 	<bridge-type id="controller">
 		<label>AmpliPi Controller</label>
 		<description>An AmpliPi controller</description>
+		<semantic-equipment-tag>AudioVisual</semantic-equipment-tag>
 
 		<channels>
 			<channel id="preset" typeId="preset"/>
@@ -49,6 +50,7 @@
 
 		<label>AmpliPi Zone</label>
 		<description>A zone of the AmpliPi system</description>
+		<semantic-equipment-tag>AudioVisual</semantic-equipment-tag>
 
 		<channels>
 			<channel typeId="system.power" id="power"/>
@@ -68,9 +70,14 @@
 			</parameter>
 			<parameter name="volumeDelta" type="integer" min="1" max="10">
 				<label>Volume Delta</label>
-				<description>How much to change the zone volume for each INCREASE/DECREASE command (in dB)</description>
+				<description>How much to change the zone volume for each INCREASE/DECREASE command (in %)</description>
 				<default>1</default>
 				<advanced>true</advanced>
+			</parameter>
+			<parameter name="audioSink" type="boolean">
+				<label>Register Audio Sink</label>
+				<description>Register an audio sink for this zone, so that announcements can be played on this zone only.</description>
+				<default>false</default>
 			</parameter>
 		</config-description>
 	</thing-type>
@@ -82,6 +89,7 @@
 
 		<label>AmpliPi Group</label>
 		<description>A group of the AmpliPi system</description>
+		<semantic-equipment-tag>AudioVisual</semantic-equipment-tag>
 
 		<channels>
 			<channel typeId="system.power" id="power"/>
@@ -126,6 +134,10 @@
 		<item-type>Number</item-type>
 		<label>Source</label>
 		<description>The audio source that is played</description>
+		<tags>
+			<point>Control</point>
+			<property>Channel</property>
+		</tags>
 		<state>
 			<options>
 				<option value="0">Source 1</option>

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -40,11 +40,15 @@ public class OpenWeatherMapBindingConstants {
     public static final ThingTypeUID THING_TYPE_ONECALL_WEATHER_AND_FORECAST = new ThingTypeUID(BINDING_ID, "onecall");
     // One Call API historical data
     public static final ThingTypeUID THING_TYPE_ONECALL_HISTORY = new ThingTypeUID(BINDING_ID, "onecall-history");
+    // One Call Forecast (One Call API 3.0 hourly + Forecast5 extension)
+    public static final ThingTypeUID THING_TYPE_ONECALL_FORECAST = new ThingTypeUID(BINDING_ID, "onecall-forecast");
 
     // List of all properties
     public static final String CONFIG_API_KEY = "apikey";
     public static final String CONFIG_LANGUAGE = "language";
     public static final String CONFIG_LOCATION = "location";
+    public static final String CONFIG_HISTORY_DAYS = "historyDay";
+    public static final String CONFIG_API_VERSION = "apiVersion";
 
     // Channel group types
     public static final ChannelGroupTypeUID CHANNEL_GROUP_TYPE_STATION = new ChannelGroupTypeUID(BINDING_ID, "station");
@@ -64,6 +68,8 @@ public class OpenWeatherMapBindingConstants {
             "oneCallCurrent");
     public static final ChannelGroupTypeUID CHANNEL_GROUP_TYPE_ONECALL_ALERTS = new ChannelGroupTypeUID(BINDING_ID,
             "oneCallAlerts");
+    public static final ChannelGroupTypeUID CHANNEL_GROUP_TYPE_ONECALL_FORECAST = new ChannelGroupTypeUID(BINDING_ID,
+            "oneCallForecast");
 
     // List of all channel groups
     public static final String CHANNEL_GROUP_STATION = "station";
@@ -75,6 +81,7 @@ public class OpenWeatherMapBindingConstants {
     public static final String CHANNEL_GROUP_ONECALL_HISTORY = "history";
     public static final String CHANNEL_GROUP_ONECALL_TODAY = "forecastToday";
     public static final String CHANNEL_GROUP_ONECALL_TOMORROW = "forecastTomorrow";
+    public static final String CHANNEL_GROUP_FORECAST = "forecast";
 
     // List of all channels
     public static final String CHANNEL_STATION_ID = "id";

@@ -58,6 +58,10 @@
 		<label>Start Time</label>
 		<description>Programmed start time of the program</description>
 		<category>Time</category>
+		<tags>
+			<point>Status</point>
+			<property>Timestamp</property>
+		</tags>
 		<state readOnly="true"></state>
 	</channel-type>
 
@@ -66,6 +70,10 @@
 		<label>End Time</label>
 		<description>End time of the program (programmed or running)</description>
 		<category>Time</category>
+		<tags>
+			<point>Status</point>
+			<property>Timestamp</property>
+		</tags>
 		<state readOnly="true"></state>
 	</channel-type>
 
@@ -74,6 +82,10 @@
 		<label>Duration</label>
 		<description>Duration of the program running on the appliance</description>
 		<category>Time</category>
+		<tags>
+			<point>Status</point>
+			<property>Duration</property>
+		</tags>
 		<state readOnly="true" pattern="%1$tR"></state>
 	</channel-type>
 
@@ -82,6 +94,10 @@
 		<label>Elapsed Time</label>
 		<description>Time elapsed in the program running on the appliance</description>
 		<category>Time</category>
+		<tags>
+			<point>Status</point>
+			<property>Progress</property>
+		</tags>
 		<state readOnly="true" pattern="%1$tR"></state>
 	</channel-type>
 
@@ -90,6 +106,10 @@
 		<label>Finish Time</label>
 		<description>Time to finish the program running on the appliance</description>
 		<category>Time</category>
+		<tags>
+			<point>Status</point>
+			<property>Duration</property>
+		</tags>
 		<state readOnly="true" pattern="%1$tR"></state>
 	</channel-type>
 
@@ -97,6 +117,10 @@
 		<item-type>Contact</item-type>
 		<label>Door</label>
 		<description>Current state of the door of the appliance</description>
+		<tags>
+			<point>Status</point>
+			<property>OpenState</property>
+		</tags>
 		<state readOnly="true"></state>
 	</channel-type>
 
@@ -120,6 +144,10 @@
 		<label>Switch</label>
 		<description>Switch the appliance on or off</description>
 		<category>Switch</category>
+		<tags>
+			<point>Switch</point>
+			<property>Power</property>
+		</tags>
 	</channel-type>
 
 	<channel-type id="stop">
@@ -150,8 +178,8 @@
 		<description>Current temperature of the appliance</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Temperature</tag>
+			<point>Measurement</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.0f %unit%"/>
 	</channel-type>
@@ -162,8 +190,8 @@
 		<description>Target temperature to be reached by the appliance</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Setpoint</tag>
-			<tag>Temperature</tag>
+			<point>Setpoint</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.0f %unit%"/>
 	</channel-type>
@@ -172,6 +200,10 @@
 		<item-type>Switch</item-type>
 		<label>Super Cool</label>
 		<description>Start or stop Super Cooling</description>
+		<tags>
+			<point>Switch</point>
+			<property>Enabled</property>
+		</tags>
 		<state readOnly="false"></state>
 	</channel-type>
 
@@ -193,6 +225,10 @@
 		<item-type>Switch</item-type>
 		<label>Super Freeze</label>
 		<description>Start or stop Super Freezing</description>
+		<tags>
+			<point>Switch</point>
+			<property>Enabled</property>
+		</tags>
 		<state readOnly="false"></state>
 	</channel-type>
 
@@ -232,10 +268,10 @@
 		<state readOnly="true"></state>
 	</channel-type>
 
-	<channel-type id="spinningspeed" advanced="true">
-		<item-type>String</item-type>
+	<channel-type id="spinning-speed" advanced="true">
+		<item-type unitHint="rpm">Number:Frequency</item-type>
 		<label>Spinning Speed</label>
-		<description>Spinning speed in the program running on the appliance</description>
+		<description>Spinning speed of the currently running program on the appliance</description>
 		<state readOnly="true"></state>
 	</channel-type>
 
@@ -245,22 +281,22 @@
 		<description>Energy consumption by the currently running program on the appliance</description>
 		<category>Energy</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Energy</tag>
+			<point>Measurement</point>
+			<property>Energy</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
 
 	<channel-type id="water-consumption">
-		<item-type>Number:Volume</item-type>
+		<item-type unitHint="l,gal">Number:Volume</item-type>
 		<label>Water Consumption</label>
 		<description>Water consumption by the currently running program on the appliance</description>
 		<category>Water</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Water</tag>
+			<point>Measurement</point>
+			<property>Water</property>
 		</tags>
-		<state readOnly="true" pattern="%.1f l"/>
+		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
 
 	<channel-type id="laundry-weight" advanced="true">

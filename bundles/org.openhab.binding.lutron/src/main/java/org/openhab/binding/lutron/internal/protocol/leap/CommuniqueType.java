@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -34,8 +34,8 @@ public enum CommuniqueType {
     DELETEREQUEST("DeleteRequest"), // ?
     @SerializedName("SubscribeRequest")
     SUBSCRIBEREQUEST("SubscribeRequest"),
-    @SerializedName("UnubscribeRequest")
-    UNSUBSCRIBEREQUEST("UnubscribeRequest"),
+    @SerializedName("UnsubscribeRequest")
+    UNSUBSCRIBEREQUEST("UnsubscribeRequest"),
     @SerializedName("Execute")
     EXECUTEREQUEST("Execute"),
 

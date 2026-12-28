@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,6 +12,7 @@
  */
 package org.openhab.binding.knx.internal.client;
 
+import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
@@ -27,26 +28,27 @@ import org.openhab.core.thing.ThingUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import tuwien.auto.calimero.IndividualAddress;
-import tuwien.auto.calimero.KNXException;
-import tuwien.auto.calimero.KNXIllegalArgumentException;
-import tuwien.auto.calimero.knxnetip.KNXnetIPConnection;
-import tuwien.auto.calimero.knxnetip.KNXnetIPRouting;
-import tuwien.auto.calimero.knxnetip.KNXnetIPTunnel;
-import tuwien.auto.calimero.knxnetip.KNXnetIPTunnel.TunnelingLayer;
-import tuwien.auto.calimero.knxnetip.SecureConnection;
-import tuwien.auto.calimero.knxnetip.TcpConnection;
-import tuwien.auto.calimero.knxnetip.TcpConnection.SecureSession;
-import tuwien.auto.calimero.link.KNXNetworkLink;
-import tuwien.auto.calimero.link.KNXNetworkLinkIP;
-import tuwien.auto.calimero.link.medium.KNXMediumSettings;
-import tuwien.auto.calimero.link.medium.TPSettings;
+import io.calimero.IndividualAddress;
+import io.calimero.KNXException;
+import io.calimero.KNXIllegalArgumentException;
+import io.calimero.knxnetip.KNXnetIPConnection;
+import io.calimero.knxnetip.KNXnetIPRouting;
+import io.calimero.knxnetip.KNXnetIPTunnel;
+import io.calimero.knxnetip.KNXnetIPTunnel.TunnelingLayer;
+import io.calimero.knxnetip.SecureConnection;
+import io.calimero.knxnetip.StreamConnection.SecureSession;
+import io.calimero.knxnetip.TcpConnection;
+import io.calimero.link.KNXNetworkLink;
+import io.calimero.link.KNXNetworkLinkIP;
+import io.calimero.link.medium.KNXMediumSettings;
+import io.calimero.link.medium.TPSettings;
+import io.calimero.secure.Security;
 
 /**
  * IP specific {@link AbstractKNXClient} implementation.
  *
  * @author Simon Kaufmann - initial contribution and API.
- *
+ * @author Kai Kreuzer - local endpoint check for tunneling connections.
  */
 @NonNullByDefault
 public class IPClient extends AbstractKNXClient {
@@ -88,9 +90,9 @@ public class IPClient extends AbstractKNXClient {
             byte[] secureRoutingBackboneGroupKey, long secureRoutingLatencyToleranceMs, byte[] secureTunnelDevKey,
             int secureTunnelUser, byte[] secureTunnelUserKey, ThingUID thingUID, int responseTimeout, int readingPause,
             int readRetriesLimit, ScheduledExecutorService knxScheduler, CommandExtensionData commandExtensionData,
-            StatusUpdateCallback statusUpdateCallback) {
+            Security openhabSecurity, StatusUpdateCallback statusUpdateCallback) {
         super(autoReconnectPeriod, thingUID, responseTimeout, readingPause, readRetriesLimit, knxScheduler,
-                commandExtensionData, statusUpdateCallback);
+                commandExtensionData, openhabSecurity, statusUpdateCallback);
         this.ipConnectionType = ipConnectionType;
         this.ip = ip;
         this.localSource = localSource;
@@ -136,9 +138,9 @@ public class IPClient extends AbstractKNXClient {
         // Calimero service mode, ROUTING for both classic and secure routing
         int serviceMode = CustomKNXNetworkLinkIP.ROUTING;
         if (ipConnectionType == IpConnectionType.TUNNEL) {
-            serviceMode = CustomKNXNetworkLinkIP.TUNNELING;
+            serviceMode = CustomKNXNetworkLinkIP.TunnelingV1;
         } else if (ipConnectionType == IpConnectionType.SECURE_TUNNEL) {
-            serviceMode = CustomKNXNetworkLinkIP.TUNNELINGV2;
+            serviceMode = CustomKNXNetworkLinkIP.TunnelingV2;
         }
 
         // creating the connection here as a workaround for
@@ -160,6 +162,14 @@ public class IPClient extends AbstractKNXClient {
                     } catch (final UnknownHostException e) {
                         throw new KNXException("no local host available");
                     }
+                }
+                // check upfront whether the local endpoint can be bound, so an unassigned local IP address results in
+                // a configuration error instead of an error log from Calimero
+                try (DatagramSocket probeSocket = new DatagramSocket(local)) {
+                    // binding to the local endpoint succeeded, the socket is released again
+                } catch (final SocketException e) {
+                    throw new KNXIllegalArgumentException(
+                            "local IP address " + local.getHostString() + " is not available", e);
                 }
                 if (ipConnectionType == IpConnectionType.SECURE_TUNNEL) {
                     logger.trace("creating new TCP connection");

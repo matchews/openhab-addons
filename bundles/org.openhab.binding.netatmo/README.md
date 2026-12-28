@@ -3,16 +3,16 @@
 The Netatmo binding integrates the following Netatmo products:
 
 - _Personal Weather Station_. Reports temperature, humidity, air pressure, carbon dioxide concentration in the air, as well as the ambient noise level.
-- _Thermostat_. Reports ambient temperature, allow to check target temperature, consult and change furnace heating status.
-- _Indoor Camera / Welcome_. Reports last event and persons at home, consult picture and video from event/camera.
+- _Thermostat_. Reports ambient temperature, allows you to check target temperature, consult and change furnace heating status.
+- _Indoor Camera / Welcome_. Reports last event and persons at home, consults picture and video from event/camera.
 - _Siren_
-- _Outdoor Camera / Presence_. Reports last event, consult picture and video from event/camera.
+- _Outdoor Camera / Presence_. Reports last event, consults picture and video from event/camera.
 - _Doorbell_
 - _Smoke Detector_
 - _Smart Door Sensor_
 - _Carbon Monoxide Detector_
 
-See <https://www.netatmo.com/> for details on their product.
+See <https://www.netatmo.com/> for details on their products.
 
 ## Binding Configuration
 
@@ -24,7 +24,7 @@ Follow instructions under:
 
  1. Setting Up Your Account
  1. Registering Your Application
- 1. Setting Redirect URI and webhook URI can be skipped, these will be provided by the binding.
+ 1. Setting Redirect URI and webhook URI can be skipped; these will be provided by the binding.
 
 Variables needed for the setup of the binding are:
 
@@ -43,26 +43,30 @@ You will have to create at first a bridge to handle communication with your Neta
 
 The Account bridge has the following configuration elements:
 
-| Parameter         | Type   | Required | Description                                                                                                            |
-| ----------------- | ------ | -------- | ---------------------------------------------------------------------------------------------------------------------- |
-| clientId          | String | Yes      | Client ID provided for the application you created on <http://dev.netatmo.com/createapp>                               |
-| clientSecret      | String | Yes      | Client Secret provided for the application you created                                                                 |
-| webHookUrl        | String | No       | Protocol, public IP and port to access openHAB server from Internet                                                    |
-| webHookPostfix    | String | No       | String appended to the generated webhook address (should start with "/")                                               |
-| reconnectInterval | Number | No       | The reconnection interval to Netatmo API (in s)                                                                        |
+| Parameter         | Type    | Required | Description                                                                                                         |
+| ----------------- | ------- | -------- | ------------------------------------------------------------------------------------------------------------------- |
+| clientId          | String  | Yes      | Client ID provided for the application you created on <http://dev.netatmo.com/createapp>                            |
+| clientSecret      | String  | Yes      | Client Secret provided for the application you created                                                              |
+| webHookUrl        | String  | No       | Protocol, public IP and port to access openHAB server from internet                                                 |
+| webHookPostfix    | String  | No       | String appended to the generated webhook address (should start with "/")                                            |
+| reconnectInterval | Number  | No       | The reconnection interval to Netatmo API (in s)                                                                     |
+| useCloudWebhook   | Boolean | No       | Request the public webhook URL from openHAB Cloud Connector                                                         |
 
-**Supported channels for the Account bridge thing:**
+openHAB Cloud webhook publication will be prioritized over local webhook.
+
+**Supported channels for the Account bridge Thing:**
 
 | Channel Group | Channel Id    | Item Type | Description                                                        |
 | ------------- | ------------- | --------- | ------------------------------------------------------------------ |
 | monitoring    | request-count | Number    | Number of requests transmitted to Netatmo API during the last hour |
+| monitoring    | hook-set      | Switch    | Hook defined in configuration is declared at Netatmo server        |
 
 ### Configure the Bridge
 
 1. Complete the Netatmo Application Registration if you have not already done so, see above.
 1. Make sure you have your _Client ID_ and _Client Secret_ identities available.
-1. Add a new **"Netatmo Account"** thing. Choose new Id for the account, unless you like the generated one, put in the _Client ID_ and _Client Secret_ from the Netatmo Connect Application registration in their respective fields of the bridge configuration. Save the bridge.
-1. The bridge thing will go _OFFLINE_ / _CONFIGURATION_ERROR_ - this is fine. You have to authorize this bridge with Netatmo Connect.
+1. Add a new **"Netatmo Account"** Thing. Choose new Id for the account, unless you like the generated one, put in the _Client ID_ and _Client Secret_ from the Netatmo Connect Application registration in their respective fields of the bridge configuration. Save the bridge.
+1. The bridge Thing will go _OFFLINE_ / _CONFIGURATION_ERROR_ - this is fine. You have to authorize this bridge with Netatmo Connect.
 1. Go to the authorization page of your server. `http://<your openHAB address>:8080/netatmo/connect/<_CLIENT_ID_>`. Your newly added bridge should be listed there (no need for you to expose your openHAB server outside your local network for this).
 1. Press the _"Authorize Thing"_ button. This will take you either to the login page of Netatmo Connect or directly to the authorization screen. Login and/or authorize the application. You will be returned and the entry should go green.
 1. The bridge will go _ONLINE_.
@@ -103,17 +107,22 @@ Netatmo servers can send push notifications to the Netatmo Binding by using a ca
 The webhook URL is setup at Netatmo Account level using "Webhook Address" parameter.
 You will define here public way to access your openHAB server:
 
-```
+```text
 http(s)://xx.yy.zz.ww:443
 ```
 
 Your Netatmo App will be configured automatically by the bridge to the endpoint:
 
-```
+```text
 http(s)://xx.yy.zz.ww:443/netatmo/webhook/<_CLIENT_ID_><webHookPostfix>
 ```
 
-Please be aware of Netatmo own limits regarding webhook usage that lead to a 24h ban-time when webhook does not answer 5 times.
+Please be aware of Netatmo's own limits regarding webhook usage:
+
+- unanswered webhook 5 times leads to a 24h ban time
+- no more than one webhook per application
+
+Webhook enabled thing will publish push/pull mode on the `push-mode` channel.
 
 NB: Allowed ports for webhooks are 80, 88, 443 and 9443.
 
@@ -130,8 +139,7 @@ First login with your user.
 Then some examples of the documentation contain the **real results** of your weather station.
 In order to try the examples, you need the `device_id` of your Netatmo station.
 You can find it in the configuration menu of the app (android or apple).
-Get the IDs of your devices (indoor, outdoor, rain gauge)
-[here](https://dev.netatmo.com/resources/technical/reference/weather/getstationsdata).
+Get the IDs of your devices (indoor, outdoor, rain gauge) from the [official documentation](https://dev.netatmo.com/resources/technical/reference/weather/getstationsdata).
 
 `main_device` is the ID of the "main device", the indoor sensor.
 This is equal to the MAC address of the Netatmo.
@@ -146,6 +154,7 @@ You have to calculate the ID for the outside module as follows: (it cannot be re
 - if the first serial character is "i": start with "03"
 - if the first serial character is "j": start with "04"
 - if the first serial character is "k": start with "05"
+- if the first serial character is "l": start with "06"
 
 append ":00:00:",
 
@@ -161,8 +170,8 @@ If you did not manually create things in the *.things file, the Netatmo Binding 
 
 ### Weather Station Main Indoor Device
 
-Weather station does not need any refreshInterval setting.
-Based on a standard update period of 10mn by Netatmo systems - it will auto adapt to stick closest as possible to last data availability.
+Weather station uses a default `refreshInterval` of 10 minutes (can be adjusted), based on a standard update period of Netatmo systems.
+It will auto-adapt to stick as closely as possible to the last data availability.
 
 **Supported channels for the main indoor module:**
 
@@ -172,6 +181,7 @@ Based on a standard update period of 10mn by Netatmo systems - it will auto adap
 | pressure      | absolute            | Number:Pressure      | Pressure at sea level                            |
 | pressure      | trend               | String               | Pressure evolution trend over time               |
 | noise         | value               | Number:Dimensionless | Current noise level                              |
+| noise         | average             | Number:Dimensionless | Average noise level reported by the station (*)  |
 | humidity      | value               | Number:Dimensionless | Current humidity                                 |
 | humidity      | humidex             | Number               | Computed Humidex index                           |
 | humidity      | humidex-scale       | Number               | Humidex index appreciation                       |
@@ -185,11 +195,17 @@ Based on a standard update period of 10mn by Netatmo systems - it will auto adap
 | temperature   | dewpoint            | Number:Temperature   | Computed dewpoint temperature                    |
 | temperature   | dewpoint-depression | Number:Temperature   | Computed dewpoint depression                     |
 | airquality    | co2                 | Number:Dimensionless | CO2 level in ppm                                 |
+| airquality    | calibrating         | Switch               | CO2 sensor is currently calibrating (*)          |
 | location      | value               | Location             | Location of the device                           |
 | timestamp     | last-seen           | DateTime             | Last time the module reported its presence       |
 | timestamp     | measures            | DateTime             | Moment of the last measures update               |
 | signal        | strength            | Number               | Signal strength (0 for no signal, 1 for weak...) |
 | signal        | value               | Number:Power         | Signal strength in dBm                           |
+| signal        | ambient             | Number:Power         | RF ambient status reported by the station (*)    |
+|               | usb-status          | Switch               | USB status reported by the station (*)           |
+|               | push-mode           | Switch               | The thing receives push events via webhooks      |
+
+(*) Provided only in push mode
 
 All these channels are read only.
 
@@ -263,12 +279,16 @@ All these channels are read only.
 | temperature   | dewpoint            | Number:Temperature   | Computed dewpoint temperature                    |
 | temperature   | dewpoint-depression | Number:Temperature   | Computed dewpoint depression                     |
 | airquality    | co2                 | Number:Dimensionless | Air quality                                      |
+| airquality    | calibrating         | Switch               | CO2 sensor is currently calibrating (*)          |
 | timestamp     | last-seen           | DateTime             | Last time the module reported its presence       |
 | timestamp     | measures            | DateTime             | Moment of the last measures update               |
 | signal        | strength            | Number               | Signal strength (0 for no signal, 1 for weak...) |
 | signal        | value               | Number:Power         | Signal strength in dBm                           |
 | battery       | value               | Number               | Battery level                                    |
 | battery       | low-battery         | Switch               | Low battery                                      |
+|               | push-mode           | Switch               | The thing receives push events via webhooks      |
+
+(*) Provided only in push mode
 
 All these channels are read only.
 
@@ -330,11 +350,15 @@ All these channels are read only.
 
 ### Healthy Home Coach Device
 
+Home Coach uses a default `refreshInterval` of 10 minutes (can be adjusted), based on a standard update period of Netatmo systems.
+It will auto-adapt to stick as closely as possible to the last data availability.
+
 **Supported channels for the healthy home coach device:**
 
 | Channel Group | Channel Id          | Item Type            | Description                                      |
 | ------------- | ------------------- | -------------------- | ------------------------------------------------ |
 | noise         | value               | Number:Dimensionless | Current noise level                              |
+| noise         | average             | Number:Dimensionless | Average noise level reported by the Thing (*)    |
 | humidity      | value               | Number:Dimensionless | Current humidity                                 |
 | humidity      | humidex             | Number               | Computed Humidex index                           |
 | humidity      | humidex-scale       | Number               | Humidex index appreciation                       |
@@ -348,20 +372,24 @@ All these channels are read only.
 | temperature   | heat-index          | Number:Temperature   | Computed Heat Index                              |
 | temperature   | dewpoint            | Number:Temperature   | Computed dewpoint temperature                    |
 | temperature   | dewpoint-depression | Number:Temperature   | Computed dewpoint depression                     |
-| airquality    | health-index        | Number               | Health index (*)                                 |
+| airquality    | health-index        | Number               | Health index (**)                                |
 | airquality    | co2                 | Number:Dimensionless | Air quality                                      |
+| airquality    | calibrating         | Switch               | CO2 sensor is currently calibrating (*)          |
 | timestamp     | last-seen           | DateTime             | Last time the module reported its presence       |
 | timestamp     | measures            | DateTime             | Moment of the last measures update               |
 | signal        | strength            | Number               | Signal strength (0 for no signal, 1 for weak...) |
 | signal        | value               | Number:Power         | Signal strength in dBm                           |
+|               | usb-status          | Switch               | USB status reported by the Thing (*)             |
+|               | push-mode           | Switch               | The thing receives push events via webhooks      |
 
-(*) Health index values :
+(*) Provided only in push mode
+(**) Health index values:
 
-- 0 : healthy
-- 1 : fine
-- 2 : fair
-- 3 : poor
-- 4 : unhealthy
+- 0: healthy
+- 1: fine
+- 2: fair
+- 3: poor
+- 4: unhealthy
 
 All these channels are read only.
 
@@ -402,7 +430,7 @@ All these channels are read only.
 
 ### Room
 
-**Supported channels for the Room thing:**
+**Supported channels for the Room Thing:**
 
 | Channel Group | Channel Id            | Item Type            | Description                                             |
 | ------------- | --------------------- | -------------------- | ------------------------------------------------------- |
@@ -446,30 +474,30 @@ All these channels except setpoint and setpoint-mode are read only.
 
 ### Home
 
-A Home is the Thing holding various modules and devices. They can hold two areas of equipments : Security and Energy.
+A Home is the Thing holding various modules and devices. They can hold two areas of equipments: Security and Energy.
 Depending on the way it is configured the behaviour will be adapted and available channels can vary.
 
 **Home Configuration**
+The Home Thing has the following configuration elements:
 
-The Home thing has the following configuration elements:
+| Parameter       | Type    | Required | Description                                                                         |
+| --------------- | ------- | -------- | ----------------------------------------------------------------------------------- |
+| id (1)          | String  | No       | If you have a single type of equipment, this id is to be used for the home          |
+| energyId        | String  | No       | Id of a home holding energy control devices                                         |
+| securityId      | String  | No       | Id of a home holding security monitoring devices                                    |
+| refreshInterval | Integer | No       | Refresh interval for refreshing the data in seconds. Default 180.                   |
 
-| Parameter  | Type   | Required | Description                                                                         |
-| ---------- | ------ | -------- | ----------------------------------------------------------------------------------- |
-| id (1)     | String | No       | If you have a single type of equipment, this id is to be used for the home          |
-| energyId   | String | No       | Id of a home holding energy control devices                                         |
-| securityId | String | No       | Id of a home holding security monitoring devices                                    |
+At least one of these parameter must be filled - at most two:
 
-At least one of these parameter must be filled - at most two : 
+- id or securityId
+- id or energyId
+- securityId and energyId
 
-* id or securityId
-* id or energyId
-* securityId and energyId
-
-(1) this parameter is only kept for backward compatibility.
+(1) this parameter is kept for backward compatibility.
 
 All channels are read only.
 
-**Supported channels for the Security Home thing:**
+**Supported channels for the Security Home Thing:**
 
 | Channel Group | Channel Id             | Item Type | Description                                      |
 | ------------- | ---------------------- | --------- | ------------------------------------------------ |
@@ -477,9 +505,16 @@ All channels are read only.
 | security      | unknown-person-count   | Number    | Total number of unknown persons that are at home |
 | security      | unknown-person-picture | Image     | Snapshot of unknown person that is at home       |
 
-**Supported trigger channels for the Security Home thing:**
+**Supported channels for the Energy Home Thing:**
 
-**Supported trigger channels for the Security Home, Presence and Doorbell thing:**
+| Channel Group | Channel Id             | Item Type   | Read/Write | Description                                               |
+| ------------- | ---------------------- | ----------- | ---------- | --------------------------------------------------------- |
+| energy        | setpoint-duration      | Number:Time | Read-only  | Default duration of manual setpoint changes               |
+| energy        | planning               | String      | Read-write | Planning currently applied when following weekly schedule |
+| energy        | mode                   | String      | Read-write | Chosen thermostat mode (home, frost guard, manual, max)   |
+| energy        | end                    | DateTime    | Read-only  | End time of the currently applied thermostat mode         |
+
+**Supported trigger channels for the Security Home, Presence and Doorbell Thing:**
 
 | Channel Type ID | Options            | Description                                                         |
 |-----------------|--------------------|---------------------------------------------------------------------|
@@ -516,7 +551,7 @@ Warnings:
 - The URL of the live snapshot is a fixed URL so the value of the channel cameraLivePictureUrl / welcomeCameraLivePictureUrl will never be updated once first set by the binding. So to get a refreshed picture, you need to use the refresh parameter in your sitemap image element.
 - Some features like the video monitoring are accessed via the local network, so it may be helpful to set a static IP address for the camera within your local network.
 
-**Supported channels for the Welcome Camera thing:**
+**Supported channels for the Welcome Camera Thing:**
 
 | Channel Group  | Channel ID           | Item Type    | Read/Write | Description                                                                                                                                 |
 |----------------| -------------------- | ------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -524,10 +559,10 @@ Warnings:
 | status         | monitoring           | Switch       | Read-write | State of the camera (video surveillance on/off)                                                                                             |
 | status         | sd-card              | String       | Read-only  | State of the SD card                                                                                                                        |
 | status         | alim                 | String       | Read-only  | State of the power connector                                                                                                                |
-| live           | picture              | Image        | Read-only  | Camera Live Snapshot                                                                                                                        |
+| live           | picture (**)         | Image        | Read-only  | Camera Live Snapshot                                                                                                                        |
 | live           | local-picture-url    | String       | Read-only  | Local Url of the live snapshot for this camera                                                                                              |
 | live           | vpn-picture-url      | String       | Read-only  | Url of the live snapshot for this camera through Netatmo VPN.                                                                               |
-| live           | local-stream-url (*) | String       | Read-only  | Local Url of the live stream for this camera (accessible if openhab server and camera are located on the same lan.                          |
+| live           | local-stream-url (*) | String       | Read-only  | Local Url of the live stream for this camera (accessible if openHAB server and camera are located on the same lan.                          |
 | live           | vpn-stream-url (*)   | String       | Read-only  | Url of the live stream for this camera through Netatmo VPN.                                                                                 |
 | signal         | strength             | Number       | Read-only  | Signal strength (0 for no signal, 1 for weak...)                                                                                            |
 | signal         | value                | Number:Power | Read-only  | Signal strength in dBm                                                                                                                      |
@@ -542,9 +577,10 @@ Warnings:
 | last-event     | video-status         | String       | Read-only  | Status of the video (recording, deleted or available)                                                                                       |
 | last-event     | person-id            | String       | Read-only  | Id of the person the event is about (if any)                                                                                                |
 
-(*) This channel is configurable : low, poor, high.
+(*) This channel is configurable: low, poor, high.
+(**) This channel handles the REFRESH command for on demand update.
 
-**Supported channels for the Presence Camera thing:**
+**Supported channels for the Presence Camera Thing:**
 
 Warnings:
 
@@ -558,12 +594,12 @@ Warnings:
 | status         | alim                 | String       | Read-only  | State of the power connector                                                                                                                |
 | live           | picture              | Image        | Read-only  | Camera Live Snapshot                                                                                                                        |
 | live           | picture-url          | String       | Read-only  | Url of the live snapshot for this camera                                                                                                    |
-| live           | local-stream-url (*) | String       | Read-only  | Local Url of the live stream for this camera (accessible if openhab server and camera are located on the same lan.                          |
+| live           | local-stream-url (*) | String       | Read-only  | Local Url of the live stream for this camera (accessible if openHAB server and camera are located on the same lan.                          |
 | live           | vpn-stream-url (*)   | String       | Read-only  | Url of the live stream for this camera through Netatmo VPN.                                                                                 |
 | signal         | strength             | Number       | Read-only  | Signal strength (0 for no signal, 1 for weak...)                                                                                            |
 | signal         | value                | Number:Power | Read-only  | Signal strength in dBm                                                                                                                      |
 | presence       | floodlight           | String       | Read-write | Sets the floodlight to ON/OFF/AUTO                                                                                                          |
-| presence       | siren                | Switch       | Read-write | Status of the siren, if silent or emitting an alarm                                                                                         |
+| presence       | siren                | Switch       | Read-only  | Status of the siren, if silent or emitting an alarm                                                                                         |
 | last-event     | type                 | String       | Read-only  | Type of event                                                                                                                               |
 | last-event     | subtype              | String       | Read-only  | Sub-type of event                                                                                                                           |
 | last-event     | time                 | DateTime     | Read-only  | Time of occurrence of event                                                                                                                 |
@@ -582,9 +618,9 @@ Warnings:
 | sub-event      | snapshot             | Image        | Read-only  | picture of the snapshot                                                                                                                     |
 | sub-event      | vignette             | Image        | Read-only  | picture of the vignette                                                                                                                     |
 
-(*) This channel is configurable : low, poor, high.
+(*) This channel is configurable: low, poor, high.
 
-**Supported channels for the Doorbell thing:**
+**Supported channels for the Doorbell Thing:**
 
 | Channel Group       | Channel ID        | Item Type    | Read/Write | Description                                                                                                                                 |
 |---------------------| ----------------- |--------------| ---------- |---------------------------------------------------------------------------------------------------------------------------------------------|
@@ -611,7 +647,7 @@ Warnings:
 
 Note: live feeds either locally or via VPN are not available in Netatmo API.
 
-**Supported channels for the Siren thing:**
+**Supported channels for the Siren Thing:**
 
 | Channel Group | Channel ID  | Item Type    | Read/Write | Description                                         |
 | ------------- | ----------- | ------------ | ---------- | --------------------------------------------------- |
@@ -623,7 +659,7 @@ Note: live feeds either locally or via VPN are not available in Netatmo API.
 | battery       | value       | Number       | Read-only  | Battery level                                       |
 | battery       | low-battery | Switch       | Read-only  | Low battery                                         |
 
-**Supported channels for the Door Tag thing:**
+**Supported channels for the Door Tag Thing:**
 
 | Channel Group | Channel ID  | Item Type    | Read/Write | Description                                      |
 | ------------- | ----------- | ------------ | ---------- | ------------------------------------------------ |
@@ -638,25 +674,26 @@ Note: live feeds either locally or via VPN are not available in Netatmo API.
 
 Netatmo API distinguishes two kinds of persons:
 
-- Known persons : have been identified by the camera and you have defined a name for those.
-- Unknown persons : identified by the camera, but no name defined.
+- Known persons: have been identified by the camera and you have defined a name for those.
+- Unknown persons: identified by the camera, but no name defined.
 
 Person things are automatically created in discovery process for all known persons.
 
-**Supported channels for the Person thing:**
+**Supported channels for the Person Thing:**
 
-| Channel Group | Channel ID   | Item Type | Description                                            |
-| ------------- | ------------ | --------- | ------------------------------------------------------ |
-| person        | avatar-url   | String    | URL for the avatar of this person                      |
-| person        | avatar       | Image     | Avatar of this person                                  |
-| person        | at-home      | Switch    | Indicates if this person is known to be at home or not |
-| person        | last-seen    | DateTime  | Moment when this person was last seen                  |
-| last-event    | subtype      | String    | Sub-type of event                                      |
-| last-event    | message      | String    | Last event message from this person                    |
-| last-event    | time         | DateTime  | Moment of the last event for this person               |
-| last-event    | snapshot     | Image     | Picture of the last event for this person              |
-| last-event    | snapshot-url | String    | URL for the picture of the last event for this person  |
-| last-event    | camera-id    | String    | ID of the camera that triggered the event              |
+| Channel Group  | Channel ID   | Item Type | Description                                                                                       |
+| -------------- | ------------ | --------- | ------------------------------------------------------------------------------------------------- |
+| security-event | home-event   |           | Trigger channel which is triggered by an event for this person (PERSON, PERSON_AWAY, PERSON_HOME) |
+| person         | avatar-url   | String    | URL for the avatar of this person                                                                 |
+| person         | avatar       | Image     | Avatar of this person                                                                             |
+| person         | at-home      | Switch    | Indicates if this person is known to be at home or not                                            |
+| person         | last-seen    | DateTime  | Moment when this person was last seen                                                             |
+| last-event     | subtype      | String    | Sub-type of event                                                                                 |
+| last-event     | message      | String    | Last event message from this person                                                               |
+| last-event     | time         | DateTime  | Moment of the last event for this person                                                          |
+| last-event     | snapshot     | Image     | Picture of the last event for this person                                                         |
+| last-event     | snapshot-url | String    | URL for the picture of the last event for this person                                             |
+| last-event     | camera-id    | String    | ID of the camera that triggered the event                                                         |
 
 All these channels except at-home are read only.
 
@@ -664,7 +701,7 @@ All these channels except at-home are read only.
 
 All these channels are read only.
 
-**Supported channels for the Smoke Detector thing:**
+**Supported channels for the Smoke Detector Thing:**
 
 | Channel Group | Channel Id | Item Type    | Description                                      |
 | ------------- | ---------- | ------------ | ------------------------------------------------ |
@@ -680,7 +717,7 @@ All these channels are read only.
 
 All these channels are read only.
 
-**Supported channels for the Carbon Monoxide Detector thing:**
+**Supported channels for the Carbon Monoxide Detector Thing:**
 
 | Channel Group | Channel Id | Item Type    | Description                                      |
 | ------------- | ---------- | ------------ | ------------------------------------------------ |
@@ -805,7 +842,7 @@ sitemap netatmo label="Netatmo" {
         Text item=Indoor_TimeStamp
         Text item=Indoor_LastSeen
     }
-    Frame label="Outdoor" { 
+    Frame label="Outdoor" {
         Text item=Outdoor_Temperature
         Text item=Outdoor_TempTrend
         Text item=Outdoor_Humidity
@@ -886,7 +923,7 @@ Example
 ```java
  val actions = getActions("netatmo","netatmo:room:myaccount:myhome:livingroom")
  if(null === actions) {
-        logInfo("actions", "Actions not found, check thing ID")
+        logInfo("actions", "Actions not found, check Thing ID")
         return
  }
 ```

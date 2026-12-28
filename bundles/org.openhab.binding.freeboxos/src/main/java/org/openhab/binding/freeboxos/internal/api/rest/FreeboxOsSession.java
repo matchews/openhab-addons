@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -19,8 +19,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import javax.ws.rs.core.UriBuilder;
-
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.eclipse.jetty.http.HttpMethod;
@@ -34,6 +32,8 @@ import org.openhab.binding.freeboxos.internal.config.FreeboxOsConfiguration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import jakarta.ws.rs.core.UriBuilder;
+
 /**
  * The {@link FreeboxOsSession} is responsible for sending requests toward a given url and transform the answer in
  * appropriate dto.
@@ -44,14 +44,34 @@ import org.slf4j.LoggerFactory;
 public class FreeboxOsSession {
     private static final String API_VERSION_PATH = "api_version";
 
+    private static final Map<Class<? extends RestManager>, Class<? extends RestManager>> PARENT_REST_MANAGERS = Map.of(
+            MediaReceiverManager.class, AirMediaManager.class, //
+            LanBrowserManager.class, LanManager.class, //
+            SambaManager.class, NetShareManager.class, //
+            AfpManager.class, NetShareManager.class, //
+            APManager.class, WifiManager.class);
+
     private final Logger logger = LoggerFactory.getLogger(FreeboxOsSession.class);
+
+    // All access must be guarded by "this"
     private final Map<Class<? extends RestManager>, RestManager> restManagers = new HashMap<>();
     private final ApiHandler apiHandler;
 
-    private @NonNullByDefault({}) UriBuilder uriBuilder;
+    private final Object uriBuilderLock = new Object();
+
+    // All access must be guarded by "uriBuilderLock"
+    private @Nullable UriBuilder uriBuilder;
+
+    // All access must be guarded by "this"
     private @Nullable Session session;
+
+    // All access must be guarded by "this"
     private String appToken = "";
-    private int wsReconnectInterval;
+    private volatile int wsReconnectInterval;
+
+    // All access must be guarded by "this"
+    @Nullable
+    private Boolean vmSupported;
 
     public enum BoxModel {
         FBXGW_R1_FULL, // Freebox Server (v6) revision 1
@@ -83,9 +103,13 @@ public class FreeboxOsSession {
     public void initialize(FreeboxOsConfiguration config) throws FreeboxException, InterruptedException {
         ApiVersion version = apiHandler.executeUri(config.getUriBuilder(API_VERSION_PATH).build(), HttpMethod.GET,
                 ApiVersion.class, null, null);
-        this.uriBuilder = config.getUriBuilder(version.baseUrl());
+        synchronized (uriBuilderLock) {
+            this.uriBuilder = config.getUriBuilder(version.baseUrl());
+        }
         this.wsReconnectInterval = config.wsReconnectInterval;
+        this.vmSupported = null;
         getManager(LoginManager.class);
+        getManager(SystemManager.class);
         getManager(NetShareManager.class);
         getManager(LanManager.class);
         getManager(WifiManager.class);
@@ -94,10 +118,25 @@ public class FreeboxOsSession {
     }
 
     public void openSession(String appToken) throws FreeboxException {
-        Session newSession = getManager(LoginManager.class).openSession(appToken);
-        getManager(WebSocketManager.class).openSession(newSession.sessionToken(), wsReconnectInterval);
-        session = newSession;
-        this.appToken = appToken;
+        Boolean vmSupported;
+        Session session;
+        synchronized (this) {
+            session = this.session;
+            if (session != null) {
+                closeSession();
+            }
+            session = getManager(LoginManager.class).openSession(appToken);
+            this.session = session;
+            this.appToken = appToken;
+            if (this.vmSupported == null) {
+                vmSupported = getManager(SystemManager.class).getConfig().modelInfo().hasVm();
+                this.vmSupported = vmSupported;
+            } else {
+                vmSupported = this.vmSupported;
+            }
+        }
+        getManager(WebSocketManager.class).openSession(session.sessionToken(), wsReconnectInterval,
+                Boolean.TRUE.equals(vmSupported));
     }
 
     public String grant() throws FreeboxException {
@@ -105,28 +144,49 @@ public class FreeboxOsSession {
     }
 
     public void closeSession() {
-        Session currentSession = session;
-        if (currentSession != null) {
+        Session currentSession;
+        WebSocketManager webSocketManager = null;
+        LoginManager loginManager = null;
+        synchronized (this) {
+            currentSession = session;
+            if (currentSession != null) {
+                try {
+                    webSocketManager = getManager(WebSocketManager.class);
+                    loginManager = getManager(LoginManager.class);
+                } catch (FreeboxException e) {
+                    logger.warn("Error preparing to close session: {}", e.getMessage());
+                    logger.trace("", e);
+                }
+            }
+            session = null;
+            appToken = "";
+            restManagers.clear();
+        }
+        if (webSocketManager != null) {
+            webSocketManager.dispose();
+        }
+        if (loginManager != null) {
             try {
-                getManager(WebSocketManager.class).dispose();
-                getManager(LoginManager.class).closeSession();
-                session = null;
+                loginManager.closeSession();
             } catch (FreeboxException e) {
-                logger.warn("Error closing session: {}", e.getMessage());
+                if (e.getErrorCode() == ErrorCode.INVALID_SESSION) {
+                    // just ignore, it's what we want to do
+                } else {
+                    logger.warn("Error closing session: {}", e.getMessage());
+                    logger.trace("", e);
+                }
             }
         }
-        appToken = "";
-        restManagers.clear();
     }
 
-    private synchronized <F, T extends Response<F>> List<F> execute(URI uri, HttpMethod method, Class<T> clazz,
-            boolean retryAuth, int retryCount, @Nullable Object aPayload) throws FreeboxException {
+    private <F, T extends Response<F>> List<F> execute(URI uri, HttpMethod method, Class<T> clazz, boolean retryAuth,
+            int retryCount, @Nullable Object aPayload) throws FreeboxException {
         try {
             T response = apiHandler.executeUri(uri, method, clazz, getSessionToken(), aPayload);
             if (response.getErrorCode() == ErrorCode.INTERNAL_ERROR && retryCount > 0) {
                 return execute(uri, method, clazz, false, retryCount - 1, aPayload);
             } else if (retryAuth && response.getErrorCode() == ErrorCode.AUTH_REQUIRED) {
-                openSession(appToken);
+                openSession(getAppToken());
                 return execute(uri, method, clazz, false, retryCount, aPayload);
             }
             if (!response.isSuccess()) {
@@ -135,7 +195,7 @@ public class FreeboxOsSession {
             return response.getResult();
         } catch (FreeboxException e) {
             if (ErrorCode.AUTH_REQUIRED.equals(e.getErrorCode())) {
-                openSession(appToken);
+                openSession(getAppToken());
                 return execute(uri, method, clazz, false, retryCount, aPayload);
             }
             throw e;
@@ -151,6 +211,10 @@ public class FreeboxOsSession {
 
     @SuppressWarnings("unchecked")
     public synchronized <T extends RestManager> T getManager(Class<T> clazz) throws FreeboxException {
+        Class<? extends RestManager> parentClazz = PARENT_REST_MANAGERS.get(clazz);
+        if (parentClazz != null) {
+            getManager(parentClazz);
+        }
         RestManager manager = restManagers.get(clazz);
         if (manager == null) {
             try {
@@ -169,22 +233,44 @@ public class FreeboxOsSession {
         return (T) manager;
     }
 
-    public <T extends RestManager> T addManager(Class<T> clazz, T manager) {
+    public synchronized String getAppToken() {
+        return appToken;
+    }
+
+    public synchronized <T extends RestManager> T addManager(Class<T> clazz, T manager) {
         restManagers.put(clazz, manager);
         return manager;
     }
 
     boolean hasPermission(LoginManager.Permission required) {
-        Session currentSession = session;
+        Session currentSession;
+        synchronized (this) {
+            currentSession = session;
+        }
         return currentSession != null ? currentSession.hasPermission(required) : false;
     }
 
     private @Nullable String getSessionToken() {
-        Session currentSession = session;
+        Session currentSession;
+        synchronized (this) {
+            currentSession = session;
+        }
         return currentSession != null ? currentSession.sessionToken() : null;
     }
 
+    /**
+     * @return The {@link UriBuilder} instance.
+     *
+     * @throws IllegalStateException if the {@link UriBuilder} hasn't been instantiated.
+     */
     public UriBuilder getUriBuilder() {
+        UriBuilder uriBuilder;
+        synchronized (uriBuilderLock) {
+            uriBuilder = this.uriBuilder;
+        }
+        if (uriBuilder == null) {
+            throw new IllegalStateException(getClass().getSimpleName() + " hasn't been initialized yet");
+        }
         return uriBuilder.clone();
     }
 

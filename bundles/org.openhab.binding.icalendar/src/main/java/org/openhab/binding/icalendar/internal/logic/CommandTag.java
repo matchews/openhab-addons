@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -20,7 +20,6 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.HSBType;
 import org.openhab.core.library.types.OnOffType;
-import org.openhab.core.library.types.OpenClosedType;
 import org.openhab.core.library.types.PercentType;
 import org.openhab.core.library.types.PlayPauseType;
 import org.openhab.core.library.types.QuantityType;
@@ -51,12 +50,12 @@ import org.slf4j.LoggerFactory;
 public class CommandTag {
 
     private static final List<Class<? extends Command>> otherCommandTypes = Arrays.asList(HSBType.class,
-            DecimalType.class, QuantityType.class, OnOffType.class, OpenClosedType.class, UpDownType.class,
-            PlayPauseType.class, RewindFastforwardType.class, StringType.class);
+            DecimalType.class, QuantityType.class, OnOffType.class, UpDownType.class, PlayPauseType.class,
+            RewindFastforwardType.class, StringType.class);
 
     private static final List<Class<? extends Command>> percentCommandType = Arrays.asList(PercentType.class);
 
-    private static final Logger logger = LoggerFactory.getLogger(CommandTag.class);
+    private static final Logger LOGGER = LoggerFactory.getLogger(CommandTag.class);
 
     private String inputLine;
     private CommandTagType tagType;
@@ -150,15 +149,15 @@ public class CommandTag {
 
     public static @Nullable CommandTag createCommandTag(String inputLine) {
         if (inputLine.isEmpty() || !CommandTagType.prefixValid(inputLine)) {
-            logger.trace("Command Tag Trace: \"{}\" => NOT a (valid) Command Tag!", inputLine);
+            LOGGER.trace("Command Tag Trace: \"{}\" => NOT a (valid) Command Tag!", inputLine);
             return null;
         }
         try {
             final CommandTag tag = new CommandTag(inputLine);
-            logger.trace("Command Tag Trace: \"{}\" => Fully valid Command Tag!", inputLine);
+            LOGGER.trace("Command Tag Trace: \"{}\" => Fully valid Command Tag!", inputLine);
             return tag;
         } catch (IllegalArgumentException e) {
-            logger.warn("{}", e.getMessage());
+            LOGGER.warn("{}", e.getMessage());
             return null;
         }
     }

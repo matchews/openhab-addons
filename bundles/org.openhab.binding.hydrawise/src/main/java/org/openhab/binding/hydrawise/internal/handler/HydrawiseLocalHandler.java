@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -179,7 +179,7 @@ public class HydrawiseLocalHandler extends BaseThingHandler {
             initPolling(COMMAND_REFRESH_SECONDS);
         } catch (HydrawiseAuthenticationException e) {
             logger.debug("Credentials not valid");
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "Credentials not valid");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Credentials not valid");
             configureInternal();
         }
     }
@@ -214,7 +214,8 @@ public class HydrawiseLocalHandler extends BaseThingHandler {
                 updateGroupState(group, CHANNEL_ZONE_TIME_LEFT, new QuantityType<>(0, Units.SECOND));
             }
 
-            updateGroupState(CHANNEL_GROUP_ALLZONES, CHANNEL_ZONE_RUN, OnOffType.from(!status.running.isEmpty()));
+            updateGroupState(CHANNEL_GROUP_ALLZONES, CHANNEL_ZONE_RUN,
+                    !status.running.isEmpty() ? OnOffType.ON : OnOffType.OFF);
         });
     }
 
@@ -244,15 +245,14 @@ public class HydrawiseLocalHandler extends BaseThingHandler {
                 initPolling(refresh);
             } else {
                 logger.debug("Could not connect to service");
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                        "Invalid response from service");
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Invalid response from service");
             }
         } catch (HydrawiseConnectionException e) {
             logger.debug("Could not connect to service");
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
         } catch (HydrawiseAuthenticationException e) {
             logger.debug("Credentials not valid");
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "Credentials not valid");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Credentials not valid");
         }
     }
 
@@ -293,7 +293,7 @@ public class HydrawiseLocalHandler extends BaseThingHandler {
         } catch (HydrawiseConnectionException e) {
             // poller will continue to run, set offline until next run
             logger.debug("Exception polling", e);
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
         } catch (HydrawiseAuthenticationException e) {
             // if are creds are not valid, we need to try re authorizing again
             logger.debug("Authorization exception during polling", e);

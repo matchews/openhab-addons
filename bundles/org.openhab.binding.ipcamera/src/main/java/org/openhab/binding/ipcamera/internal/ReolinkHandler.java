@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -20,6 +20,9 @@ import java.util.List;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.ipcamera.internal.ReolinkState.GetAbilityResponse;
+import org.openhab.binding.ipcamera.internal.ReolinkState.GetAbilityResponse.Value.Ability;
+import org.openhab.binding.ipcamera.internal.ReolinkState.GetAbilityResponse.Value.Ability.AbilityChn;
+import org.openhab.binding.ipcamera.internal.ReolinkState.GetAbilityResponse.Value.Ability.AbilityKey;
 import org.openhab.binding.ipcamera.internal.ReolinkState.GetAiStateResponse;
 import org.openhab.binding.ipcamera.internal.handler.IpCameraHandler;
 import org.openhab.core.library.types.OnOffType;
@@ -54,8 +57,56 @@ public class ReolinkHandler extends ChannelDuplexHandler {
         ipCameraHandler = thingHandler;
     }
 
+    /**
+     * NVRs and hubs report one abilityChn entry per input channel, so the entry of the configured channel is used.
+     * Stand-alone cameras report a single entry for channel 0.
+     */
+    static AbilityChn channelAbility(Ability ability, int nvrChannel) {
+        AbilityChn[] abilityChn = ability.abilityChn;
+        if (nvrChannel >= 0 && nvrChannel < abilityChn.length && abilityChn[nvrChannel] != null) {
+            return abilityChn[nvrChannel];
+        }
+        if (abilityChn.length > 0 && abilityChn[0] != null) {
+            return abilityChn[0];
+        }
+        return ability.new AbilityChn();
+    }
+
+    /**
+     * NVRs and hubs report some per channel abilities only with a version and permit 0, e.g. supportAudioAlarm of
+     * the Home Hub, so either value marks the ability as supported.
+     */
+    static boolean isSupported(@Nullable AbilityKey key) {
+        return key != null && (key.permit != 0 || key.ver > 0);
+    }
+
+    /**
+     * Removes the channel if this camera channel does not report the ability, or adds it again if an earlier reply or
+     * version of the binding removed it.
+     */
+    private void checkChannelAbility(@Nullable AbilityKey key, String channelId, String name,
+            List<org.openhab.core.thing.Channel> removeChannels) {
+        if (isSupported(key)) {
+            ipCameraHandler.addMissingChannels(List.of(channelId));
+            return;
+        }
+        ipCameraHandler.logger.debug("Camera has no {} support.", name);
+        org.openhab.core.thing.Channel channel = ipCameraHandler.getThing().getChannel(channelId);
+        if (channel != null) {
+            removeChannels.add(channel);
+        }
+    }
+
     public void setURL(String url) {
         requestUrl = url;
+    }
+
+    private String enableAlarmBuilder(String command, String alarmType, String enable) {
+        return "[\r\n" + "    {\r\n" + "        \"cmd\": \"" + command + "\",\r\n" + "        \"param\": {\r\n"
+                + "            \"" + alarmType + "\": {\r\n" + "                \"enable\": " + enable + ",\r\n"
+                + "                \"schedule\": {\r\n" + "                    \"channel\": "
+                + ipCameraHandler.cameraConfig.getNvrChannel() + "\r\n" + "                }\r\n" + "            }\r\n"
+                + "        }\r\n" + "    }\r\n" + "]";
     }
 
     // This handles the incoming http replies back from the camera.
@@ -74,10 +125,18 @@ public class ReolinkHandler extends ChannelDuplexHandler {
             } else {
                 cutDownURL = requestUrl.substring(0, afterCommand);
             }
+            if (ReolinkStatus.isLoginRequired(content) && requestUrl.contains(ipCameraHandler.reolinkAuth)) {
+                // only react if the request used the current token, not a token that was just renewed
+                ipCameraHandler.reolinkTokenRejected();
+            }
             switch (cutDownURL) {// Use a cutdown URL as we can not use variables in a switch()
                 case "/api.cgi?cmd=Login":
+                    String previousAuth = ipCameraHandler.reolinkAuth;
                     ipCameraHandler.reolinkAuth = "&token=" + Helper.searchString(content, "\"name\" : \"");
                     if (ipCameraHandler.reolinkAuth.length() > 7) {
+                        if (!previousAuth.equals(ipCameraHandler.reolinkAuth)) {
+                            ipCameraHandler.logoutReolinkToken(previousAuth);
+                        }
                         ipCameraHandler.logger.debug("Your Reolink camera gave a login:{}",
                                 ipCameraHandler.reolinkAuth);
                         ipCameraHandler.snapshotUri = "/cgi-bin/api.cgi?cmd=Snap&channel="
@@ -89,7 +148,8 @@ public class ReolinkHandler extends ChannelDuplexHandler {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=GetAbility" + ipCameraHandler.reolinkAuth,
                                 "[{ \"cmd\":\"GetAbility\", \"param\":{ \"User\":{ \"userName\":\"admin\" }}}]");
                     } else {
-                        ipCameraHandler.logger.info("Your Reolink camera gave a bad login response:{}", content);
+                        ipCameraHandler.cameraConfigError(
+                                "Check your user and password are correct as the Reolink camera gave a bad login response");
                     }
                     break;
                 case "/api.cgi?cmd=GetAbility": // Used to check what channels the camera supports
@@ -105,7 +165,15 @@ public class ReolinkHandler extends ChannelDuplexHandler {
                                     getAbilityResponse[0].error.detail);
                             return;
                         }
-                        ipCameraHandler.reolinkScheduleVersion = getAbilityResponse[0].value.ability.scheduleVersion.ver;
+                        AbilityChn chnAbility = channelAbility(getAbilityResponse[0].value.ability,
+                                ipCameraHandler.cameraConfig.getNvrChannel());
+                        ipCameraHandler.logger.debug("GetAbility of channel {}: {}",
+                                ipCameraHandler.cameraConfig.getNvrChannel(), gson.toJson(chnAbility));
+                        if (getAbilityResponse[0].value.ability.scheduleVersion == null) {
+                            ipCameraHandler.logger.debug("Camera has no Schedule support.");
+                        } else {
+                            ipCameraHandler.reolinkScheduleVersion = getAbilityResponse[0].value.ability.scheduleVersion.ver;
+                        }
                         if (getAbilityResponse[0].value.ability.supportFtpEnable == null
                                 || getAbilityResponse[0].value.ability.supportFtpEnable.permit == 0) {
                             ipCameraHandler.logger.debug("Camera has no Enable FTP support.");
@@ -122,30 +190,14 @@ public class ReolinkHandler extends ChannelDuplexHandler {
                                 removeChannels.add(channel);
                             }
                         }
-                        if (getAbilityResponse[0].value.ability.abilityChn[0].supportAiDogCat == null
-                                || getAbilityResponse[0].value.ability.abilityChn[0].supportAiDogCat.permit == 0) {
-                            ipCameraHandler.logger.debug("Camera has no AiDogCat support.");
-                            channel = ipCameraHandler.getThing().getChannel(CHANNEL_ANIMAL_ALARM);
-                            if (channel != null) {
-                                removeChannels.add(channel);
-                            }
-                        }
-                        if (getAbilityResponse[0].value.ability.abilityChn[0].supportAiPeople == null
-                                || getAbilityResponse[0].value.ability.abilityChn[0].supportAiPeople.permit == 0) {
-                            ipCameraHandler.logger.debug("Camera has no AiPeople support.");
-                            channel = ipCameraHandler.getThing().getChannel(CHANNEL_HUMAN_ALARM);
-                            if (channel != null) {
-                                removeChannels.add(channel);
-                            }
-                        }
-                        if (getAbilityResponse[0].value.ability.abilityChn[0].supportAiVehicle == null
-                                || getAbilityResponse[0].value.ability.abilityChn[0].supportAiVehicle.permit == 0) {
-                            ipCameraHandler.logger.debug("Camera has no AiVehicle support.");
-                            channel = ipCameraHandler.getThing().getChannel(CHANNEL_CAR_ALARM);
-                            if (channel != null) {
-                                removeChannels.add(channel);
-                            }
-                        }
+                        checkChannelAbility(chnAbility.supportAiDogCat, CHANNEL_ANIMAL_ALARM, "AiDogCat",
+                                removeChannels);
+                        checkChannelAbility(chnAbility.supportAiTrackClassify, CHANNEL_AUTO_TRACKING, "AiTrackClassify",
+                                removeChannels);
+                        checkChannelAbility(chnAbility.supportAiPeople, CHANNEL_HUMAN_ALARM, "AiPeople",
+                                removeChannels);
+                        checkChannelAbility(chnAbility.supportAiVehicle, CHANNEL_CAR_ALARM, "AiVehicle",
+                                removeChannels);
                         if (getAbilityResponse[0].value.ability.supportEmailEnable == null
                                 || getAbilityResponse[0].value.ability.supportEmailEnable.permit == 0) {
                             ipCameraHandler.logger.debug("Camera has no EmailEnable support.");
@@ -170,32 +222,57 @@ public class ReolinkHandler extends ChannelDuplexHandler {
                                 removeChannels.add(channel);
                             }
                         }
-                        if (getAbilityResponse[0].value.ability.supportAudioAlarmEnable == null
-                                || getAbilityResponse[0].value.ability.supportAudioAlarmEnable.permit == 0) {
-                            ipCameraHandler.logger.debug("Camera has no AudioAlarm support.");
+                        boolean audioAlarmEnable = getAbilityResponse[0].value.ability.supportAudioAlarmEnable != null
+                                && getAbilityResponse[0].value.ability.supportAudioAlarmEnable.permit != 0;
+                        if (!audioAlarmEnable) {
+                            ipCameraHandler.logger.debug("Camera has no support for controlling AudioAlarms.");
                             channel = ipCameraHandler.getThing().getChannel(CHANNEL_THRESHOLD_AUDIO_ALARM);
                             if (channel != null) {
                                 removeChannels.add(channel);
                             }
+                        }
+                        // NVRs and hubs report the siren (AudioAlarmV20) per channel only.
+                        if (!audioAlarmEnable && !isSupported(chnAbility.supportAudioAlarm)) {
+                            ipCameraHandler.logger.debug("Camera has no siren that can be enabled.");
                             channel = ipCameraHandler.getThing().getChannel(CHANNEL_ENABLE_AUDIO_ALARM);
                             if (channel != null) {
                                 removeChannels.add(channel);
                             }
+                        } else {
+                            ipCameraHandler.logger.debug("Camera supports enabling the siren (enableAudioAlarm).");
+                            // re-add the channel if an earlier version removed it based on the global ability only
+                            ipCameraHandler.addMissingChannels(List.of(CHANNEL_ENABLE_AUDIO_ALARM));
                         }
-                        if (getAbilityResponse[0].value.ability.abilityChn[0].supportAiFace == null
-                                || getAbilityResponse[0].value.ability.abilityChn[0].supportAiFace.permit == 0) {
-                            ipCameraHandler.logger.debug("Camera has no AiFace support.");
-                            channel = ipCameraHandler.getThing().getChannel(CHANNEL_FACE_DETECTED);
-                            if (channel != null) {
-                                removeChannels.add(channel);
+                        if (chnAbility.ptzType != null && chnAbility.ptzType.ver > 0) {
+                            ipCameraHandler.logger.debug("Camera supports PTZ via the Reolink API (ptzType {}).",
+                                    chnAbility.ptzType.ver);
+                            ipCameraHandler.reolinkPtz.setSupported(true);
+                            ipCameraHandler.addMissingChannels(List.of(CHANNEL_PAN, CHANNEL_TILT));
+                            ipCameraHandler.reolinkPtz.requestPresets();
+                            ipCameraHandler.reolinkPtz.requestPosition();
+                        } else {
+                            ipCameraHandler.logger.debug("Camera has no PTZ support via the Reolink API.");
+                            ipCameraHandler.reolinkPtz.setSupported(false);
+                            if (!ipCameraHandler.onvifCamera.supportsPTZ()
+                                    || !ipCameraHandler.onvifCamera.isConnected()) {
+                                List<org.openhab.core.thing.Channel> ptzChannels = new ArrayList<>();
+                                for (String id : List.of(CHANNEL_PAN, CHANNEL_TILT)) {
+                                    org.openhab.core.thing.Channel ptzChannel = ipCameraHandler.getThing()
+                                            .getChannel(id);
+                                    if (ptzChannel != null) {
+                                        ptzChannels.add(ptzChannel);
+                                    }
+                                }
+                                ipCameraHandler.removeChannels(ptzChannels);
                             }
                         }
+                        checkChannelAbility(chnAbility.supportAiFace, CHANNEL_FACE_DETECTED, "AiFace", removeChannels);
+                        ipCameraHandler.reolinkStatus
+                                .initialize(chnAbility.battery != null && chnAbility.battery.ver > 0);
                     } catch (JsonParseException e) {
                         ipCameraHandler.logger.warn("API command GetAbility may not be supported by the camera");
                     }
-                    if (channel != null) {
-                        ipCameraHandler.removeChannels(removeChannels);
-                    }
+                    ipCameraHandler.removeChannels(removeChannels);
                     break;
                 case "/api.cgi?cmd=GetAiState":
                     ipCameraHandler.setChannelState(CHANNEL_LAST_EVENT_DATA, new StringType(content));
@@ -233,8 +310,10 @@ public class ReolinkHandler extends ChannelDuplexHandler {
                         ipCameraHandler.logger.debug("API GetAiState is not supported by the camera.");
                     }
                     break;
-                case "/api.cgi?cmd=GetAudioAlarm":
                 case "/api.cgi?cmd=GetAudioAlarmV20":
+                    ipCameraHandler.reolinkStatus.handleAudioAlarmResponse(content);
+                    break;
+                case "/api.cgi?cmd=GetAudioAlarm":
                     if (content.contains("\"enable\" : 1")) {
                         ipCameraHandler.setChannelState(CHANNEL_ENABLE_AUDIO_ALARM, OnOffType.ON);
                     } else {
@@ -242,7 +321,7 @@ public class ReolinkHandler extends ChannelDuplexHandler {
                     }
                     break;
                 case "/api.cgi?cmd=GetIrLights":
-                    if (content.contains("\"state\" : 0")) {
+                    if (content.contains("\"state\" : \"Off\"")) {
                         ipCameraHandler.setChannelState(CHANNEL_AUTO_LED, OnOffType.OFF);
                     } else {
                         ipCameraHandler.setChannelState(CHANNEL_AUTO_LED, OnOffType.ON);
@@ -265,17 +344,24 @@ public class ReolinkHandler extends ChannelDuplexHandler {
                 case "/api.cgi?cmd=GetEmail":
                 case "/api.cgi?cmd=GetEmailV20":
                     if (content.contains("\"enable\" : 0")) {
-                        ipCameraHandler.setChannelState(CHANNEL_MOTION_ALARM, OnOffType.OFF);
+                        ipCameraHandler.setChannelState(CHANNEL_ENABLE_EMAIL, OnOffType.OFF);
                     } else {
-                        ipCameraHandler.setChannelState(CHANNEL_MOTION_ALARM, OnOffType.ON);
+                        ipCameraHandler.setChannelState(CHANNEL_ENABLE_EMAIL, OnOffType.ON);
                     }
                     break;
                 case "/api.cgi?cmd=GetPush":
                 case "/api.cgi?cmd=GetPushV20":
                     if (content.contains("\"enable\" : 0")) {
-                        ipCameraHandler.setChannelState(CHANNEL_MOTION_ALARM, OnOffType.OFF);
+                        ipCameraHandler.setChannelState(CHANNEL_ENABLE_PUSH, OnOffType.OFF);
                     } else {
-                        ipCameraHandler.setChannelState(CHANNEL_MOTION_ALARM, OnOffType.ON);
+                        ipCameraHandler.setChannelState(CHANNEL_ENABLE_PUSH, OnOffType.ON);
+                    }
+                    break;
+                case "/api.cgi?cmd=GetFtpV20":
+                    if (content.contains("\"enable\" : 0")) {
+                        ipCameraHandler.setChannelState(CHANNEL_ENABLE_FTP, OnOffType.OFF);
+                    } else {
+                        ipCameraHandler.setChannelState(CHANNEL_ENABLE_FTP, OnOffType.ON);
                     }
                     break;
                 case "/api.cgi?cmd=GetWhiteLed":
@@ -285,10 +371,59 @@ public class ReolinkHandler extends ChannelDuplexHandler {
                         ipCameraHandler.setChannelState(CHANNEL_WHITE_LED, OnOffType.ON);
                     }
                     break;
+                case "/api.cgi?cmd=AudioAlarmPlay":
                 case "/cgi-bin/api.cgi?cmd=Snap":
                     break;
+                case "/api.cgi?cmd=GetAiCfg":
+                    if (content.contains("\"bSmartTrack\" : 0")) {
+                        ipCameraHandler.setChannelState(CHANNEL_AUTO_TRACKING, OnOffType.OFF);
+                    } else {
+                        ipCameraHandler.setChannelState(CHANNEL_AUTO_TRACKING, OnOffType.ON);
+                    }
+                    break;
+                case "/api.cgi?cmd=GetRecV20":
+                    if (content.contains("\"enable\" : 0")) {
+                        ipCameraHandler.setChannelState(CHANNEL_ENABLE_RECORDINGS, OnOffType.OFF);
+                    } else {
+                        ipCameraHandler.setChannelState(CHANNEL_ENABLE_RECORDINGS, OnOffType.ON);
+                    }
+                    break;
+                case "/api.cgi?cmd=GetChannelstatus":
+                    ipCameraHandler.reolinkStatus.handleChannelStatusResponse(content);
+                    break;
+                case "/api.cgi?cmd=GetBatteryInfo":
+                    ipCameraHandler.reolinkStatus.handleBatteryResponse(content);
+                    break;
+                case "/api.cgi?cmd=GetHddInfo":
+                    ipCameraHandler.reolinkStatus.handleStorageResponse(content);
+                    break;
+                case "/api.cgi?cmd=GetAudioCfg":
+                    ipCameraHandler.reolinkStatus.handleVolumeResponse(content);
+                    break;
+                case "/api.cgi?cmd=GetChnTypeInfo":
+                    ipCameraHandler.reolinkStatus.handleDeviceInfoResponse(content);
+                    break;
+                case "/api.cgi?cmd=GetPtzCurPos":
+                    ipCameraHandler.reolinkPtz.handlePositionResponse(content);
+                    break;
+                case "/api.cgi?cmd=GetPtzPreset":
+                    ipCameraHandler.reolinkPtz.handlePresetResponse(content);
+                    break;
+                case "/api.cgi?cmd=PtzCtrl":
+                    ipCameraHandler.reolinkPtz.handleCtrlResponse(requestUrl);
+                    break;
+                case "/api.cgi?cmd=Logout":
+                    break;
+                case "/api.cgi?cmd=Reboot":
+                    // This handles reboot action response.
+                    if (!content.contains("\"rspCode\" : 200")) {
+                        ipCameraHandler.logger.warn("Reboot failed:\n{}", content);
+                    }
+                    break;
                 default:
-                    if (!cutDownURL.contains("cmd=Set")) {// ignore the responses from all Setxxxxx commands
+                    // ignore responses from all Setxx commands
+                    if (!cutDownURL.startsWith("/cgi-bin/api.cgi?cmd=Set")
+                            && !cutDownURL.startsWith("/api.cgi?cmd=Set")) {
                         ipCameraHandler.logger.warn(
                                 "URL {} is not handled currently by the binding, please report this message",
                                 cutDownURL);
@@ -310,11 +445,13 @@ public class ReolinkHandler extends ChannelDuplexHandler {
                     break;
                 case CHANNEL_ENABLE_AUDIO_ALARM:
                     ipCameraHandler.sendHttpPOST("/api.cgi?cmd=GetAudioAlarmV20" + ipCameraHandler.reolinkAuth,
-                            "[{ \"cmd\":\"GetAudioAlarmV20\", \"action\":1, \"param\":{ \"channel\": 0}}]");
+                            "[{\"cmd\": \"GetAudioAlarmV20\", \"action\": 1,\"param\": {\"channel\": "
+                                    + ipCameraHandler.cameraConfig.getNvrChannel() + "}}]");
                     break;
                 case CHANNEL_AUTO_LED:
                     ipCameraHandler.sendHttpPOST("/api.cgi?cmd=GetIrLights" + ipCameraHandler.reolinkAuth,
-                            "[{ \"cmd\":\"GetIrLights\"}]");
+                            "[{\"cmd\": \"GetIrLights\", \"action\": 1,\"param\": {\"channel\": "
+                                    + ipCameraHandler.cameraConfig.getNvrChannel() + "}}]");
                     break;
                 case CHANNEL_AUTO_WHITE_LED:
                 case CHANNEL_WHITE_LED:
@@ -324,12 +461,31 @@ public class ReolinkHandler extends ChannelDuplexHandler {
                     break;
                 case CHANNEL_ENABLE_EMAIL:
                     ipCameraHandler.sendHttpPOST("/api.cgi?cmd=GetEmailV20" + ipCameraHandler.reolinkAuth,
-                            "[{ \"cmd\":\"GetEmailV20\"}]");
+                            "[{\"cmd\": \"GetEmailV20\", \"action\": 1,\"param\": {\"channel\": "
+                                    + ipCameraHandler.cameraConfig.getNvrChannel() + "}}]");
                     break;
                 case CHANNEL_ENABLE_PUSH:
                     ipCameraHandler.sendHttpPOST("/api.cgi?cmd=GetPushV20" + ipCameraHandler.reolinkAuth,
-                            "[{ \"cmd\":\"GetPush\"}]");
+                            "[{\"cmd\": \"GetPushV20\", \"action\": 1,\"param\": {\"channel\": "
+                                    + ipCameraHandler.cameraConfig.getNvrChannel() + "}}]");
                     break;
+                case CHANNEL_ENABLE_FTP:
+                    ipCameraHandler.sendHttpPOST("/api.cgi?cmd=GetFtpV20" + ipCameraHandler.reolinkAuth,
+                            "[{\"cmd\": \"GetFtpV20\", \"action\": 1,\"param\": {\"channel\": "
+                                    + ipCameraHandler.cameraConfig.getNvrChannel() + "}}]");
+                    break;
+
+                case CHANNEL_AUTO_TRACKING:
+                    ipCameraHandler.sendHttpPOST("/api.cgi?cmd=GetAiCfg" + ipCameraHandler.reolinkAuth,
+                            "[{\"cmd\": \"GetAiCfg\", \"action\": 1,\"param\": {\"channel\": "
+                                    + ipCameraHandler.cameraConfig.getNvrChannel() + "}}]");
+                    break;
+                case CHANNEL_ENABLE_RECORDINGS:
+                    ipCameraHandler.sendHttpPOST("/api.cgi?cmd=GetRecV20" + ipCameraHandler.reolinkAuth,
+                            "[{\"cmd\": \"GetRecV20\", \"action\": 1,\"param\": {\"channel\": "
+                                    + ipCameraHandler.cameraConfig.getNvrChannel() + "}}]");
+                default:
+                    ipCameraHandler.logger.trace("REFRESH command is not implemented for channel:{}", channelUID);
             }
             return;
         } // end of "REFRESH"
@@ -360,11 +516,11 @@ public class ReolinkHandler extends ChannelDuplexHandler {
                 if (OnOffType.ON.equals(command)) {
                     ipCameraHandler.setChannelState(CHANNEL_WHITE_LED, UnDefType.UNDEF);
                     ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetWhiteLed" + ipCameraHandler.reolinkAuth,
-                            "[{\"cmd\":\"SetWhiteLed\",\"param\":{\"WhiteLed\":{\"channel\": "
+                            "[{\"cmd\": \"SetWhiteLed\",\"param\":{\"WhiteLed\":{\"channel\": "
                                     + ipCameraHandler.cameraConfig.getNvrChannel() + ", \"mode\": 1}}}]");
                 } else {
                     ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetWhiteLed" + ipCameraHandler.reolinkAuth,
-                            "[{\"cmd\":\"SetWhiteLed\",\"param\":{\"WhiteLed\":{\"channel\": "
+                            "[{\"cmd\": \"SetWhiteLed\",\"param\":{\"WhiteLed\":{\"channel\": "
                                     + ipCameraHandler.cameraConfig.getNvrChannel() + ", \"mode\": 0}}}]");
                 }
                 break;
@@ -372,39 +528,41 @@ public class ReolinkHandler extends ChannelDuplexHandler {
                 if (OnOffType.ON.equals(command)) {
                     if (ipCameraHandler.reolinkScheduleVersion == 1) {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetAudioAlarmV20" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\":\"SetAudioAlarmV20\",\"param\":{\"Audio\" : {\"enable\" : 1}}}]");
+                                enableAlarmBuilder("SetAudioAlarmV20", "Audio", "1"));
                     } else {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetAudioAlarm" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\": \" SetAudioAlarm\",\"param\": {\"Audio\": {\"schedule\": {\"enable\": 1,\"table\": \"111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111\"}}}}]");
+                                enableAlarmBuilder("SetAudioAlarm", "Audio", "1"));
                     }
                 } else {
                     if (ipCameraHandler.reolinkScheduleVersion == 1) {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetAudioAlarmV20" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\":\"SetAudioAlarmV20\",\"param\":{\"Audio\" : {\"enable\" : 0}}}]");
+                                enableAlarmBuilder("SetAudioAlarmV20", "Audio", "0"));
 
                     } else {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetAudioAlarm" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\": \" SetAudioAlarm\",\"param\": {\"Audio\": {\"schedule\": {\"enable\": 0,\"table\": \"111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111\"}}}}]");
+                                enableAlarmBuilder("SetAudioAlarm", "Audio", "0"));
                     }
                 }
+                // read back the state, e.g. if the camera did not accept the change
+                ipCameraHandler.scheduleTask(ipCameraHandler.reolinkStatus::requestAudioAlarm, 1000);
                 break;
             case CHANNEL_ENABLE_FTP:
                 if (OnOffType.ON.equals(command)) {
                     if (ipCameraHandler.reolinkScheduleVersion == 1) {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetFtpV20" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\":\"SetFtpV20\",\"param\":{\"Ftp\" : {\"enable\" : 1}}}]");
+                                enableAlarmBuilder("SetFtpV20", "Ftp", "1"));
 
                     } else {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetFtp" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\":\"SetFtp\",\"param\":{\"Ftp\" : {\"schedule\" : {\"enable\" : 1}}}}]");
+                                enableAlarmBuilder("SetFtp", "Ftp", "1"));
                     }
                 } else {
                     if (ipCameraHandler.reolinkScheduleVersion == 1) {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetFtpV20" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\":\"SetFtpV20\",\"param\":{\"Ftp\" : {\"enable\" : 0}}}]");
+                                enableAlarmBuilder("SetFtpV20", "Ftp", "0"));
                     } else {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetFtp" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\":\"SetFtp\",\"param\":{\"Ftp\" : {\"schedule\" : {\"enable\" : 0}}}}]");
+                                enableAlarmBuilder("SetFtp", "Ftp", "0"));
                     }
                 }
                 break;
@@ -412,18 +570,18 @@ public class ReolinkHandler extends ChannelDuplexHandler {
                 if (OnOffType.ON.equals(command)) {
                     if (ipCameraHandler.reolinkScheduleVersion == 1) {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetEmailV20" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\":\"SetEmailV20\",\"param\":{\"Email\" : {\"enable\" : 1}}}]");
+                                enableAlarmBuilder("SetEmailV20", "Email", "1"));
                     } else {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetEmail" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\":\"SetEmail\",\"param\":{\"Email\" : {\"schedule\" : {\"enable\" : 1}}}}]");
+                                "[{\"cmd\": \"SetEmail\",\"param\":{\"Email\" : {\"schedule\" : {\"enable\" : 1}}}}]");
                     }
                 } else {
                     if (ipCameraHandler.reolinkScheduleVersion == 1) {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetEmailV20" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\":\"SetEmailV20\",\"param\":{\"Email\" : {\"enable\" : 0}}}]");
+                                enableAlarmBuilder("SetEmailV20", "Email", "0"));
                     } else {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetEmail" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\":\"SetEmail\",\"param\":{\"Email\" : {\"schedule\" : {\"enable\" : 0}}}}]");
+                                "[{\"cmd\": \"SetEmail\",\"param\":{\"Email\" : {\"schedule\" : {\"enable\" : 0}}}}]");
                     }
                 }
                 break;
@@ -431,18 +589,18 @@ public class ReolinkHandler extends ChannelDuplexHandler {
                 if (OnOffType.ON.equals(command)) {
                     if (ipCameraHandler.reolinkScheduleVersion == 1) {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetPushV20" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\":\"SetPushV20\",\"param\":{\"Push\":{\"enable\":1}}}]");
+                                enableAlarmBuilder("SetPushV20", "Push", "1"));
                     } else {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetPush" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\":\"SetPush\",\"param\":{\"Push\" : {\"schedule\" : {\"enable\" : 1}}}}]");
+                                "[{\"cmd\": \"SetPush\",\"param\":{\"Push\" : {\"schedule\" : {\"enable\" : 1}}}}]");
                     }
                 } else {
                     if (ipCameraHandler.reolinkScheduleVersion == 1) {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetPushV20" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\":\"SetPushV20\",\"param\":{\"Push\":{\"enable\":0}}}]");
+                                enableAlarmBuilder("SetPushV20", "Push", "0"));
                     } else {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetPush" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\":\"SetPush\",\"param\":{\"Push\" : {\"schedule\" : {\"enable\" : 0}}}}]");
+                                "[{\"cmd\": \"SetPush\",\"param\":{\"Push\" : {\"schedule\" : {\"enable\" : 0}}}}]");
                     }
                 }
                 break;
@@ -450,42 +608,52 @@ public class ReolinkHandler extends ChannelDuplexHandler {
                 ipCameraHandler.setChannelState(CHANNEL_AUTO_LED, OnOffType.OFF);
                 if (OnOffType.OFF.equals(command) || PercentType.ZERO.equals(command)) {
                     ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetIrLights" + ipCameraHandler.reolinkAuth,
-                            "[{\"cmd\": \"SetIrLights\",\"action\": 0,\"param\": {\"IrLights\": {\"channel\": "
-                                    + ipCameraHandler.cameraConfig.getNvrChannel() + ",\"state\": \"Off\"}}}]");
-                } else if (OnOffType.ON.equals(command) || command instanceof PercentType percentCommand) {
+                            "[{\"cmd\": \"SetIrLights\", \"value\" : { \"IrLights\" : { \"state\" : \"Off\" } } } ]");
+                } else if (OnOffType.ON.equals(command) || command instanceof PercentType) {
                     ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetIrLights" + ipCameraHandler.reolinkAuth,
-                            "[{\"cmd\": \"SetIrLights\",\"action\": 0,\"param\": {\"IrLights\": {\"channel\": "
-                                    + ipCameraHandler.cameraConfig.getNvrChannel() + ",\"state\": \"On\"}}}]");
+                            "[{\"cmd\": \"SetIrLights\", \"value\" : {\"IrLights\": {\"channel\": "
+                                    + ipCameraHandler.cameraConfig.getNvrChannel() + ",\"state\": \"Auto\"}}}]");
                 } else {
                     ipCameraHandler.logger.warn("Unsupported command sent to enableLED channel");
                 }
+                break;
             case CHANNEL_ENABLE_MOTION_ALARM:
                 if (OnOffType.ON.equals(command)) {
-                    ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetMdAlarm" + ipCameraHandler.reolinkAuth);
+                    if (ipCameraHandler.reolinkScheduleVersion != 1) {
+                        ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetAlarm" + ipCameraHandler.reolinkAuth,
+                                "[{\"cmd\": \"SetAlarm\", \"action\": 0, \"param\": {\"Alarm\": {\"channel\": "
+                                        + ipCameraHandler.cameraConfig.getNvrChannel()
+                                        + ", \"motionDetectEnable\": 1 }}}]");
+                    }
                 } else {
-                    ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetMdAlarm" + ipCameraHandler.reolinkAuth);
+                    if (ipCameraHandler.reolinkScheduleVersion != 1) {
+                        ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetAlarm" + ipCameraHandler.reolinkAuth,
+                                "[{\"cmd\": \"SetAlarm\", \"action\": 0, \"param\": {\"Alarm\": {\"channel\": "
+                                        + ipCameraHandler.cameraConfig.getNvrChannel()
+                                        + ", \"motionDetectEnable\": 0 }}}]");
+                    }
                 }
                 break;
             case CHANNEL_ENABLE_RECORDINGS:
                 if (OnOffType.ON.equals(command)) {
                     if (ipCameraHandler.reolinkScheduleVersion == 1) {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetRecV20" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\":\"SetRecV20\",\"param\":{\"Rec\":{\"enable\":1}}}]");
+                                enableAlarmBuilder("SetRecV20", "Rec", "1"));
 
                     } else {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetRec" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\":\"SetRec\",\"param\":{\"Rec\" : {\"channel\" : "
+                                "[{\"cmd\": \"SetRec\",\"param\":{\"Rec\" : {\"channel\" : "
                                         + ipCameraHandler.cameraConfig.getNvrChannel()
                                         + ",\"schedule\" : {\"enable\" : 1}}}}]");
                     }
                 } else {
                     if (ipCameraHandler.reolinkScheduleVersion == 1) {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetRecV20" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\":\"SetRecV20\",\"param\":{\"Rec\":{\"enable\":0}}}]");
+                                enableAlarmBuilder("SetRecV20", "Rec", "0"));
 
                     } else {
                         ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetRec" + ipCameraHandler.reolinkAuth,
-                                "[{\"cmd\":\"SetRec\",\"param\":{\"Rec\" : {\"channel\" : "
+                                "[{\"cmd\": \"SetRec\",\"param\":{\"Rec\" : {\"channel\" : "
                                         + ipCameraHandler.cameraConfig.getNvrChannel()
                                         + ",\"schedule\" : {\"enable\" : 0}}}}]");
                     }
@@ -496,18 +664,33 @@ public class ReolinkHandler extends ChannelDuplexHandler {
                 if (OnOffType.OFF.equals(command) || PercentType.ZERO.equals(command)) {
                     ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetWhiteLed" + ipCameraHandler.reolinkAuth,
                             "[{\"cmd\": \"SetWhiteLed\",\"param\": {\"WhiteLed\": {\"state\": 0,\"channel\": "
-                                    + ipCameraHandler.cameraConfig.getNvrChannel() + ",\"mode\": 1}}}]");
+                                    + ipCameraHandler.cameraConfig.getNvrChannel() + ",\"mode\": 0}}}]");
                 } else if (OnOffType.ON.equals(command)) {
                     ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetWhiteLed" + ipCameraHandler.reolinkAuth,
-                            "[{\"cmd\": \"SetWhiteLed\",\"param\": {\"WhiteLed\": {\"state\": 1,\"channel\": "
-                                    + ipCameraHandler.cameraConfig.getNvrChannel() + ",\"mode\": 0}}}]");
+                            "[{\"cmd\": \"SetWhiteLed\",\"param\": {\"WhiteLed\": {\"LightingSchedule\": "
+                                    + "{\"EndHour\": 23,\"EndMin\": 59,\"StartHour\": 0,\"StartMin\": 0},"
+                                    + "\"state\": 1,\"channel\": " + ipCameraHandler.cameraConfig.getNvrChannel()
+                                    + ",\"mode\": 3}}}]");
                 } else if (command instanceof PercentType percentCommand) {
                     int value = percentCommand.toBigDecimal().intValue();
                     ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetWhiteLed" + ipCameraHandler.reolinkAuth,
-                            "[{\"cmd\": \"SetWhiteLed\",\"param\": {\"WhiteLed\": {\"state\": 1,\"channel\": "
-                                    + ipCameraHandler.cameraConfig.getNvrChannel() + ",\"mode\": 1,\"bright\": " + value
-                                    + "}}}]");
+                            "[{\"cmd\": \"SetWhiteLed\",\"param\": {\"WhiteLed\": {\"LightingSchedule\": "
+                                    + "{\"EndHour\": 23,\"EndMin\": 59,\"StartHour\": 0,\"StartMin\": 0},"
+                                    + "\"state\": 1,\"channel\": " + ipCameraHandler.cameraConfig.getNvrChannel()
+                                    + ",\"mode\": 3,\"bright\": " + value + "}}}]");
                 }
+                break;
+            case CHANNEL_AUTO_TRACKING:
+                if (OnOffType.ON.equals(command)) {
+                    ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetAiCfg" + ipCameraHandler.reolinkAuth,
+                            "[{\"cmd\": \"SetAiCfg\",\"action\":0,\"param\":{\"bSmartTrack\":1,\"channel\": "
+                                    + ipCameraHandler.cameraConfig.getNvrChannel() + " }}]");
+                } else {
+                    ipCameraHandler.sendHttpPOST("/api.cgi?cmd=SetAiCfg" + ipCameraHandler.reolinkAuth,
+                            "[{\"cmd\": \"SetAiCfg\",\"action\":0,\"param\":{\"bSmartTrack\":0,\"channel\": "
+                                    + ipCameraHandler.cameraConfig.getNvrChannel() + " }}]");
+                }
+                break;
         }
     }
 
@@ -515,5 +698,9 @@ public class ReolinkHandler extends ChannelDuplexHandler {
     // added here. Binding steps through the list.
     public List<String> getLowPriorityRequests() {
         return List.of();
+    }
+
+    public void reboot() {
+        ipCameraHandler.sendHttpPOST("/api.cgi?cmd=Reboot" + ipCameraHandler.reolinkAuth, "[{\"cmd\":\"Reboot\"}]");
     }
 }

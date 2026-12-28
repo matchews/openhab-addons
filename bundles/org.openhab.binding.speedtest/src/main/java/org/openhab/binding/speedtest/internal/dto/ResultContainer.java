@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -52,6 +52,13 @@ public class ResultContainer {
     @SerializedName("result")
     @Expose
     private Result result;
+    // Fields of a "log" message, emitted by the Ookla CLI instead of a "result" when a run fails
+    @SerializedName("level")
+    @Expose
+    private String level;
+    @SerializedName("message")
+    @Expose
+    private String message;
 
     public String getType() {
         return type;
@@ -131,6 +138,22 @@ public class ResultContainer {
 
     public void setResult(Result result) {
         this.result = result;
+    }
+
+    public String getLevel() {
+        return level;
+    }
+
+    public void setLevel(String level) {
+        this.level = level;
+    }
+
+    public String getMessage() {
+        return message;
+    }
+
+    public void setMessage(String message) {
+        this.message = message;
     }
 
     public class Download {
@@ -263,6 +286,9 @@ public class ResultContainer {
         @SerializedName("url")
         @Expose
         private String url;
+        @SerializedName("persisted")
+        @Expose
+        private boolean persisted;
 
         public String getId() {
             return id;
@@ -278,6 +304,14 @@ public class ResultContainer {
 
         public void setUrl(String url) {
             this.url = url;
+        }
+
+        public boolean isPersisted() {
+            return persisted;
+        }
+
+        public void setPersisted(boolean persisted) {
+            this.persisted = persisted;
         }
     }
 

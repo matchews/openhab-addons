@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -28,9 +28,9 @@ import java.nio.file.Paths;
 import java.security.KeyManagementException;
 import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -230,9 +230,9 @@ public class PhilipsTVConnectionManager implements DiscoveryListener {
             Map<String, String> configMap = OBJECT_MAPPER.readValue(configJson,
                     new TypeReference<HashMap<String, String>>() {
                     });
-            this.username = Optional.ofNullable(configMap.get("username")).orElse("");
-            this.password = Optional.ofNullable(configMap.get("password")).orElse("");
-            this.macAddress = Optional.ofNullable(configMap.get("macAddress")).orElse("");
+            this.username = configMap.getOrDefault("username", "");
+            this.password = configMap.getOrDefault("password", "");
+            this.macAddress = configMap.getOrDefault("macAddress", "");
             logger.debug("Processed configJson as {} {} {}", this.username, this.password, this.macAddress);
         } catch (IOException ex) {
             logger.debug("IOException when reading configJson from file {}", ex.getMessage());
@@ -302,13 +302,13 @@ public class PhilipsTVConnectionManager implements DiscoveryListener {
                         initPairingCodeRetrieval(target);
                     } catch (IOException | NoSuchAlgorithmException | KeyStoreException | KeyManagementException e) {
                         updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                                "offline.error-occured-while-presenting-pairing-code");
+                                "offline.error-occurred-while-presenting-pairing-code");
                     }
                 } else {
                     boolean hasFailed = initCredentialsRetrieval(target, command.toString());
                     if (hasFailed) {
                         postUpdateThing(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                                "offline.error-occured-during-retrieval-of-credentials");
+                                "offline.error-occurred-during-retrieval-of-credentials");
                         return;
                     }
                     readConfigs();
@@ -381,7 +381,7 @@ public class PhilipsTVConnectionManager implements DiscoveryListener {
         String password = this.password;
 
         if ((username.isEmpty()) || (password.isEmpty())) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_PENDING,
+            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
                     "offline.pairing-is-not-configured-yet");
             return;
         }
@@ -487,7 +487,8 @@ public class PhilipsTVConnectionManager implements DiscoveryListener {
         services.put(CHANNEL_TV_CHANNEL, new TvChannelService(this, connectionManager));
         services.put(CHANNEL_POWER, new PowerService(this, connectionManager));
         services.put(CHANNEL_SEARCH_CONTENT, new SearchContentService(this, connectionManager));
-        channelServices = Collections.unmodifiableMap(services);
+
+        channelServices = Map.copyOf(services);
     }
 
     /**
@@ -512,10 +513,10 @@ public class PhilipsTVConnectionManager implements DiscoveryListener {
             } else {
                 pairing.finishPairingWithTv(pincode, this, target);
             }
-            postUpdateThing(ThingStatus.ONLINE, ThingStatusDetail.CONFIGURATION_PENDING,
+            postUpdateThing(ThingStatus.ONLINE, ThingStatusDetail.NONE,
                     "offline.authentication-with-philips-tv-device-was-successful-continuing-initialization-of-the-tv");
         } catch (Exception e) {
-            postUpdateThing(ThingStatus.OFFLINE, ThingStatusDetail.HANDLER_INITIALIZING_ERROR,
+            postUpdateThing(ThingStatus.OFFLINE, ThingStatusDetail.AUTHORIZATION_PENDING,
                     "offline.could-not-successfully-finish-pairing-process-with-the-tv");
             logger.warn("Error during finishing pairing process with the TV: {}", e.getMessage(), e);
             hasFailed = true;
@@ -531,10 +532,14 @@ public class PhilipsTVConnectionManager implements DiscoveryListener {
     public synchronized void postUpdateThing(ThingStatus status, ThingStatusDetail statusDetail, String msg) {
         logger.trace("postUpdateThing {} {} {}", status, statusDetail, msg);
         if (status == ThingStatus.ONLINE) {
-            if (msg.equalsIgnoreCase(STANDBY_MSG)) {
-                handler.updateChannelState(CHANNEL_POWER, OnOffType.OFF);
-            } else {
-                handler.updateChannelState(CHANNEL_POWER, OnOffType.ON);
+            if (!config.skipPowerRefresh) {
+                PhilipsTVService powerService = channelServices.get(CHANNEL_POWER);
+                if (powerService != null) {
+                    powerService.handleCommand(CHANNEL_POWER, RefreshType.REFRESH);
+                }
+            }
+
+            if (!msg.equalsIgnoreCase(STANDBY_MSG)) {
                 startDeviceHealthJob(5, TimeUnit.SECONDS);
                 pendingPowerOn = false;
             }
@@ -675,9 +680,9 @@ public class PhilipsTVConnectionManager implements DiscoveryListener {
     }
 
     @Override
-    public @Nullable Collection<ThingUID> removeOlderResults(DiscoveryService discoveryService, long l,
-            @Nullable Collection<ThingTypeUID> collection, @Nullable ThingUID thingUID) {
-        return Collections.emptyList();
+    public @Nullable Collection<ThingUID> removeOlderResults(DiscoveryService source, Instant timestamp,
+            @Nullable Collection<ThingTypeUID> thingTypeUIDs, @Nullable ThingUID bridgeUID) {
+        return List.of();
     }
 
     public void dispose() {

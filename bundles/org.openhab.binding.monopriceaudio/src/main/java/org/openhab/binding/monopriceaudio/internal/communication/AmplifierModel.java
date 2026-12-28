@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,11 +12,13 @@
  */
 package org.openhab.binding.monopriceaudio.internal.communication;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.binding.monopriceaudio.internal.configuration.MonopriceAudioThingConfiguration;
@@ -32,9 +34,9 @@ import org.openhab.core.types.StateOption;
 public enum AmplifierModel {
 
     // Monoprice 10761/Dayton Audio DAX66
-    MONOPRICE("<", "\r", "?", "", "#>", "PR", "CH", "VO", "MU", "TR", "BS", "BL", "DT", 38, -7, 7, 7, -10, 10, 10, 18,
-            6, true, List.of("11", "12", "13", "14", "15", "16", "21", "22", "23", "24", "25", "26", "31", "32", "33",
-                    "34", "35", "36")) {
+    MONOPRICE("<", "\r", "?", "", "#>", "PR", "CH", "VO", "MU", "TR", "BS", "BL", "DT", 38, -7, 7, 7, -10, 10, 10, true,
+            List.of("11", "12", "13", "14", "15", "16", "21", "22", "23", "24", "25", "26", "31", "32", "33", "34",
+                    "35", "36")) {
         @Override
         public MonopriceAudioZoneDTO getZoneData(String newZoneData) {
             return getMonopriceZoneData(newZoneData);
@@ -42,14 +44,12 @@ public enum AmplifierModel {
 
         @Override
         public List<StateOption> getSourceLabels(MonopriceAudioThingConfiguration config) {
-            return List.of(new StateOption("1", config.inputLabel1), new StateOption("2", config.inputLabel2),
-                    new StateOption("3", config.inputLabel3), new StateOption("4", config.inputLabel4),
-                    new StateOption("5", config.inputLabel5), new StateOption("6", config.inputLabel6));
+            return getSourceLabels6(config);
         }
     },
     // Monoprice 44519 4 zone variant
-    MONOPRICE4("<", "\r", "?", "", "#>", "PR", "CH", "VO", "MU", "TR", "BS", "BL", "DT", 38, -7, 7, 7, -10, 10, 10, 12,
-            6, true, List.of("11", "12", "13", "14", "21", "22", "23", "24", "31", "32", "33", "34")) {
+    MONOPRICE4("<", "\r", "?", "", "#>", "PR", "CH", "VO", "MU", "TR", "BS", "BL", "DT", 38, -7, 7, 7, -10, 10, 10,
+            true, List.of("11", "12", "13", "14", "21", "22", "23", "24", "31", "32", "33", "34")) {
         @Override
         public MonopriceAudioZoneDTO getZoneData(String newZoneData) {
             return getMonopriceZoneData(newZoneData);
@@ -57,14 +57,26 @@ public enum AmplifierModel {
 
         @Override
         public List<StateOption> getSourceLabels(MonopriceAudioThingConfiguration config) {
-            return List.of(new StateOption("1", config.inputLabel1), new StateOption("2", config.inputLabel2),
-                    new StateOption("3", config.inputLabel3), new StateOption("4", config.inputLabel4),
-                    new StateOption("5", config.inputLabel5), new StateOption("6", config.inputLabel6));
+            return getSourceLabels6(config);
+        }
+    },
+    // Monoprice 44518 8 zone variant
+    MONOPRICE8("<", "\r", "?", "", "#>", "PR", "CH", "VO", "MU", "TR", "BS", "BL", "DT", 38, -7, 7, 7, -10, 10, 10,
+            true, List.of("11", "12", "13", "14", "15", "16", "17", "18", "21", "22", "23", "24", "25", "26", "27",
+                    "28", "31", "32", "33", "34", "35", "36", "37", "38")) {
+        @Override
+        public MonopriceAudioZoneDTO getZoneData(String newZoneData) {
+            return getMonopriceZoneData(newZoneData);
+        }
+
+        @Override
+        public List<StateOption> getSourceLabels(MonopriceAudioThingConfiguration config) {
+            return getSourceLabels6(config);
         }
     },
     // Dayton Audio DAX88
-    DAX88("<", "\r", "?", "", ">", "PR", "CH", "VO", "MU", "TR", "BS", "BL", "DT", 38, -12, 12, 12, -10, 10, 10, 8, 8,
-            true, List.of("01", "02", "03", "04", "05", "06", "07", "08")) {
+    DAX88("<", "\r", "?", "", ">", "PR", "CH", "VO", "MU", "TR", "BS", "BL", "DT", 38, -12, 12, 12, -10, 10, 10, true,
+            List.of("01", "02", "03", "04", "05", "06", "07", "08")) {
         @Override
         public MonopriceAudioZoneDTO getZoneData(String newZoneData) {
             return getMonopriceZoneData(newZoneData);
@@ -72,17 +84,14 @@ public enum AmplifierModel {
 
         @Override
         public List<StateOption> getSourceLabels(MonopriceAudioThingConfiguration config) {
-            return List.of(new StateOption("1", config.inputLabel1), new StateOption("2", config.inputLabel2),
-                    new StateOption("3", config.inputLabel3), new StateOption("4", config.inputLabel4),
-                    new StateOption("5", config.inputLabel5), new StateOption("6", config.inputLabel6),
-                    new StateOption("7", config.inputLabel7), new StateOption("8", config.inputLabel8));
+            return getSourceLabels8(config);
         }
     },
-    MONOPRICE70("!", "+\r", "?", "ZS", "?", "PR", "IS", "VO", "MU", "TR", "BS", "BA", "", 38, -7, 7, 7, -32, 31, 32, 6,
-            2, false, List.of("1", "2", "3", "4", "5", "6")) {
+    MONOPRICE70("!", "+\r", "?", "ZS", "?", "PR", "IS", "VO", "MU", "TR", "BS", "BA", "", 38, -7, 7, 7, -32, 31, 32,
+            false, List.of("1", "2", "3", "4", "5", "6")) {
         @Override
         public MonopriceAudioZoneDTO getZoneData(String newZoneData) {
-            MonopriceAudioZoneDTO zoneData = new MonopriceAudioZoneDTO();
+            final MonopriceAudioZoneDTO zoneData = new MonopriceAudioZoneDTO();
 
             Matcher matcher = MONOPRICE70_PATTERN.matcher(newZoneData);
             if (matcher.find()) {
@@ -123,12 +132,12 @@ public enum AmplifierModel {
             return List.of(new StateOption("0", config.inputLabel1), new StateOption("1", config.inputLabel2));
         }
     },
-    XANTECH("!", "+\r", "?", "ZD", "#", "PR", "SS", "VO", "MU", "TR", "BS", "BL", "", 38, -7, 7, 7, -32, 31, 32, 16, 8,
-            false, List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16")) {
+    XANTECH("!", "+\r", "?", "ZD", "#", "PR", "SS", "VO", "MU", "TR", "BS", "BL", "", 38, -7, 7, 7, -32, 31, 32, false,
+            List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16")) {
         @Override
         public MonopriceAudioZoneDTO getZoneData(String newZoneData) {
-            MonopriceAudioZoneDTO zoneData = new MonopriceAudioZoneDTO();
-            Matcher matcher = XANTECH_PATTERN.matcher(newZoneData);
+            final MonopriceAudioZoneDTO zoneData = new MonopriceAudioZoneDTO();
+            final Matcher matcher = XANTECH_PATTERN.matcher(newZoneData);
 
             if (matcher.find()) {
                 zoneData.setZone(matcher.group(1));
@@ -147,17 +156,14 @@ public enum AmplifierModel {
 
         @Override
         public List<StateOption> getSourceLabels(MonopriceAudioThingConfiguration config) {
-            return List.of(new StateOption("1", config.inputLabel1), new StateOption("2", config.inputLabel2),
-                    new StateOption("3", config.inputLabel3), new StateOption("4", config.inputLabel4),
-                    new StateOption("5", config.inputLabel5), new StateOption("6", config.inputLabel6),
-                    new StateOption("7", config.inputLabel7), new StateOption("8", config.inputLabel8));
+            return getSourceLabels8(config);
         }
     };
 
-    // Used by 10761/DAX66 and DAX88
+    // Used by 10761/DAX66, 44519, 44518 and DAX88
     private static MonopriceAudioZoneDTO getMonopriceZoneData(String newZoneData) {
-        MonopriceAudioZoneDTO zoneData = new MonopriceAudioZoneDTO();
-        Matcher matcher = MONOPRICE_PATTERN.matcher(newZoneData);
+        final MonopriceAudioZoneDTO zoneData = new MonopriceAudioZoneDTO();
+        final Matcher matcher = MONOPRICE_PATTERN.matcher(newZoneData);
 
         if (matcher.find()) {
             zoneData.setZone(matcher.group(1));
@@ -173,6 +179,21 @@ public enum AmplifierModel {
             zoneData.setKeypad(matcher.group(11));
         }
         return zoneData;
+    }
+
+    // Used by 10761/DAX66, 44519 and 44518
+    private static List<StateOption> getSourceLabels6(MonopriceAudioThingConfiguration config) {
+        return List.of(new StateOption("1", config.inputLabel1), new StateOption("2", config.inputLabel2),
+                new StateOption("3", config.inputLabel3), new StateOption("4", config.inputLabel4),
+                new StateOption("5", config.inputLabel5), new StateOption("6", config.inputLabel6));
+    }
+
+    // Used by DAX88 and Xantech
+    private static List<StateOption> getSourceLabels8(MonopriceAudioThingConfiguration config) {
+        return List.of(new StateOption("1", config.inputLabel1), new StateOption("2", config.inputLabel2),
+                new StateOption("3", config.inputLabel3), new StateOption("4", config.inputLabel4),
+                new StateOption("5", config.inputLabel5), new StateOption("6", config.inputLabel6),
+                new StateOption("7", config.inputLabel7), new StateOption("8", config.inputLabel8));
     }
 
     // Monoprice 10761/DAX66 status string: #>1200010000130809100601
@@ -191,37 +212,29 @@ public enum AmplifierModel {
     private static final Pattern XANTECH_PATTERN = Pattern.compile(
             "^#(\\d{1,2})ZS PR(\\d{1}) SS(\\d{1}) VO(\\d{1,2}) MU(\\d{1}) TR(\\d{1,2}) BS(\\d{1,2}) BA(\\d{1,2}) LS(\\d{1}) PS(\\d{1})+");
 
-    private String cmdPrefix;
-    private String cmdSuffix;
-    private String queryPrefix;
-    private String querySuffix;
-    private String respPrefix;
-    private String powerCmd;
-    private String sourceCmd;
-    private String volumeCmd;
-    private String muteCmd;
-    private String trebleCmd;
-    private String bassCmd;
-    private String balanceCmd;
-    private String dndCmd;
-    private int maxVol;
-    private int minTone;
-    private int maxTone;
-    private int toneOffset;
-    private int minBal;
-    private int maxBal;
-    private int balOffset;
-    private int maxZones;
-    private int numSources;
-    private boolean padNumbers;
-    private List<String> zoneIds;
-    private Map<String, String> zoneIdMap = new HashMap<>();
-
-    private static final String ON_STR = "1";
-    private static final String OFF_STR = "0";
-
-    private static final String ON_STR_PAD = "01";
-    private static final String OFF_STR_PAD = "00";
+    private final String cmdPrefix;
+    private final String cmdSuffix;
+    private final String queryPrefix;
+    private final String querySuffix;
+    private final String respPrefix;
+    private final String powerCmd;
+    private final String sourceCmd;
+    private final String volumeCmd;
+    private final String muteCmd;
+    private final String trebleCmd;
+    private final String bassCmd;
+    private final String balanceCmd;
+    private final String dndCmd;
+    private final int maxVol;
+    private final int minTone;
+    private final int maxTone;
+    private final int toneOffset;
+    private final int minBal;
+    private final int maxBal;
+    private final int balOffset;
+    private final boolean padNumbers;
+    private final List<String> zoneIds;
+    private final Map<String, String> zoneIdMap;
 
     /**
      * Constructor for all the enum parameters
@@ -230,7 +243,7 @@ public enum AmplifierModel {
     AmplifierModel(String cmdPrefix, String cmdSuffix, String queryPrefix, String querySuffix, String respPrefix,
             String powerCmd, String sourceCmd, String volumeCmd, String muteCmd, String trebleCmd, String bassCmd,
             String balanceCmd, String dndCmd, int maxVol, int minTone, int maxTone, int toneOffset, int minBal,
-            int maxBal, int balOffset, int maxZones, int numSources, boolean padNumbers, List<String> zoneIds) {
+            int maxBal, int balOffset, boolean padNumbers, List<String> zoneIds) {
         this.cmdPrefix = cmdPrefix;
         this.cmdSuffix = cmdSuffix;
         this.queryPrefix = queryPrefix;
@@ -251,16 +264,13 @@ public enum AmplifierModel {
         this.minBal = minBal;
         this.maxBal = maxBal;
         this.balOffset = balOffset;
-        this.maxZones = maxZones;
-        this.numSources = numSources;
         this.padNumbers = padNumbers;
         this.zoneIds = zoneIds;
 
-        int i = 1;
-        for (String zoneId : zoneIds) {
-            zoneIdMap.put(zoneId, "zone" + i);
-            i++;
-        }
+        // Build a map between the amp's physical zone IDs and the Thing's logical zone names
+        final Map<String, String> zoneIdMap = new HashMap<>();
+        IntStream.range(0, zoneIds.size()).forEach(i -> zoneIdMap.put(zoneIds.get(i), "zone" + (i + 1)));
+        this.zoneIdMap = Collections.unmodifiableMap(zoneIdMap);
     }
 
     public abstract MonopriceAudioZoneDTO getZoneData(String newZoneData);
@@ -269,7 +279,7 @@ public enum AmplifierModel {
 
     public String getZoneIdFromZoneName(String zoneName) {
         for (String zoneId : zoneIdMap.keySet()) {
-            if (zoneIdMap.get(zoneId).equals(zoneName)) {
+            if (zoneName.equals(zoneIdMap.get(zoneId))) {
                 return zoneId;
             }
         }
@@ -277,12 +287,7 @@ public enum AmplifierModel {
     }
 
     public String getZoneName(String zoneId) {
-        String zoneName = zoneIdMap.get(zoneId);
-        if (zoneName != null) {
-            return zoneName;
-        } else {
-            return "";
-        }
+        return zoneIdMap.getOrDefault(zoneId, "");
     }
 
     public String getCmdPrefix() {
@@ -361,14 +366,6 @@ public enum AmplifierModel {
         return toneOffset;
     }
 
-    public int getMaxZones() {
-        return maxZones;
-    }
-
-    public int getNumSources() {
-        return numSources;
-    }
-
     public String getCmdSuffix() {
         return cmdSuffix;
     }
@@ -378,26 +375,6 @@ public enum AmplifierModel {
     }
 
     public String getFormattedValue(Integer value) {
-        if (padNumbers) {
-            return String.format("%02d", value);
-        } else {
-            return value.toString();
-        }
-    }
-
-    public String getOnStr() {
-        if (padNumbers) {
-            return ON_STR_PAD;
-        } else {
-            return ON_STR;
-        }
-    }
-
-    public String getOffStr() {
-        if (padNumbers) {
-            return OFF_STR_PAD;
-        } else {
-            return OFF_STR;
-        }
+        return padNumbers ? String.format("%02d", value) : value.toString();
     }
 }

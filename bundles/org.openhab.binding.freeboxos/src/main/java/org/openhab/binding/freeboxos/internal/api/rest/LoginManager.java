@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,12 +12,10 @@
  */
 package org.openhab.binding.freeboxos.internal.api.rest;
 
-import static javax.xml.bind.DatatypeConverter.printHexBinary;
-
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Map;
-import java.util.Optional;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -105,7 +103,9 @@ public class LoginManager extends RestManager {
     }
 
     private final Mac mac;
-    private Optional<Authorization> authorize = Optional.empty();
+
+    // All access must be guarded by "this"
+    private @Nullable Authorization authorize;
 
     public LoginManager(FreeboxOsSession session) throws FreeboxException {
         super(session, LoginManager.Permission.NONE, session.getUriBuilder().path(PATH));
@@ -125,7 +125,7 @@ public class LoginManager extends RestManager {
             // Compute the hmac on input data bytes
             byte[] rawHmac = mac.doFinal(authorization.challenge().getBytes());
             // Convert raw bytes to Hex
-            String password = printHexBinary(rawHmac).toLowerCase();
+            String password = HexFormat.of().formatHex(rawHmac);
             return post(new OpenSessionData(APP_ID, password), SessionResponse.class, SESSION);
         } catch (InvalidKeyException e) {
             throw new IllegalArgumentException(e);
@@ -136,16 +136,18 @@ public class LoginManager extends RestManager {
         post(LOGOUT);
     }
 
-    public String checkGrantStatus() throws FreeboxException {
-        if (authorize.isEmpty()) {
-            authorize = Optional.of(post(new AuthorizeData(APP_ID, BUNDLE), AuthResponse.class, AUTHORIZE_ACTION));
+    public synchronized String checkGrantStatus() throws FreeboxException {
+        Authorization authorize = this.authorize;
+        if (authorize == null) {
+            authorize = post(new AuthorizeData(APP_ID, BUNDLE), AuthResponse.class, AUTHORIZE_ACTION);
+            this.authorize = authorize;
         }
 
-        return switch (getSingle(AuthStatus.class, AUTHORIZE_ACTION, authorize.get().trackId).status()) {
+        return switch (getSingle(AuthStatus.class, AUTHORIZE_ACTION, authorize.trackId).status()) {
             case PENDING -> "";
             case GRANTED -> {
-                String appToken = authorize.get().appToken;
-                authorize = Optional.empty();
+                String appToken = authorize.appToken;
+                this.authorize = null;
                 yield appToken;
             }
             case TIMEOUT -> throw new FreeboxException("Unable to grant session, delay expired");

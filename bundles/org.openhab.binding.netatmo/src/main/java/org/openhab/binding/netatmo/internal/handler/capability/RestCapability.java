@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2024 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.netatmo.internal.api.RestManager;
 import org.openhab.binding.netatmo.internal.api.dto.Device;
 import org.openhab.binding.netatmo.internal.api.dto.Module;
@@ -32,9 +33,10 @@ import org.openhab.binding.netatmo.internal.handler.CommonInterface;
  *
  */
 @NonNullByDefault
-public abstract class RestCapability<T extends RestManager> extends DeviceCapability {
-    private Optional<T> api = Optional.empty();
-    private Class<T> restManagerClass;
+public abstract class RestCapability<T extends RestManager> extends Capability {
+    private final Class<T> restManagerClass;
+
+    private @Nullable T api;
 
     RestCapability(CommonInterface handler, Class<T> restManagerClazz) {
         super(handler);
@@ -42,15 +44,17 @@ public abstract class RestCapability<T extends RestManager> extends DeviceCapabi
     }
 
     @Override
-    protected void updateNADevice(Device newData) {
-        super.updateNADevice(newData);
-        NAObjectMap<Module> modules = newData.getModules();
-        handler.getActiveChildren().forEach(child -> {
-            Module childData = modules.get(child.getId());
-            if (childData != null) {
-                child.setNewData(childData);
-            }
-        });
+    protected void internalSetNewData(Object newData) {
+        super.internalSetNewData(newData);
+        if (newData instanceof Device device) {
+            NAObjectMap<Module> modules = device.getModules();
+            handler.getActiveChildren().forEach(child -> {
+                Module childData = modules.get(child.getId());
+                if (childData != null) {
+                    child.setNewData(childData);
+                }
+            });
+        }
     }
 
     @Override
@@ -65,12 +69,12 @@ public abstract class RestCapability<T extends RestManager> extends DeviceCapabi
     }
 
     protected Optional<T> getApi() {
-        if (api.isEmpty()) {
+        if (api == null) {
             ApiBridgeHandler bridgeApi = handler.getAccountHandler();
             if (bridgeApi != null) {
-                api = Optional.ofNullable(bridgeApi.getRestManager(restManagerClass));
+                api = bridgeApi.getRestManager(restManagerClass);
             }
         }
-        return api;
+        return Optional.ofNullable(api);
     }
 }
