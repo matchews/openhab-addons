@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -120,8 +120,8 @@ public class HomekitOHItemProxy {
 
         // if hue or saturation present, send an HSBType state update. no filter applied for HUE & Saturation
         if ((hue != null) || (saturation != null)) {
-            if (baseItem instanceof ColorItem colorItem) {
-                sendHSBCommand(colorItem, hue, saturation, brightness);
+            if (baseItem instanceof ColorItem) {
+                sendHSBCommand(item, hue, saturation, brightness);
             }
         } else if ((brightness != null) && (baseItem instanceof DimmerItem)) {
             // sends brightness:

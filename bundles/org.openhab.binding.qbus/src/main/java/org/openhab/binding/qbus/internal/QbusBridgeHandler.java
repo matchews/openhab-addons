@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -136,7 +136,7 @@ public class QbusBridgeHandler extends BaseBridgeHandler {
      * @param message
      */
     public void bridgeOffline(ThingStatusDetail detail, String message) {
-        updateStatus(ThingStatus.OFFLINE, detail, message);
+        updateStatus(detail, message);
     }
 
     /**
@@ -145,7 +145,7 @@ public class QbusBridgeHandler extends BaseBridgeHandler {
      * @param message
      */
     public void bridgePending(String message) {
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.HANDLER_CONFIGURATION_PENDING, message);
+        updateStatus(ThingStatus.UNKNOWN, message);
     }
 
     /**

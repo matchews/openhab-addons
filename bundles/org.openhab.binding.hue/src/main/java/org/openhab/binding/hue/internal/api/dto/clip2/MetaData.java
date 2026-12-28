@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -35,6 +35,10 @@ public class MetaData {
         return Archetype.of(archetype);
     }
 
+    public String getArchetypeAsString() {
+        return getArchetype().toString();
+    }
+
     public @Nullable String getName() {
         return name;
     }
@@ -46,5 +50,10 @@ public class MetaData {
     public int getControlId() {
         Integer controlId = this.controlId;
         return controlId != null ? controlId.intValue() : 0;
+    }
+
+    @Override
+    public String toString() {
+        return "[archetype=" + archetype + ", name=" + name + "]";
     }
 }

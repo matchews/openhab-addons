@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -80,6 +80,6 @@ public class StreamUtils {
      * @param <A> The type of the first object
      * @param <B> The type of the second object
      */
-    public record Tuple<A, B> (A a, B b) {
+    public record Tuple<A, B>(A a, B b) {
     }
 }

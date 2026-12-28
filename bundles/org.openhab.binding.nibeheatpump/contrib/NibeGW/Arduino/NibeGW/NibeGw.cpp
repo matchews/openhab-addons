@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -9,11 +9,9 @@
  * http://www.eclipse.org/legal/epl-2.0
  *
  * SPDX-License-Identifier: EPL-2.0
- *
- * ----------------------------------------------------------------------------
- *
+ */
+/**
  * Author: pauli.anttila@gmail.com
- *
  */
 
 #include "NibeGw.h"
@@ -305,7 +303,7 @@ int NibeGw::checkNibeMessage(const byte* const data, byte len)
       {
         // if checksum is 0x5C (start character),
         // heat pump seems to send 0xC5 checksum
-        if (checksum != 0x5C && msg_checksum != 0xC5)
+        if (checksum != 0x5C || msg_checksum != 0xC5)
           return -2;
       }
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -54,6 +54,18 @@ public class BindingConstants {
     public static final String CONFIG_CHANNEL_WRITE_PROPERTY_INT = "writePropertyInt";
     public static final String CONFIG_CHANNEL_INVERTED = "inverted";
     public static final String CONFIG_CHANNEL_FACTOR = "factor";
+
+    // List of static statistics channels
+    public static final String CHANNEL_GROUP_STATISTICS = "statistics";
+    public static final String CHANNEL_STATISTICS_LAST_SEEN = "last-seen";
+    public static final String CHANNEL_STATISTICS_LAST_AWAKE = "last-awake";
+    public static final String CHANNEL_STATISTICS_COMMANDS_TX = "commands-tx";
+    public static final String CHANNEL_STATISTICS_COMMANDS_RX = "commands-rx";
+    public static final String CHANNEL_STATISTICS_COMMANDS_DROPPED_TX = "commands-dropped-tx";
+    public static final String CHANNEL_STATISTICS_COMMANDS_DROPPED_RX = "commands-dropped-rx";
+    public static final String CHANNEL_STATISTICS_TIMEOUT_RESPONSE = "timeout-response";
+    public static final String CHANNEL_STATISTICS_RTT = "rtt";
+    public static final String CHANNEL_STATISTICS_RSSI = "rssi";
 
     // List of all Thing Properties
     public static final String PROPERTY_HOME_ID = "homeId";

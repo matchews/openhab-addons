@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -260,7 +260,7 @@ public abstract class AbstractWeatherHandler extends BaseThingHandler {
 
     protected void handleError(FMIResponseException e, int retry) {
         response = null;
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
+        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR,
                 String.format("%s: %s", e.getClass().getSimpleName(), e.getMessage()));
         logger.trace("Query failed. Increase retry count {} and try again. Error: {} {}", retry, e.getClass().getName(),
                 e.getMessage());

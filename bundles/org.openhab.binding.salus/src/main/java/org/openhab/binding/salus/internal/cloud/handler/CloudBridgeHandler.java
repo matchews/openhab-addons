@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -47,11 +47,6 @@ public final class CloudBridgeHandler extends AbstractBridgeHandler<CloudBridgeC
         return Set.of("ep_9:sIT600TH:LocalTemperature_x100", "ep_9:sIT600TH:HeatingSetpoint_x100",
                 "ep_9:sIT600TH:SetHeatingSetpoint_x100", "ep_9:sIT600TH:HoldType", "ep_9:sIT600TH:SetHoldType",
                 "ep_9:sIT600TH:RunningState");
-    }
-
-    @Override
-    public boolean isReadOnly() {
-        return false;
     }
 
     @Override

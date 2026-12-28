@@ -10,7 +10,7 @@
 		</supported-bridge-type-refs>
 
 		<label>Dimmer Module</label>
-		<description>Nikobus Dimmer module</description>
+		<description>Nikobus dimmer module</description>
 		<semantic-equipment-tag>LightSource</semantic-equipment-tag>
 
 		<channels>
@@ -60,8 +60,8 @@
 		<label>Output</label>
 		<description>Dimmer Module's Output</description>
 		<tags>
-			<tag>Control</tag>
-			<tag>Brightness</tag>
+			<point>Control</point>
+			<property>Brightness</property>
 		</tags>
 	</channel-type>
 

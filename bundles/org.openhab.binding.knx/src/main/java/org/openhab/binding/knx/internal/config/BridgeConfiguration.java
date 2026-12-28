@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -28,6 +28,7 @@ public class BridgeConfiguration {
     private int responseTimeout = 0;
     private String keyringFile = "";
     private String keyringPassword = "";
+    private boolean enableGroupActions = false;
 
     public int getAutoReconnectPeriod() {
         return autoReconnectPeriod;
@@ -55,5 +56,9 @@ public class BridgeConfiguration {
 
     public String getKeyringPassword() {
         return keyringPassword;
+    }
+
+    public boolean isEnableGroupActions() {
+        return enableGroupActions;
     }
 }

@@ -117,7 +117,7 @@ You could easily send thousand of _spam_ emails in short period if e.g. one bind
 
 ### Thing status
 
-Check thing status for errors.
+Check Thing status for errors.
 
 ### Verbose logging
 
@@ -125,4 +125,4 @@ Enable DEBUG logging in karaf console to see more precise error messages:
 
 `log:set DEBUG org.openhab.binding.logreader`
 
-See [openHAB2 logging docs](https://www.openhab.org/docs/administration/logging.html#defining-what-to-log) for more help.
+See [openHAB2 logging docs](/docs/administration/logging.html#defining-what-to-log) for more help.

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -18,6 +18,7 @@ import static org.openhab.core.types.RefreshType.REFRESH;
 import java.io.IOException;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +60,8 @@ import org.slf4j.LoggerFactory;
  */
 @NonNullByDefault
 public class It4WifiHandler extends BaseBridgeHandler {
+    private static final String NEEDED_PROTOCOL = "TLSv1.2";
+    private static final String NEEDED_CIPHER = "TLS_RSA_WITH_AES_256_CBC_SHA256";
     private static final int SERVER_PORT = 443;
     private static final int MAX_HANDSHAKE_ATTEMPTS = 3;
     private static final int KEEPALIVE_DELAY_S = 235; // Timeout seems to be at 6 min
@@ -104,7 +107,7 @@ public class It4WifiHandler extends BaseBridgeHandler {
     @Override
     public void initialize() {
         if (getConfigAs(It4WifiConfiguration.class).username.isBlank()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "@text/conf-error-no-username");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/conf-error-no-username");
             return;
         }
         updateStatus(ThingStatus.UNKNOWN);
@@ -133,12 +136,38 @@ public class It4WifiHandler extends BaseBridgeHandler {
     private void startConnector() {
         It4WifiConfiguration config = getConfigAs(It4WifiConfiguration.class);
         freeKeepAlive();
+        SSLSocket localSocket = null;
         try {
             logger.debug("Initiating connection to IT4Wifi {} on port {}...", config.hostname, SERVER_PORT);
 
-            SSLSocket localSocket = (SSLSocket) socketFactory.createSocket(config.hostname, SERVER_PORT);
-            sslSocket = Optional.of(localSocket);
+            localSocket = (SSLSocket) socketFactory.createSocket(config.hostname, SERVER_PORT);
+
+            // We require an older TLS protocol and a static RSA cipher suite to avoid the problematic
+            // DHE exchange that causes 'insufficient_security' errors. If these are not available on
+            // the current JVM, we abort the connection.
+            String[] enabledLegacyProtocols = Arrays.stream(localSocket.getSupportedProtocols())
+                    .filter(NEEDED_PROTOCOL::equals).toArray(String[]::new);
+            String[] legacyCiphers = Arrays.stream(localSocket.getSupportedCipherSuites())
+                    .filter(suite -> NEEDED_CIPHER.equals(suite)).toArray(String[]::new);
+
+            if (enabledLegacyProtocols.length > 0) {
+                localSocket.setEnabledProtocols(enabledLegacyProtocols);
+            } else {
+                throw new IOException(
+                        "Required TLS protocol " + NEEDED_PROTOCOL + " is not supported by this JVM for IT4Wifi");
+            }
+
+            if (legacyCiphers.length > 0) {
+                localSocket.setEnabledCipherSuites(legacyCiphers);
+            } else {
+                throw new IOException(
+                        "Required TLS cipher suite " + NEEDED_CIPHER + " is not supported by this JVM for IT4Wifi");
+            }
+
             localSocket.startHandshake();
+            logger.debug("Handshake successful. Protocol: {}, Cipher: {}", localSocket.getSession().getProtocol(),
+                    localSocket.getSession().getCipherSuite());
+            sslSocket = Optional.of(localSocket);
 
             It4WifiConnector localConnector = new It4WifiConnector(this, localSocket);
             connector = Optional.of(localConnector);
@@ -147,9 +176,18 @@ public class It4WifiHandler extends BaseBridgeHandler {
             reqBuilder = new RequestBuilder(config.macAddress, config.username);
             handShaked();
         } catch (UnknownHostException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "@text/conf-error-hostname");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/conf-error-hostname");
         } catch (IOException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "@text/error-handshake-init");
+            if (localSocket != null) {
+                try {
+                    localSocket.close();
+                } catch (IOException closeException) {
+                    logger.debug("Error closing socket after failed handshake", closeException);
+                }
+            }
+            sslSocket = Optional.empty();
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/error-handshake-init");
+            logger.warn("Error in IT4Wifi handshake: {}", e.getMessage());
         }
     }
 
@@ -158,11 +196,11 @@ public class It4WifiHandler extends BaseBridgeHandler {
         keepAliveJob = Optional.empty();
     }
 
-    public void received(String command) {
+    public void received(It4WifiConnector source, String command) {
         logger.debug("Received : {}", command);
         Event event = xstream.deserialize(command);
         if (event.error != null) {
-            logger.warn("Error code {} received : {}", event.error.code, event.error.info);
+            communicationError(source, "Error code %d received: %s".formatted(event.error.code, event.error.info));
         } else {
             if (event instanceof Response responseEvent) {
                 handleResponse(responseEvent);
@@ -188,8 +226,7 @@ public class It4WifiHandler extends BaseBridgeHandler {
                             sendCommand(CommandType.CONNECT);
                             return;
                         case wait:
-                            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_PENDING,
-                                    "@text/conf-pending-validation");
+                            updateStatus(ThingStatusDetail.AUTHORIZATION_PENDING, "@text/conf-pending-validation");
                             scheduler.schedule(() -> handShaked(), 15, TimeUnit.SECONDS);
                             return;
                     }
@@ -253,15 +290,23 @@ public class It4WifiHandler extends BaseBridgeHandler {
         sendCommand(reqBuilder.buildMessage(id, t4));
     }
 
-    public void communicationError(String message) {
-        // avoid a status update that would generates a WARN while we're already disconnecting
-        if (getThing().getStatus().equals(ThingStatus.ONLINE)) {
-            dispose();
+    public void communicationError(It4WifiConnector source, String message) {
+        if (!source.equals(connector.orElse(null))) {
+            return;
+        }
+
+        logger.debug("Communication error: {}", message);
+        ThingStatus currentStatus = getThing().getStatus();
+        dispose();
+        if (ThingStatus.UNKNOWN.equals(currentStatus)) {
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, message);
+        } else if (ThingStatus.ONLINE.equals(currentStatus)) {
+            // avoid a status update that would generates a WARN while we're already disconnecting
             if (handshakeAttempts++ <= MAX_HANDSHAKE_ATTEMPTS) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, message);
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, message);
                 startConnector();
             } else {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "@text/error-handshake-limit");
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/error-handshake-limit");
             }
         }
     }

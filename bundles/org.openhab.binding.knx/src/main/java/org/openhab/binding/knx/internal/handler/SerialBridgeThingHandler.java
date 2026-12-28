@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -27,7 +27,7 @@ import org.openhab.core.thing.ThingStatusDetail;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import tuwien.auto.calimero.secure.KnxSecureException;
+import io.calimero.secure.KnxSecureException;
 
 /**
  * The {@link IPBridgeThingHandler} is responsible for handling commands, which are
@@ -63,6 +63,7 @@ public class SerialBridgeThingHandler extends KNXBridgeBaseThingHandler {
                 config.useCemi(), serialPortManager, getCommandExtensionData(), openhabSecurity, this);
 
         updateStatus(ThingStatus.UNKNOWN);
+        warnIfGroupActionsEnabled();
         // delay actual initialization, allow for longer runtime of actual initialization
         initJob = scheduler.submit(this::initializeLater);
     }
@@ -71,7 +72,7 @@ public class SerialBridgeThingHandler extends KNXBridgeBaseThingHandler {
         SerialBridgeConfiguration config = getConfigAs(SerialBridgeConfiguration.class);
         try {
             if (initializeSecurity(config.getKeyringFile(), config.getKeyringPassword())) {
-                if (keyring.isPresent()) {
+                if (keyring != null) {
                     logger.info("KNX secure available for {} devices, {} group addresses",
                             openhabSecurity.deviceToolKeys().size(), openhabSecurity.groupKeys().size());
 
@@ -90,7 +91,7 @@ public class SerialBridgeThingHandler extends KNXBridgeBaseThingHandler {
             if (message == null) {
                 message = e.getClass().getSimpleName();
             }
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "KNX security: " + message);
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "KNX security: " + message);
             return;
         }
 

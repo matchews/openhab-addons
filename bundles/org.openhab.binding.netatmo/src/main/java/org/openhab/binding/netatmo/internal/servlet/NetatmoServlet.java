@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -14,15 +14,15 @@ package org.openhab.binding.netatmo.internal.servlet;
 
 import static org.openhab.binding.netatmo.internal.NetatmoBindingConstants.BINDING_ID;
 
-import javax.servlet.ServletException;
-import javax.servlet.http.HttpServlet;
-
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.binding.netatmo.internal.handler.ApiBridgeHandler;
-import org.osgi.service.http.HttpService;
-import org.osgi.service.http.NamespaceException;
+import org.ops4j.pax.web.service.http.HttpService;
+import org.ops4j.pax.web.service.http.NamespaceException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServlet;
 
 /**
  * The {@link NetatmoServlet} is the ancestor class for Netatmo servlets
@@ -32,18 +32,17 @@ import org.slf4j.LoggerFactory;
 @NonNullByDefault
 public abstract class NetatmoServlet extends HttpServlet {
     private static final long serialVersionUID = 5671438863935117735L;
-    private static final String BASE_PATH = "/" + BINDING_ID + "/";
 
-    private final Logger logger = LoggerFactory.getLogger(this.getClass());
+    private final Logger logger = LoggerFactory.getLogger(NetatmoServlet.class);
     private final HttpService httpService;
     private final String path;
 
-    protected final ApiBridgeHandler handler;
+    protected final ApiBridgeHandler accountHandler;
 
-    public NetatmoServlet(ApiBridgeHandler handler, HttpService httpService, String localPath) {
-        this.path = BASE_PATH + localPath + "/" + handler.getId();
-        this.handler = handler;
+    public NetatmoServlet(ApiBridgeHandler accountHandler, HttpService httpService, String localPath) {
+        this.path = "/" + BINDING_ID + "/" + localPath + "/" + accountHandler.getId();
         this.httpService = httpService;
+        this.accountHandler = accountHandler;
     }
 
     public void startListening() {

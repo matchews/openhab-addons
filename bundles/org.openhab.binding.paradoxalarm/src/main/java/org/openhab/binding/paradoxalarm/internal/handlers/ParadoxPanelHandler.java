@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -14,13 +14,17 @@ package org.openhab.binding.paradoxalarm.internal.handlers;
 
 import static org.openhab.binding.paradoxalarm.internal.handlers.ParadoxAlarmBindingConstants.*;
 
+import java.time.ZonedDateTime;
+
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.binding.paradoxalarm.internal.model.ParadoxInformation;
 import org.openhab.binding.paradoxalarm.internal.model.ParadoxPanel;
 import org.openhab.core.library.types.DateTimeType;
+import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.types.StringType;
 import org.openhab.core.library.unit.Units;
+import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.Thing;
 
 /**
@@ -43,7 +47,11 @@ public class ParadoxPanelHandler extends EntityBaseHandler {
 
     @Override
     protected void updateEntity() {
-        ParadoxIP150BridgeHandler bridge = (ParadoxIP150BridgeHandler) getBridge().getHandler();
+        Bridge bridgeThing = getBridge();
+        if (bridgeThing == null) {
+            return;
+        }
+        ParadoxIP150BridgeHandler bridge = (ParadoxIP150BridgeHandler) bridgeThing.getHandler();
         ParadoxPanel panel = bridge.getPanel();
         StringType panelState = panel.isOnline() ? STATE_ONLINE : STATE_OFFLINE;
         updateState(PANEL_STATE_CHANNEL_UID, panelState);
@@ -56,10 +64,17 @@ public class ParadoxPanelHandler extends EntityBaseHandler {
                     panelInformation.getApplicationVersion().toString());
             updateProperty(PANEL_BOOTLOADER_VERSION_PROPERTY_NAME, panelInformation.getBootLoaderVersion().toString());
 
-            updateState(PANEL_TIME, new DateTimeType(panel.getPanelTime()));
+            ZonedDateTime panelTime = panel.getPanelTime();
+            if (panelTime != null) {
+                updateState(PANEL_TIME, new DateTimeType(panelTime));
+            }
             updateState(PANEL_INPUT_VOLTAGE, new QuantityType<>(panel.getVdcLevel(), Units.VOLT));
             updateState(PANEL_BOARD_VOLTAGE, new QuantityType<>(panel.getDcLevel(), Units.VOLT));
             updateState(PANEL_BATTERY_VOLTAGE, new QuantityType<>(panel.getBatteryLevel(), Units.VOLT));
+            updateState(PANEL_AC_TROUBLE, OnOffType.from(panel.isAcTrouble()));
+            updateState(PANEL_BATTERY_TROUBLE, OnOffType.from(panel.isBatteryTrouble()));
+            updateState(PANEL_MODULE_SUPERVISION_TROUBLE, OnOffType.from(panel.isModuleSupervisionTrouble()));
+            updateState(PANEL_COMMUNICATION_TROUBLE, OnOffType.from(panel.isCommunicationTrouble()));
         }
     }
 }

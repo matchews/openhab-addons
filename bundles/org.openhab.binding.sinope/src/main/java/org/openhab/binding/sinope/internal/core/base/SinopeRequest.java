@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -79,7 +79,7 @@ public abstract class SinopeRequest extends SinopeFrame {
      */
     @Override
     protected void setInternal_payload(byte[] internal_payload) {
-        logger.debug("Request Frame: {}", ByteUtil.toString(internal_payload));
+        logger.trace("Request Frame: {}", ByteUtil.toString(internal_payload));
         super.setInternal_payload(internal_payload);
     }
 }

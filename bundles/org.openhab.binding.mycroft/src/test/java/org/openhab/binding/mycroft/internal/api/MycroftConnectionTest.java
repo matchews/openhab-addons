@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -49,7 +49,7 @@ public class MycroftConnectionTest {
     @Test
     public void testConnectionOK() throws IOException {
         MycroftConnection mycroftConnection = new MycroftConnection(mycroftConnectionListener, new WebSocketClient());
-        Mockito.when(sessionMock.getRemoteAddress()).thenReturn(new InetSocketAddress(1234));
+        Mockito.when(sessionMock.getRemoteSocketAddress()).thenReturn(new InetSocketAddress(1234));
         mycroftConnection.onConnect(sessionMock);
 
         Mockito.verify(mycroftConnectionListener, Mockito.times(1)).connectionEstablished();
@@ -59,7 +59,7 @@ public class MycroftConnectionTest {
     public void testAnyListener() throws UnsupportedEncodingException, IOException {
         MycroftConnection mycroftConnection = new MycroftConnection(mycroftConnectionListener, new WebSocketClient());
 
-        Mockito.when(sessionMock.getRemoteAddress()).thenReturn(new InetSocketAddress(1234));
+        Mockito.when(sessionMock.getRemoteSocketAddress()).thenReturn(new InetSocketAddress(1234));
         mycroftConnection.onConnect(sessionMock);
 
         @SuppressWarnings("unchecked")
@@ -86,7 +86,7 @@ public class MycroftConnectionTest {
     public void testSpeakListener() throws IOException {
         MycroftConnection mycroftConnection = new MycroftConnection(mycroftConnectionListener, new WebSocketClient());
 
-        Mockito.when(sessionMock.getRemoteAddress()).thenReturn(new InetSocketAddress(1234));
+        Mockito.when(sessionMock.getRemoteSocketAddress()).thenReturn(new InetSocketAddress(1234));
         mycroftConnection.onConnect(sessionMock);
 
         @SuppressWarnings("unchecked")

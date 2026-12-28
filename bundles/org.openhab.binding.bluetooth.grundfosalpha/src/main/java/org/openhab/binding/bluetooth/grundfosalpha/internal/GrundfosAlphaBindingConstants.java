@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -44,5 +44,11 @@ public class GrundfosAlphaBindingConstants {
     public static final String CHANNEL_PUMP_TEMPERATURE = "pump-temperature";
     public static final String CHANNEL_VOLTAGE_AC = "voltage-ac";
     public static final String CHANNEL_POWER = "power";
+    public static final String CHANNEL_ENERGY = "energy";
     public static final String CHANNEL_MOTOR_SPEED = "motor-speed";
+    public static final String CHANNEL_MOTOR_CURRENT = "motor-current";
+    public static final String CHANNEL_OPERATING_TIME = "operating-time";
+    public static final String CHANNEL_START_COUNT = "start-count";
+    public static final String CHANNEL_OPERATING_MODE = "operating-mode";
+    public static final String CHANNEL_CONTROL_MODE = "control-mode";
 }

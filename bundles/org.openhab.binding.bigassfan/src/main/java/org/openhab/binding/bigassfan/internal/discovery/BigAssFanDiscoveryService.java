@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -75,12 +75,12 @@ public class BigAssFanDiscoveryService extends AbstractDiscoveryService {
     private @Nullable ScheduledFuture<?> pollJob;
 
     public BigAssFanDiscoveryService() {
-        super(SUPPORTED_THING_TYPES_UIDS, 0, BACKGROUND_DISCOVERY_ENABLED);
+        super(LEGACY_THING_TYPES_UIDS, 0, BACKGROUND_DISCOVERY_ENABLED);
     }
 
     @Override
     public Set<ThingTypeUID> getSupportedThingTypes() {
-        return SUPPORTED_THING_TYPES_UIDS;
+        return LEGACY_THING_TYPES_UIDS;
     }
 
     @Override

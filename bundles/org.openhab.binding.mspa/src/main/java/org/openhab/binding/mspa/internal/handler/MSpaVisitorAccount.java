@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -15,17 +15,16 @@ package org.openhab.binding.mspa.internal.handler;
 import static org.openhab.binding.mspa.internal.MSpaConstants.*;
 
 import java.time.Instant;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.StringContentProvider;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.StringRequestContent;
 import org.eclipse.jetty.http.HttpMethod;
 import org.json.JSONObject;
 import org.openhab.binding.mspa.internal.MSpaConstants.ServiceRegion;
@@ -67,11 +66,11 @@ public class MSpaVisitorAccount extends MSpaBaseAccount {
         }
         // check for configuration errors
         if (config.grantCode.isBlank() || config.region.isBlank()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
                     "@text/status.mspa.visitor-account.config-parameter-missing");
             return;
         }
-        visitorConfig = Optional.of(config);
+        visitorConfig = config;
         // restore token from storage
         JSONObject storage = getStorage(config.visitorId);
         if (storage.has(TOKEN)) {
@@ -89,13 +88,17 @@ public class MSpaVisitorAccount extends MSpaBaseAccount {
     }
 
     private void grantDevices() {
-        String persistenceId = visitorConfig.get().visitorId;
+        MSpaVisitorAccountConfiguration cfg = visitorConfig;
+        if (cfg == null) {
+            return;
+        }
+        String persistenceId = cfg.visitorId;
         JSONObject persistence = getStorage(persistenceId);
         JSONObject storedGrants = new JSONObject();
         if (persistence.has(GRANTS)) {
             storedGrants = persistence.getJSONObject(GRANTS);
         }
-        String[] configuredGrants = visitorConfig.get().grantCode.split(",");
+        String[] configuredGrants = cfg.grantCode.split(",");
         JSONObject validGrants = new JSONObject();
 
         for (int i = 0; i < configuredGrants.length; i++) {
@@ -110,7 +113,7 @@ public class MSpaVisitorAccount extends MSpaBaseAccount {
                 body.put("registration_id", "");
                 body.put("vercode", configuredGrants[i]);
                 body.put("binding_type", "home");
-                grantRequest.content(new StringContentProvider(body.toString(), "utf-8"));
+                grantRequest.body(new StringRequestContent(body.toString()));
                 try {
                     ContentResponse cr = grantRequest.timeout(10000, TimeUnit.MILLISECONDS).send();
                     int status = cr.getStatus();
@@ -133,14 +136,18 @@ public class MSpaVisitorAccount extends MSpaBaseAccount {
 
     @Override
     public void requestToken() {
+        MSpaVisitorAccountConfiguration cfg = visitorConfig;
+        if (cfg == null) {
+            return;
+        }
         Request tokenRequest = getRequest(HttpMethod.POST, ENDPOINT_VISITOR);
         JSONObject body = new JSONObject();
-        body.put("visitor_id", visitorConfig.get().visitorId);
-        body.put("app_id", APP_IDS.get(ServiceRegion.valueOf(visitorConfig.get().region)));
+        body.put("visitor_id", cfg.visitorId);
+        body.put("app_id", APP_IDS.get(ServiceRegion.valueOf(cfg.region)));
         body.put("registration_id", "");
         body.put("push_type", "android");
         body.put("lan_code", "EN");
-        tokenRequest.content(new StringContentProvider(body.toString(), "utf-8"));
+        tokenRequest.body(new StringRequestContent(body.toString()));
         String failReason = null;
         try {
             ContentResponse cr = tokenRequest.timeout(10000, TimeUnit.MILLISECONDS).send();
@@ -150,7 +157,7 @@ public class MSpaVisitorAccount extends MSpaBaseAccount {
                 token = MSpaUtils.decodeNewToken(response);
                 if (MSpaUtils.isTokenValid(token)) {
                     JSONObject tokenStore = MSpaUtils.token2Json(token);
-                    String persistenceId = visitorConfig.get().visitorId;
+                    String persistenceId = cfg.visitorId;
                     JSONObject persistence = getStorage(persistenceId);
                     persistence.put(TOKEN, tokenStore);
                     persist(persistenceId, persistence);
@@ -168,10 +175,22 @@ public class MSpaVisitorAccount extends MSpaBaseAccount {
             handlePossibleInterrupt(e);
         }
         if (failReason != null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR,
                     "@text/status.mspa.token-request-error [\"" + failReason + "\"]");
         } else {
             updateStatus(ThingStatus.ONLINE);
         }
+    }
+
+    @Override
+    public void clearToken() {
+        MSpaVisitorAccountConfiguration cfg = visitorConfig;
+        if (cfg == null) {
+            return;
+        }
+        String persistenceId = cfg.visitorId;
+        JSONObject persistence = getStorage(persistenceId);
+        persistence.remove(TOKEN);
+        persist(persistenceId, persistence);
     }
 }

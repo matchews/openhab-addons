@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -93,6 +93,9 @@ public class NeeoConstants {
     public static final String NOTIFICATION = NEEO_VERSION + "/notifications";
     public static final String CAPABILITY_PATH_PREFIX = "/device";
     public static final String GETLOG = "/curl";
+
+    /** Prefix of a capability path segment holding a base64url encoded value (see NeeoUtil#encodePathValue) */
+    public static final String PATH_VALUE_PREFIX = "b64-";
 
     public static final int CONNECTION_TIMEOUT = 5000;
     public static final int DEFAULT_OPENHAB_PORT = 8080;

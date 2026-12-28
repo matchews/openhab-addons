@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,7 +12,6 @@
  */
 package org.openhab.binding.linky.internal.api;
 
-import java.net.HttpCookie;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Objects;
@@ -21,10 +20,11 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jetty.client.ContentResponse;
+import org.eclipse.jetty.client.FormRequestContent;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.FormContentProvider;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.http.HttpCookie;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
@@ -74,21 +74,21 @@ public class EnedisHttpApi {
         this.linkyBridgeHandler = linkyBridgeHandler;
     }
 
-    public FormContentProvider getFormContent(String fieldName, String fieldValue) {
+    public FormRequestContent getFormContent(String fieldName, String fieldValue) {
         Fields fields = new Fields();
         fields.put(fieldName, fieldValue);
-        return new FormContentProvider(fields);
+        return new FormRequestContent(fields);
     }
 
     public void addCookie(String key, String value) {
-        HttpCookie cookie = new HttpCookie(key, value);
-        cookie.setDomain(BridgeRemoteEnedisWebHandler.ENEDIS_DOMAIN);
-        cookie.setPath("/");
-        httpClient.getCookieStore().add(BridgeRemoteEnedisWebHandler.COOKIE_URI, cookie);
+        // Jetty's HttpCookieStore does not match a cookie domain with a leading dot
+        HttpCookie cookie = HttpCookie.build(key, value).domain(BridgeRemoteEnedisWebHandler.ENEDIS_DOMAIN.substring(1))
+                .path("/").build();
+        httpClient.getHttpCookieStore().add(BridgeRemoteEnedisWebHandler.COOKIE_URI, cookie);
     }
 
     public void removeAllCookie() {
-        httpClient.getCookieStore().removeAll();
+        httpClient.getHttpCookieStore().clear();
     }
 
     public String getLocation(ContentResponse response) {
@@ -111,8 +111,10 @@ public class EnedisHttpApi {
             request = request.agent("Mozilla/5.0 (Windows NT 6.1; Win64; x64; rv:47.0) Gecko/20100101 Firefox/47.0");
             request = request.method(HttpMethod.GET);
             if (!token.isEmpty()) {
-                request = request.header("Authorization", "" + token);
-                request = request.header("Accept", "application/json");
+                request.headers(h -> {
+                    h.add("Authorization", "" + token);
+                    h.add("Accept", "application/json");
+                });
             }
 
             ContentResponse result = request.send();
@@ -259,7 +261,7 @@ public class EnedisHttpApi {
     }
 
     private MeterReading getMeasures(ThingLinkyRemoteHandler handler, String apiUrl, String mps, String prmId,
-            String segment, LocalDate from, LocalDate to) throws LinkyException {
+            String segment, LocalDate from, LocalDate to, boolean useIndex) throws LinkyException {
         String dtStart = from.format(linkyBridgeHandler.getApiDateFormat());
         String dtEnd = to.format(linkyBridgeHandler.getApiDateFormat());
 
@@ -270,23 +272,28 @@ public class EnedisHttpApi {
         } else {
             String url = String.format(apiUrl, mps, prmId, segment, dtStart, dtEnd);
             ConsumptionReport consomptionReport = getData(handler, url, ConsumptionReport.class);
-            return MeterReading.convertFromComsumptionReport(consomptionReport);
+            return MeterReading.convertFromComsumptionReport(consomptionReport, useIndex);
         }
     }
 
     public MeterReading getEnergyData(ThingLinkyRemoteHandler handler, String mps, String prmId, String segment,
             LocalDate from, LocalDate to) throws LinkyException {
-        return getMeasures(handler, linkyBridgeHandler.getDailyConsumptionUrl(), mps, prmId, segment, from, to);
+        return getMeasures(handler, linkyBridgeHandler.getDailyConsumptionUrl(), mps, prmId, segment, from, to, false);
+    }
+
+    public MeterReading getEnergyIndex(ThingLinkyRemoteHandler handler, String mps, String prmId, String segment,
+            LocalDate from, LocalDate to) throws LinkyException {
+        return getMeasures(handler, linkyBridgeHandler.getDailyIndexUrl(), mps, prmId, segment, from, to, true);
     }
 
     public MeterReading getLoadCurveData(ThingLinkyRemoteHandler handler, String mps, String prmId, String segment,
             LocalDate from, LocalDate to) throws LinkyException {
-        return getMeasures(handler, linkyBridgeHandler.getLoadCurveUrl(), mps, prmId, segment, from, to);
+        return getMeasures(handler, linkyBridgeHandler.getLoadCurveUrl(), mps, prmId, segment, from, to, false);
     }
 
     public MeterReading getPowerData(ThingLinkyRemoteHandler handler, String mps, String prmId, String segment,
             LocalDate from, LocalDate to) throws LinkyException {
-        return getMeasures(handler, linkyBridgeHandler.getMaxPowerUrl(), mps, prmId, segment, from, to);
+        return getMeasures(handler, linkyBridgeHandler.getMaxPowerUrl(), mps, prmId, segment, from, to, false);
     }
 
     public ResponseTempo getTempoData(ThingBaseRemoteHandler handler, LocalDate from, LocalDate to)

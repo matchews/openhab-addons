@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -103,8 +103,14 @@ public class ActuatorFunctionality extends PlugwiseBaseModel implements Plugwise
         if (compareTo == null) {
             return -1;
         }
-        ZonedDateTime compareToDate = compareTo.getModifiedDate();
-        ZonedDateTime compareFromDate = this.getModifiedDate();
+        ZonedDateTime compareToDate = compareTo.getUpdatedDate();
+        if (compareToDate == null) {
+            compareToDate = compareTo.getModifiedDate();
+        }
+        ZonedDateTime compareFromDate = getUpdatedDate();
+        if (compareFromDate == null) {
+            compareFromDate = getModifiedDate();
+        }
         if (compareFromDate == null) {
             return -1;
         } else if (compareToDate == null) {

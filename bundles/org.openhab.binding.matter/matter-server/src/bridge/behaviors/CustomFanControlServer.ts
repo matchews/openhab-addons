@@ -1,4 +1,4 @@
-import { ActionContext, MaybePromise } from "@matter/main";
+import { ActionContext } from "@matter/main";
 import { FanControl } from "@matter/main/clusters";
 import { FanControlServer } from "@matter/node/behaviors";
 import { DeviceFunctions } from "../DeviceFunctions";
@@ -19,7 +19,7 @@ export class CustomFanControlServer extends FanControlServer {
         percentSetting: 0,
     } as const;
 
-    static features(fanControlValues: any): FanControl.Feature[] {
+    static selectFeatures(fanControlValues: any): FanControl.Feature[] {
         const feats: FanControl.Feature[] = [];
         if (fanControlValues?.featureMap?.step) feats.push(FanControl.Feature.Step);
         switch (fanControlValues?.fanModeSequence) {
@@ -36,8 +36,8 @@ export class CustomFanControlServer extends FanControlServer {
         return feats;
     }
 
-    override initialize(_options?: {}): MaybePromise {
-        super.initialize(_options);
+    override initialize(): void {
+        super.initialize();
         const events: any = this.endpoint.events;
         events.fanControl.fanMode$Changed.on((v: any, _o: any, ctx?: ActionContext) => {
             this.env.get(DeviceFunctions).attributeChanged(this.endpoint.id, "fanControl", "fanMode", v, ctx);

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -24,9 +24,9 @@ import org.junit.jupiter.api.Test;
 import org.openhab.core.audio.AudioFormat;
 import org.openhab.core.audio.AudioStream;
 import org.openhab.core.storage.StorageService;
-import org.openhab.core.voice.TTSException;
-import org.openhab.core.voice.Voice;
-import org.openhab.core.voice.internal.cache.TTSLRUCacheImpl;
+import org.openhab.core.voice.internal.tts.cache.TTSLRUCacheImpl;
+import org.openhab.core.voice.tts.TTSException;
+import org.openhab.core.voice.tts.Voice;
 
 /**
  * Test TTSServiceMacOS

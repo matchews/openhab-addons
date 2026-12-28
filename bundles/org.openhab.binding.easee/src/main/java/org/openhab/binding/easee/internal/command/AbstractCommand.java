@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -23,11 +23,11 @@ import java.util.concurrent.TimeoutException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.BufferingResponseListener;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.api.Response;
-import org.eclipse.jetty.client.api.Result;
-import org.eclipse.jetty.client.util.BufferingResponseListener;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.Response;
+import org.eclipse.jetty.client.Result;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpStatus;
 import org.eclipse.jetty.http.HttpStatus.Code;
@@ -41,6 +41,7 @@ import org.slf4j.LoggerFactory;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.ToNumberPolicy;
 
@@ -125,12 +126,11 @@ public abstract class AbstractCommand extends BufferingResponseListener implemen
      * Log request success
      */
     @Override
+    @NonNullByDefault({})
     public final void onSuccess(Response response) {
         super.onSuccess(response);
-        if (response != null) {
-            communicationStatus.setHttpCode(HttpStatus.getCode(response.getStatus()));
-            logger.debug("HTTP response {}", response.getStatus());
-        }
+        communicationStatus.setHttpCode(HttpStatus.getCode(response.getStatus()));
+        logger.debug("HTTP response {}", response.getStatus());
     }
 
     /**
@@ -163,9 +163,11 @@ public abstract class AbstractCommand extends BufferingResponseListener implemen
      * just for logging of content
      */
     @Override
+    @NonNullByDefault({})
     public void onContent(Response response, ByteBuffer content) {
         super.onContent(response, content);
-        logger.debug("received content, length: {}", getContentAsString().length());
+        String contentAsString = getContentAsString();
+        logger.debug("received content, length: {}", contentAsString != null ? contentAsString.length() : 0);
     }
 
     /**
@@ -192,7 +194,7 @@ public abstract class AbstractCommand extends BufferingResponseListener implemen
      * @param json
      */
     protected void onCompleteCodeOk(@Nullable String json) {
-        JsonObject jsonObject = transform(json);
+        JsonObject jsonObject = transform(json, JsonObject.class);
         if (jsonObject != null) {
             logger.debug("success");
             handler.updateChannelStatus(transformer.transform(jsonObject, getChannelGroup()));
@@ -206,7 +208,7 @@ public abstract class AbstractCommand extends BufferingResponseListener implemen
      * @param json
      */
     protected void onCompleteCodeDefault(@Nullable String json) {
-        JsonObject jsonObject = transform(json);
+        JsonObject jsonObject = transform(json, JsonObject.class);
         if (jsonObject == null) {
             jsonObject = new JsonObject();
         }
@@ -226,12 +228,13 @@ public abstract class AbstractCommand extends BufferingResponseListener implemen
      * error safe json transformer.
      *
      * @param json
+     * @param clazz target type
      * @return
      */
-    protected @Nullable JsonObject transform(@Nullable String json) {
+    protected <T extends JsonElement> @Nullable T transform(@Nullable String json, Class<T> clazz) {
         if (json != null) {
             try {
-                return gson.fromJson(json, JsonObject.class);
+                return gson.fromJson(json, clazz);
             } catch (Exception ex) {
                 logger.debug("JSON could not be parsed: {}\nError: {}", json, ex.getMessage());
             }
@@ -251,8 +254,10 @@ public abstract class AbstractCommand extends BufferingResponseListener implemen
                 TimeUnit.SECONDS);
 
         // we want to send and receive json only, so explicitely set this!
-        request.header(HttpHeader.ACCEPT, "application/json");
-        request.header(HttpHeader.CONTENT_TYPE, "application/json");
+        request.headers(h -> {
+            h.add(HttpHeader.ACCEPT, "application/json");
+            h.add(HttpHeader.CONTENT_TYPE, "application/json");
+        });
 
         // this should be the default for Easee Cloud API
         request.followRedirects(false);
@@ -260,7 +265,7 @@ public abstract class AbstractCommand extends BufferingResponseListener implemen
         // add authentication data for every request. Handling this here makes it obsolete to implement for each and
         // every command
         if (!accessToken.isBlank()) {
-            request.header(HttpHeader.AUTHORIZATION, WEB_REQUEST_BEARER_TOKEN_PREFIX + accessToken);
+            request.headers(h -> h.add(HttpHeader.AUTHORIZATION, WEB_REQUEST_BEARER_TOKEN_PREFIX + accessToken));
         }
 
         prepareRequest(request).send(this);

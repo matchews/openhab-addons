@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,13 +12,11 @@
  */
 package org.openhab.binding.netatmo.internal.handler;
 
-import java.time.ZoneId;
 import java.util.concurrent.ScheduledExecutorService;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.netatmo.internal.handler.capability.CapabilityMap;
-import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
@@ -42,11 +40,9 @@ import org.slf4j.LoggerFactory;
 public class DeviceHandler extends BaseBridgeHandler implements CommonInterface {
     private final Logger logger = LoggerFactory.getLogger(DeviceHandler.class);
     private final CapabilityMap capabilities = new CapabilityMap();
-    private final TimeZoneProvider timeZoneProvider;
 
-    public DeviceHandler(Bridge bridge, TimeZoneProvider timeZoneProvider) {
+    public DeviceHandler(Bridge bridge) {
         super(bridge);
-        this.timeZoneProvider = timeZoneProvider;
     }
 
     @Override
@@ -75,7 +71,13 @@ public class DeviceHandler extends BaseBridgeHandler implements CommonInterface 
     @Override
     public void setThingStatus(ThingStatus thingStatus, ThingStatusDetail thingStatusDetail,
             @Nullable String thingStatusReason) {
-        updateStatus(thingStatus, thingStatusDetail, thingStatusReason);
+        if (thingStatusDetail == ThingStatusDetail.BRIDGE_UNINITIALIZED) {
+            updateStatus(ThingStatus.UNKNOWN);
+        } else if (thingStatusDetail == ThingStatusDetail.NONE) {
+            updateStatus(thingStatus, thingStatusReason);
+        } else {
+            updateStatus(thingStatusDetail, thingStatusReason);
+        }
     }
 
     @Override
@@ -124,7 +126,7 @@ public class DeviceHandler extends BaseBridgeHandler implements CommonInterface 
     }
 
     @Override
-    public ZoneId getSystemTimeZone() {
-        return timeZoneProvider.getTimeZone();
+    public <T> T getThingConfigAs(Class<T> configurationClass) {
+        return getConfigAs(configurationClass);
     }
 }

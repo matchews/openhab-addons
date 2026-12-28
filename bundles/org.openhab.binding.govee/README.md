@@ -3,7 +3,7 @@
 ![govee](doc/govee-lights.png)
 
 This binding integrates Light devices from [Govee](https://www.govee.com/).
-Even though these devices are widely used, they are usually only accessable via the Cloud.
+Even though these devices are widely used, they are usually only accessible via the Cloud.
 Another option is using Bluetooth which, due to its limitation only allows to control devices within a small range.
 The Bluetooth approach is supported by the openHAB Govee Binding while this binding covers the LAN interface.
 
@@ -176,10 +176,13 @@ arp -a | grep "MAC_ADDRESS"
 | Name            | Type    | Description                                                      | Default | Required | Advanced |
 |-----------------|---------|------------------------------------------------------------------|---------|----------|----------|
 | hostname        | text    | Hostname or IP address of the device                             | N/A     | yes      | no       |
-| macAddress      | text    | MAC address of the device                                        | N/A     | yes      | no       |
+| deviceId        | text    | Govee device identifier reported by the LAN API                  | N/A     | yes      | no       |
 | refreshInterval | integer | Interval the device is polled in sec.                            | 5       | no       | yes      |
 | minKelvin       | integer | The minimum color temperature that the light supports in Kelvin. | N/A     | no       | yes      |
 | maxKelvin       | integer | The maximum color temperature that the light supports in Kelvin. | N/A     | no       | yes      |
+
+The `deviceId` parameter contains the eight-byte device identifier returned by the Govee LAN API, not the device's six-byte network interface MAC address.
+The deprecated `macAddress` parameter remains supported as a fallback for existing Things.
 
 ## Channels
 
@@ -211,7 +214,7 @@ configuration:
   deviceType: H6159
   wifiSoftwareVersion: 1.02.11
   hostname: 192.168.162.233
-  macAddress: 33:5F:60:74:F4:08:66:21
+  deviceId: 33:5F:60:74:F4:08:66:21
   wifiHardwareVersion: 1.00.10
   refreshInterval: 5
   productName: H6159 RGB Light Strip

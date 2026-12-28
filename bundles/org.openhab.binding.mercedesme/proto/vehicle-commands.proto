@@ -68,9 +68,9 @@ message CommandRequest {
     ChargeProgramConfigure charge_program_configure = 34;
     ChargeControlConfigure charge_control_configure = 40;
 
-    ChargeOptConfigure charge_opt_configure = 29;
-    ChargeOptStart charge_opt_start = 30;
-    ChargeOptStop charge_opt_stop = 31;
+    // ChargeOptConfigure charge_opt_configure = 29;
+    // ChargeOptStart charge_opt_start = 30;
+    // ChargeOptStop charge_opt_stop = 31;
 
     TemperatureConfigure temperature_configure = 32;
 
@@ -79,7 +79,7 @@ message CommandRequest {
 
     SigPosStart sigpos_start = 35;
 
-    TheftalarmConfirmDamagedetection theftalarm_confirm_damagedetection = 8;
+    // TheftalarmConfirmDamagedetection theftalarm_confirm_damagedetection = 8; # removed 1.62 
     TheftalarmDeselectDamagedetection theftalarm_deselect_damagedetection= 14;
     TheftalarmDeselectInterior theftalarm_deselect_interior = 15;
     TheftalarmDeselectTow theftalarm_deselect_tow = 16;
@@ -89,17 +89,98 @@ message CommandRequest {
     TheftalarmStart theftalarm_start = 38;
     TheftalarmStop theftalarm_stop = 39;
 
-    AutomaticValetParkingActivate automatic_valet_parking_activate = 42;
+    // AutomaticValetParkingActivate automatic_valet_parking_activate = 42;
 
     ChargeFlapUnlock charge_flap_unlock = 45;
-    ChargeCouplerUnlock charge_coupler_unlock = 46;
+    // ChargeCouplerUnlock charge_coupler_unlock = 46;
 
     DeactivateVehicleKeys deactivate_vehicle_keys = 48;
     ActivateVehicleKeys activate_vehicle_keys = 49;
 
     ChargingBreakClocktimerConfigure chargingbreak_clocktimer_configure = 50;
-    WiperHealthReset wiper_health_reset = 64;
+
+    ChargeFlapOpen charge_flap_open = 59;
+    ChargeCouplerStop charge_coupler_stop = 60;
+
+    SelectiveKeyDeactivation selective_key_deactivation = 61;
+    SunroofBlindsMove sunroof_blinds_move = 62;
+    WindowBlindsMove window_blinds_move = 63;
+
+    ChildPresenceDetectionDeactivateAlarm child_presence_detection_deactivate_alarm = 65;
+    InteriorMonitoringTakePicture interior_monitoring_take_picture = 66;
+    ExteriorMonitoringTakePicture exterior_monitoring_take_picture = 67;
+    RemoteUpdateStart remote_update_start = 68;
+    TheftAlarmSelectPictureTaking theftalarm_select_picture_taking = 69;
+    TheftAlarmDeselectPictureTaking theftalarm_deselect_picture_taking = 70;
+    ClockTimerConfigure clock_timer_configure = 71;
+    ChargingConfigure charging_configure = 72;
+    ChildPresenceDetectionTakePicture child_presence_detection_take_picture = 73;
+    StagemodeStart stagemode_start = 74;
+    StagemodeStop stagemode_stop = 75;
+    HvBatteryStartConditioning hv_battery_start_conditioning = 76;
+    HvBatteryStopConditioning hv_battery_stop_conditioning = 77;
+    RemoteSeatBalletConfigure remote_seat_ballet_configure = 78;
+
   }
+}
+
+message ChargingConfigure {
+  enum Action {
+    NO_ACTION_SELECTED = 0;
+    START = 1;
+    PAUSE = 2;
+    RESUME = 3;
+    STOP = 4;
+  }
+
+  enum DcChargingProfile {
+    NO_DC_CHARGING_PROFILE_SELECTED = 0;
+    STANDARD = 1;
+    SILENT_ECO = 2;
+    ULTRAFAST = 3;
+    PITSTOP = 4;
+    FAST_ECO_1 = 5;
+    FAST_ECO_2 = 6;
+  }
+  
+  enum ChargeProgram {
+    DEFAULT_CHARGE_PROGRAM = 0;
+    // Instant charge program should not be used
+    // INSTANT_CHARGE_PROGRAM = 1;
+    HOME_CHARGE_PROGRAM = 2;
+    WORK_CHARGE_PROGRAM = 3;
+  }
+
+  enum SohCalibrationActivation {
+    NO_SOH_CALIBRATION_ACTIVATION_SELECTED = 0;
+    ON = 1;
+    OFF = 2;
+  }
+ 
+  Action action = 1;
+  DcChargingProfile dc_charging_profile = 2;
+  ChargeProgram charge_program = 3 [ json_name = "chargeprogram" ];
+  repeated google.protobuf.Int32Value inlet_id = 4;
+  google.protobuf.Int32Value max_soc = 5;
+  google.protobuf.Int32Value min_soc = 6;
+  google.protobuf.Int32Value target_soc = 9;
+  google.protobuf.Int64Value target_time = 10;
+  SohCalibrationActivation soh_calibration_activation = 11;
+//  ChargeSchedule chargeSchedule = 13;
+}
+
+message HvBatteryStartConditioning {}
+message HvBatteryStopConditioning {}
+
+message RemoteSeatBalletConfigure {
+  enum PresetPosition {
+    UNKNOWN = 0;
+    BAGGAGE_MODE = 7;
+    STANDARD_MODE = 39;
+    EXECUTIVE_MODE = 45;
+    PEOPLE_AND_BAGGAGE_MODE = 47;
+  }
+  PresetPosition preset_position = 1 [ json_name = "preset_position" ];
 }
 
 message DeactivateVehicleKeys {
@@ -608,7 +689,9 @@ message AutomaticValetParkingActivate {
   DriveType drive_type = 2 [ json_name = "driveType" ];
 }
 
-message ChargeFlapUnlock {}
+message ChargeFlapUnlock {
+  string pin = 1;
+}
 
 message ChargeCouplerUnlock {}
 
@@ -633,3 +716,80 @@ message ChargingBreakClockTimerConfigureEntry {
 }
 
 message WiperHealthReset {}
+
+// New commands added from mbabeu163-1
+
+message SelectiveKeyDeactivation {
+  string pin = 1;
+}
+
+message SunroofBlindsMove {
+  google.protobuf.Int32Value sunroof_blind_front = 1;
+  google.protobuf.Int32Value sunroof_blind_rear = 2;
+}
+
+message WindowBlindsMove {
+  google.protobuf.Int32Value rear_blind = 1;
+  google.protobuf.Int32Value rear_left_blind = 2;
+  google.protobuf.Int32Value rear_right_blind = 3;
+}
+
+message ChildPresenceDetectionDeactivateAlarm {}
+
+message ChildPresenceDetectionTakePicture {}
+
+message InteriorMonitoringTakePicture {}
+
+message ExteriorMonitoringTakePicture {}
+
+message RemoteUpdateStart {
+  string pkg_id = 1;
+  string release_pkg_id = 2;
+}
+
+message TheftAlarmSelectPictureTaking {}
+
+message TheftAlarmDeselectPictureTaking {}
+
+message StagemodeStart {}
+
+message StagemodeStop {}
+
+message ClockTimerConfigure {
+  repeated ClockTimerConfigureEntry clock_timer_configure_entry = 1;
+}
+
+message ClockTimerConfigureEntry {
+  enum Action {
+    DELETE = 0;
+    DEACTIVATE = 1;
+    ACTIVATE = 2;
+  }
+
+  enum Day {
+    MONDAY = 0;
+    TUESDAY = 1;
+    WEDNESDAY = 2;
+    THURSDAY = 3;
+    FRIDAY = 4;
+    SATURDAY = 5;
+    SUNDAY = 6;
+  }
+
+  Action action = 1;
+  int64 end_time_hour = 2;
+  int64 end_time_min = 3;
+  int64 start_time_hour = 4;
+  int64 start_time_min = 5;
+  int64 timer_id = 6;
+  repeated Day days = 7;
+}
+
+
+message ChargeFlapOpen {
+  string pin = 1;
+}
+
+message ChargeCouplerStop {
+  string pin = 1;
+}

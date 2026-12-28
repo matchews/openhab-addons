@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -85,7 +85,8 @@ public class CameraChannelHelper extends ChannelHelper {
             case CHANNEL_LIVEPICTURE_VPN_URL -> toStringType(getLivePictureURL(false, isMonitoring));
             case CHANNEL_LIVEPICTURE -> {
                 State result = toRawType(getLivePictureURL(isLocal, isMonitoring));
-                if (UnDefType.NULL.equals(result) && isLocal) {// If local read is unsuccessfull, try the VPN version
+                if (UnDefType.NULL.equals(result) && isLocal) {
+                    // If local read is unsuccessful, try the VPN version
                     result = toRawType(getLivePictureURL(false, isMonitoring));
                 }
                 yield result;

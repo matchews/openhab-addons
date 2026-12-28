@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -26,6 +26,7 @@ import javax.measure.quantity.Dimensionless;
 
 import org.eclipse.jdt.annotation.NonNull;
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -100,10 +101,16 @@ public class PentairIntelliChlorHandlerTest {
 
         handler = new PentairIntelliChlorHandler(thing) {
             @Override
+            protected @Nullable Bridge getBridge() {
+                return bridge;
+            }
+
+            @Override
             public @NonNull PentairBaseBridgeHandler getBridgeHandler() {
                 return pibh;
             }
         };
+        when(bridge.getHandler()).thenReturn(pibh);
 
         List<Channel> channels = new ArrayList<Channel>();
 

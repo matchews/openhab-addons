@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -18,9 +18,9 @@ import java.nio.charset.StandardCharsets;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.api.Result;
-import org.eclipse.jetty.client.util.StringContentProvider;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.Result;
+import org.eclipse.jetty.client.StringRequestContent;
 import org.eclipse.jetty.http.HttpMethod;
 import org.openhab.binding.easee.internal.command.AbstractCommand;
 import org.openhab.binding.easee.internal.command.JsonResultProcessor;
@@ -57,8 +57,7 @@ public class Login extends AbstractCommand {
 
     @Override
     protected Request prepareRequest(Request requestToPrepare) {
-        StringContentProvider cp = new StringContentProvider(gson.toJson(loginData));
-        requestToPrepare.content(cp);
+        requestToPrepare.body(new StringRequestContent("application/json", gson.toJson(loginData)));
         requestToPrepare.method(HttpMethod.POST);
 
         return requestToPrepare;
@@ -72,11 +71,14 @@ public class Login extends AbstractCommand {
     @Override
     public void onComplete(@Nullable Result result) {
         String json = getContentAsString(StandardCharsets.UTF_8);
-        JsonObject jsonObject = gson.fromJson(json, JsonObject.class);
 
-        if (jsonObject != null) {
-            processResult(jsonObject);
+        // on connectivity failures (e.g. timeout) the body is empty or not parseable. We still need to process the
+        // result so that the authentication state is reset and the status is updated accordingly.
+        JsonObject jsonObject = transform(json, JsonObject.class);
+        if (jsonObject == null) {
+            jsonObject = new JsonObject();
         }
+        processResult(jsonObject);
     }
 
     @Override

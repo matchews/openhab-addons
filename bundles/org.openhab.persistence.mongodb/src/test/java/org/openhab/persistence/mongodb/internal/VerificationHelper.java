@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -205,7 +205,7 @@ public class VerificationHelper {
         return Pair.of(expectedDoc, value != null ? value : new Object());
     }
 
-    public record Pair<L, R> (L left, R right) {
+    public record Pair<L, R>(L left, R right) {
         public static <L, R> Pair<L, R> of(final L left, final R right) {
             return left != null || right != null ? new Pair<>(left, right) : new Pair<>(null, null);
         }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -16,6 +16,7 @@ import java.lang.reflect.Type;
 import java.math.BigInteger;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
@@ -25,10 +26,13 @@ import org.openhab.binding.matter.internal.client.MatterRequestException;
 import org.openhab.binding.matter.internal.client.MatterWebsocketClient;
 import org.openhab.binding.matter.internal.client.MatterWebsocketService;
 import org.openhab.binding.matter.internal.client.dto.PairingCodes;
+import org.openhab.binding.matter.internal.client.dto.PairingResult;
 import org.openhab.binding.matter.internal.client.dto.cluster.ClusterCommand;
 import org.openhab.binding.matter.internal.client.dto.cluster.gen.BaseCluster;
 import org.openhab.binding.matter.internal.client.dto.cluster.gen.OperationalCredentialsCluster;
 import org.openhab.binding.matter.internal.client.dto.ws.ActiveSessionInformation;
+import org.openhab.binding.matter.internal.client.dto.ws.IcdState;
+import org.openhab.binding.matter.internal.client.dto.ws.OtaUpdateInfo;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -133,21 +137,26 @@ public class MatterControllerClient extends MatterWebsocketClient {
      * Pair a node using a pairing code, either a manual pairing code or a matter QR code (starts with MT:)
      * 
      * @param code the pairing code to pair with
-     * @return a future that completes when the node is paired (or fails)
+     * @return a future that completes with the node ID and any certificate warnings when the node is paired
      * @throws MatterRequestException if the request fails
      */
-    public CompletableFuture<BigInteger> pairNode(String code) {
+    public CompletableFuture<PairingResult> pairNode(String code) {
         String[] parts = code.trim().split(" ");
         CompletableFuture<JsonElement> future = null;
         if (parts.length == 2) {
             future = sendMessage("nodes", "pairNode", new Object[] { "", parts[0], parts[1] }, PAIRING_TIMEOUT_SECONDS);
         } else {
             // MT is a matter QR code, other wise remove any dashes in a manual pairing code
-            String pairCode = parts[0].toUpperCase().indexOf("MT:") == 0 ? parts[0] : parts[0].replaceAll("-", "");
+            String pairCode = parts[0].toUpperCase(Locale.ROOT).indexOf("MT:") == 0 ? parts[0]
+                    : parts[0].replaceAll("-", "");
             future = sendMessage("nodes", "pairNode", new Object[] { pairCode }, PAIRING_TIMEOUT_SECONDS);
         }
         return future.thenApply(obj -> {
-            return new BigInteger(obj.getAsString());
+            PairingResult result = gson.fromJson(obj, PairingResult.class);
+            if (result == null || result.nodeId == null) {
+                throw new JsonParseException("Could not deserialize pairing result");
+            }
+            return result;
         });
     }
 
@@ -333,6 +342,31 @@ public class MatterControllerClient extends MatterWebsocketClient {
     }
 
     /**
+     * Read several attributes of a cluster from the device in a single read interaction
+     *
+     * @param type the cluster class to deserialize the attributes into, only the requested attributes are set
+     * @param nodeId the node ID to read the attributes from
+     * @param endpointId the endpoint ID to read the attributes from
+     * @param clusterName the cluster name to read the attributes from
+     * @param attributeNames the attribute names to read
+     * @return a future that completes with the cluster, or exceptionally with a {@link MatterRequestException} if
+     *         the request fails or a {@link JsonParseException} if the result cannot be deserialized
+     */
+    public <T extends BaseCluster> CompletableFuture<T> clusterReadAttributes(Class<T> type, BigInteger nodeId,
+            Integer endpointId, String clusterName, List<String> attributeNames) {
+        Object[] clusterArgs = { String.valueOf(nodeId), endpointId, clusterName, attributeNames };
+        CompletableFuture<JsonElement> future = sendMessage("clusters", "readAttributes", clusterArgs);
+        return future.thenApply(obj -> {
+            @Nullable
+            T result = gson.fromJson(obj, type);
+            if (result == null) {
+                throw new JsonParseException("Could not deserialize attributes of " + clusterName);
+            }
+            return result;
+        });
+    }
+
+    /**
      * Get the session information for the controller
      * 
      * @return a future that completes when the session information is retrieved
@@ -345,5 +379,92 @@ public class MatterControllerClient extends MatterWebsocketClient {
             ActiveSessionInformation[] sessions = gson.fromJson(obj, ActiveSessionInformation[].class);
             return sessions == null ? new ActiveSessionInformation[0] : sessions;
         });
+    }
+
+    /**
+     * Query for available OTA firmware updates for a node
+     * 
+     * @param nodeId the node ID to query for updates
+     * @param includeStoredUpdates whether to include cached updates in the query
+     * @return a future that completes with the update information, or null if no update is available
+     * @throws JsonParseException when completing the future if the update info cannot be deserialized
+     * @throws MatterRequestException if the request fails
+     */
+    public CompletableFuture<@Nullable OtaUpdateInfo> otaQueryForUpdates(BigInteger nodeId,
+            boolean includeStoredUpdates) {
+        CompletableFuture<JsonElement> future = sendMessage("nodes", "otaQueryForUpdates",
+                new Object[] { nodeId, includeStoredUpdates });
+        return future.thenApply(obj -> {
+            if (obj == null || obj.isJsonNull()) {
+                return null;
+            }
+            // TypeScript returns undefined when no update is available, which serializes as "undefined"
+            if (obj.isJsonPrimitive() && obj.getAsJsonPrimitive().isString() && "undefined".equals(obj.getAsString())) {
+                return null;
+            }
+            OtaUpdateInfo updateInfo = gson.fromJson(obj, OtaUpdateInfo.class);
+            return updateInfo;
+        });
+    }
+
+    /**
+     * Start an OTA firmware update for a node
+     * 
+     * @param nodeId the node ID to start the update for
+     * @return a future that completes when the update is started
+     * @throws MatterRequestException if the request fails
+     */
+    public CompletableFuture<Void> otaStartUpdate(BigInteger nodeId) {
+        CompletableFuture<JsonElement> future = sendMessage("nodes", "otaStartUpdate", new Object[] { nodeId });
+        return future.thenAccept(obj -> {
+            // Do nothing, just to complete the future
+        });
+    }
+
+    /**
+     * Cancel an OTA firmware update for a node
+     * 
+     * @param nodeId the node ID to cancel the update for
+     * @return a future that completes when the update is cancelled
+     * @throws MatterRequestException if the request fails
+     */
+    public CompletableFuture<Void> otaCancelUpdate(BigInteger nodeId) {
+        CompletableFuture<JsonElement> future = sendMessage("nodes", "otaCancelUpdate", new Object[] { nodeId });
+        return future.thenAccept(obj -> {
+            // Do nothing, just to complete the future
+        });
+    }
+
+    /**
+     * Get the check-in state of an intermittently connected (sleepy) device
+     *
+     * @param nodeId the node ID of the device
+     * @return a future that completes with the check-in state
+     * @throws MatterRequestException if the request fails, for example when the node is not a sleepy device
+     */
+    public CompletableFuture<IcdState> icdState(BigInteger nodeId) {
+        CompletableFuture<JsonElement> future = sendMessage("nodes", "icdState", new Object[] { nodeId });
+        return future.thenApply(obj -> {
+            IcdState state = gson.fromJson(obj, IcdState.class);
+            if (state == null) {
+                throw new JsonParseException("Could not deserialize ICD state");
+            }
+            return state;
+        });
+    }
+
+    /**
+     * Ask an intermittently connected (sleepy) device to stay awake. Only devices that support long idle times
+     * accept this.
+     *
+     * @param nodeId the node ID of the device
+     * @param durationMilliseconds how long the device should stay awake
+     * @return a future that completes with the time in milliseconds the device promised to stay awake
+     * @throws MatterRequestException if the request fails
+     */
+    public CompletableFuture<Long> icdStayActive(BigInteger nodeId, long durationMilliseconds) {
+        CompletableFuture<JsonElement> future = sendMessage("nodes", "icdStayActive",
+                new Object[] { nodeId, durationMilliseconds });
+        return future.thenApply(JsonElement::getAsLong);
     }
 }

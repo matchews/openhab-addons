@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -33,9 +33,10 @@ import org.openhab.binding.netatmo.internal.handler.CommonInterface;
  *
  */
 @NonNullByDefault
-public abstract class RestCapability<T extends RestManager> extends DeviceCapability {
+public abstract class RestCapability<T extends RestManager> extends Capability {
+    private final Class<T> restManagerClass;
+
     private @Nullable T api;
-    private Class<T> restManagerClass;
 
     RestCapability(CommonInterface handler, Class<T> restManagerClazz) {
         super(handler);
@@ -43,15 +44,17 @@ public abstract class RestCapability<T extends RestManager> extends DeviceCapabi
     }
 
     @Override
-    protected void updateNADevice(Device newData) {
-        super.updateNADevice(newData);
-        NAObjectMap<Module> modules = newData.getModules();
-        handler.getActiveChildren().forEach(child -> {
-            Module childData = modules.get(child.getId());
-            if (childData != null) {
-                child.setNewData(childData);
-            }
-        });
+    protected void internalSetNewData(Object newData) {
+        super.internalSetNewData(newData);
+        if (newData instanceof Device device) {
+            NAObjectMap<Module> modules = device.getModules();
+            handler.getActiveChildren().forEach(child -> {
+                Module childData = modules.get(child.getId());
+                if (childData != null) {
+                    child.setNewData(childData);
+                }
+            });
+        }
     }
 
     @Override

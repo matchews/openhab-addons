@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -13,7 +13,7 @@
 package org.openhab.binding.tapocontrol.internal.discovery;
 
 import static org.openhab.binding.tapocontrol.internal.constants.TapoBindingSettings.*;
-import static org.openhab.binding.tapocontrol.internal.constants.TapoComConstants.*;
+import static org.openhab.binding.tapocontrol.internal.constants.TapoComConstants.DEVICE_REPRESENTATION_PROPERTY;
 import static org.openhab.binding.tapocontrol.internal.constants.TapoThingConstants.*;
 import static org.openhab.binding.tapocontrol.internal.helpers.utils.TapoUtils.*;
 
@@ -45,6 +45,7 @@ import org.slf4j.LoggerFactory;
  * Handler class for TAPO Smart Home thing discovery
  *
  * @author Christian Wild - Initial contribution
+ * @author Christopher Smith - Kasa vendor property
  */
 @NonNullByDefault
 public class TapoDiscoveryService extends AbstractDiscoveryService implements ThingHandlerService {
@@ -78,8 +79,8 @@ public class TapoDiscoveryService extends AbstractDiscoveryService implements Th
 
     @Override
     public void deactivate() {
-        super.deactivate();
         stopScheduler(discoveryJob);
+        super.deactivate();
     }
 
     @Override
@@ -123,7 +124,6 @@ public class TapoDiscoveryService extends AbstractDiscoveryService implements Th
         TimeUnit timeUnit = TimeUnit.MINUTES;
         if ((config.cloudDiscovery || config.udpDiscovery) && pollingInterval > 0) {
             logger.debug("{} starting discoveryScheduler with interval {} {}", this.uid, pollingInterval, timeUnit);
-
             this.discoveryJob = scheduler.scheduleWithFixedDelay(this::startScan, 0, pollingInterval, timeUnit);
         } else {
             logger.debug("({}) discoveryScheduler disabled with config '0'", uid);
@@ -133,7 +133,7 @@ public class TapoDiscoveryService extends AbstractDiscoveryService implements Th
 
     /**
      * Stop scheduler
-     * 
+     *
      * @param scheduler ScheduledFeature which should be stopped
      */
     protected void stopScheduler(@Nullable ScheduledFuture<?> scheduler) {
@@ -211,7 +211,7 @@ public class TapoDiscoveryService extends AbstractDiscoveryService implements Th
 
     /**
      * work with result from get devices from deviceList
-     * 
+     *
      * @param deviceList
      */
     protected void handleDiscoveryList(TapoDiscoveryResultList deviceList) {
@@ -244,7 +244,7 @@ public class TapoDiscoveryService extends AbstractDiscoveryService implements Th
     /**
      * CREATE DISCOVERY RESULT
      * creates discoveryResult (Thing) from JsonObject got from Cloud
-     * 
+     *
      * @param device JsonObject with device information
      * @return DiscoveryResult-Object
      */
@@ -257,16 +257,19 @@ public class TapoDiscoveryService extends AbstractDiscoveryService implements Th
 
         /* create properties */
         Map<String, Object> properties = new HashMap<>();
-        properties.put(Thing.PROPERTY_VENDOR, DEVICE_VENDOR);
+        properties.put(Thing.PROPERTY_VENDOR, getDeviceVendor(thingTypeUID));
         properties.put(Thing.PROPERTY_MAC_ADDRESS, formatMac(deviceMAC, MAC_DIVISION_CHAR));
         properties.put(Thing.PROPERTY_FIRMWARE_VERSION, device.fwVer());
         properties.put(Thing.PROPERTY_HARDWARE_VERSION, device.deviceHwVer());
         properties.put(Thing.PROPERTY_MODEL_ID, deviceModel);
         properties.put(Thing.PROPERTY_SERIAL_NUMBER, device.deviceId());
+        if (!device.alias().isBlank()) {
+            properties.put(PROPERTY_ALIAS, device.alias());
+        }
         if (device.ip().length() >= 7) {
             properties.put(TapoDeviceConfiguration.CONFIG_DEVICE_IP, device.ip());
-            properties.put(TapoDeviceConfiguration.CONFIG_HTTP_PORT, device.encryptionShema().httpPort());
-            properties.put(TapoDeviceConfiguration.CONFIG_PROTOCOL, device.encryptionShema().encryptType());
+            properties.put(TapoDeviceConfiguration.CONFIG_HTTP_PORT, device.encryptionSchema().httpPort());
+            properties.put(TapoDeviceConfiguration.CONFIG_PROTOCOL, device.encryptionSchema().encryptType());
         }
 
         logger.debug("device {} discovered with mac {}", deviceModel, deviceMAC);

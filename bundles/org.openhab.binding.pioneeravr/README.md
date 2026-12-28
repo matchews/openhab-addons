@@ -6,21 +6,21 @@ This binding integrates Pioneer AVRs.
 
 The binding can auto-discover the Pioneer AVRs present on your local network.
 The auto-discovery is enabled by default.
-To disable it, you can create a file in the services directory called pioneeravr.cfg with the following content:
+To disable it, you can create a file in the services directory called `pioneeravr.cfg` with the following content:
 
 ```ini
 #Put your configuration here
 org.openhab.pioneeravr:enableAutoDiscovery=false
 ```
 
-This configuration parameter only control the PioneerAVR auto-discovery process, not the openHAB auto-discovery.
+This configuration parameter only controls the PioneerAVR auto-discovery process, not the openHAB auto-discovery.
 Moreover, if the openHAB auto-discovery is disabled, the PioneerAVR auto-discovery is disabled too.
 
 ## Thing configuration
 
-In the things folder, create a file called pioneeravr.things (or any other name) and configure your AVRs inside.
+In the things folder, create a file called `pioneeravr.things` (or any other name) and configure your AVRs inside.
 
-The binding can control AVRs through the local network (ipAvr/ipAvrUnsupported thing type) or through a Serial connection (serialAvr) if the AVR is directly connected to your computer.
+The binding can control AVRs through the local network (ipAvr/ipAvrUnsupported Thing type) or through a serial connection (serialAvr) if the AVR is directly connected to your computer.
 
 Configuration of ipAvr/ipAvrUnsupported:
 
@@ -47,6 +47,14 @@ pioneeravr:serialAvr:vsx921Serial [ serialPort="COM9" ]
 - mute: Mute/Unmute the AVR. Receive mute events.
 - setInputSource: Set the input source of the AVR. See input source mapping for more details. Receive source input change events with the input source ID.
 - displayInformation: Receive display events. Reflect the display on the AVR front panel.
+- speakerSelection: Select the speaker terminals to be used: `0` (off), `1` (speaker terminals 1), `2` (speaker terminals 2) or `3` (speaker terminals 1 and 2). Receive speaker selection events.
+
+### Speaker Selection
+
+The `speakerSelection` channel sends the `*SPK` command of the receiver.
+Which speaker terminals the values `1`, `2` and `3` select depends on the speaker system configured on the receiver: on receivers configured for an A/B speaker system they select speakers A, B and A+B, while other speaker system settings (for example surround back, front height, front wide, bi-amp or HDZone) select the corresponding outputs instead.
+Value `0` always switches the speaker output off.
+Check the documentation of your receiver model for the mapping that applies to your setup.
 
 ## Input Source Mapping
 
@@ -89,7 +97,9 @@ Here after are the ID values of the input sources (depending on you AVR input so
 
 ## Listening Modes
 
-The _Listening Mode_ is set by user to instruct the AVR how to treat the audio signal and do upscaling, downscaling and amplification. This settings corresponds to the settings made with the remote control or front panel. What the AVR actually does with each setting/input-signal-combination can be read out using the _Playing Listening Mode_ channel.
+The _Listening Mode_ is set by the user to instruct the AVR how to treat the audio signal and do upscaling, downscaling, and amplification.
+This setting corresponds to the settings made with the remote control or front panel.
+What the AVR actually does with each setting/input-signal-combination can be read out using the _Playing Listening Mode_ channel.
 
 - 0001: STEREO (cyclic)
 - 0010: STANDARD (cyclic)
@@ -149,7 +159,8 @@ The _Listening Mode_ is set by user to instruct the AVR how to treat the audio s
 
 ## Playing Listening Modes
 
-The _Playing Listening Mode_ is the Listening Mode that is actually playing as opposed to the _Listening Mode_ set by the user. The _Playing Listening Mode_ is what the display on the device shows.
+The _Playing Listening Mode_ is the Listening Mode that is actually playing, as opposed to the _Listening Mode_ set by the user.
+The _Playing Listening Mode_ is what the display on the device shows.
 
 - 0101: [)(]PLIIx MOVIE
 - 0102: [)(]PLII MOVIE

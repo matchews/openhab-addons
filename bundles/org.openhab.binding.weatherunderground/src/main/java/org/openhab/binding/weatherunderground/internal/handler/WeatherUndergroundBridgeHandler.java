@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -69,8 +69,7 @@ public class WeatherUndergroundBridgeHandler extends BaseBridgeHandler {
         Object configApiKey = config.get(WeatherUndergroundBindingConstants.APIKEY);
         if (!(configApiKey instanceof String) || ((String) configApiKey).trim().isEmpty()) {
             logger.debug("Setting thing '{}' to OFFLINE: Parameter 'apikey' must be configured.", getThing().getUID());
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/offline.conf-error-missing-apikey");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.conf-error-missing-apikey");
         } else {
             apikey = ((String) configApiKey).trim();
             updateStatus(ThingStatus.UNKNOWN);
@@ -144,7 +143,7 @@ public class WeatherUndergroundBridgeHandler extends BaseBridgeHandler {
                     } else {
                         logger.debug("Setting thing '{}' to OFFLINE: Error '{}': {}", getThing().getUID(), error,
                                 errorDetail);
-                        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, statusDescr);
+                        updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, statusDescr);
                     }
                 }
             };

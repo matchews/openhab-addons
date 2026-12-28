@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -351,7 +351,7 @@ public class SilvercrestWifiSocketHandler extends BaseThingHandler {
             this.saveConfigurationsUsingCurrentStates();
         } catch (MacAddressNotValidException e) {
             logger.error("The Mac address passed is not valid! {}", e.getMacAddress());
-            this.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR);
+            this.updateStatus(ThingStatusDetail.CONFIGURATION_ERROR);
         }
     }
 

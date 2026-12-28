@@ -346,6 +346,11 @@ Switching, Brightness and Color is done using the `color` channel.
 It is not possible to set the switch state on the Range Extender.
 This is because it is not known what command to send to the device to make this possible.
 
+### TP-Link Account
+
+The `account` Thing holds the e-mail address and password of your TP-Link account, for devices with [secured firmware](#devices-with-secured-firmware).
+It has no channels.
+
 ## Prerequisites
 
 Before using Smart Plugs with openHAB the devices must be connected to the Wi-Fi network.
@@ -357,11 +362,17 @@ Devices can be auto discovered in the same local network as the openHAB applicat
 It is possible to connect to devices on a different network, but these must be added manually by `ipAddress`.
 It is not possible to connect to devices on a different network using `deviceId` as configuration.
 
+Devices on [secured firmware](#devices-with-secured-firmware) are discovered too, on UDP port 20002.
+Their Inbox entry is labeled with the model and "(secured firmware)", and has the device's `ipAddress`.
+If there is exactly one `account` Thing, the entry also has that `account`; otherwise set it after adding the Thing.
+The device id is filled in once the Thing is online.
+If the Tapo Control binding is installed too, it may also offer some of these devices in the Inbox.
+
 ## Thing Configuration
 
 The thingId is the product type in lower case. For example `HS100` has thingId `hs100`.
 
-The thing can be configured by `ipAddress` or by `deviceId`.
+The Thing can be configured by `ipAddress` or by `deviceId`.
 If the one of them is used the other is automatically set by the binding.
 When manually configured it is preferred to set the `deviceId` because if the ip address of the device would change this will be automatically updated.
 The `deviceId` is the unique identifier each TP-Link device has.
@@ -374,16 +385,51 @@ With background discovery disabled the ip address, which is needed to communicat
 It will not update the ip address if background discovery is disabled and the ip address of the device changes.
 Manually starting a discovery can also be used to set the ip address directly instead of waiting for the 1 minute background discovery refresh period.
 
-The thing has the following configuration parameters:
+The Thing has the following configuration parameters:
 
-| Parameter          | Description                                                                                  |
-|--------------------|----------------------------------------------------------------------------------------------|
-| deviceId           | The TP-Link id of the device.                                                                |
-| ipAddress          | IP Address of the device.                                                                    |
-| refresh            | Refresh interval in seconds. Optional. The default is 30 seconds, and 1 second for switches. |
-| transitionPeriod   | Duration of state changes in milliseconds, only for light bulbs, default 0.                  |
+| Parameter        | Description                                                                                  |
+|------------------|----------------------------------------------------------------------------------------------|
+| deviceId         | The TP-Link id of the device.                                                                |
+| ipAddress        | IP Address of the device.                                                                    |
+| refresh          | Refresh interval in seconds. Optional. The default is 30 seconds, and 1 second for switches. |
+| transitionPeriod | Duration of state changes in milliseconds, only for light bulbs, default 0.                  |
+| account          | UID of an `account` Thing. Optional. Only for devices with secured firmware, see below.      |
 
 Either `deviceId` or `ipAddress` must be set.
+
+### Devices with Secured Firmware
+
+Newer Kasa firmware secures the local protocol on port 9999, so the binding can no longer reach the device the old way.
+Such devices speak TP-Link's KLAP protocol instead, which needs the e-mail address and password of the TP-Link account the device is registered to.
+
+To use KLAP, add a TP-Link Account (`tplinksmarthome:account`) Thing with your account credentials, and set the device Thing's `account` parameter to its UID.
+
+| Parameter | Description                            |
+|-----------|----------------------------------------|
+| username  | E-mail address of your TP-Link account |
+| password  | Password of your TP-Link account       |
+
+The account Thing is ONLINE when both are set.
+It doesn't contact the TP-Link cloud, so wrong credentials show up as errors on the device Things.
+
+A Thing with an `account` always uses KLAP, and a Thing without one uses the old protocol, so only set it once the device runs the secured firmware.
+The Thing UID and its item links stay the same when you set the parameter.
+
+The binding tries the account password first, then the key the Kasa app stores on some devices, and then the fixed credentials of devices that were never registered to an account.
+It supports both versions of KLAP that Kasa firmware uses.
+If the device accepts none of them, or the account Thing doesn't exist or isn't ONLINE, the Thing goes OFFLINE with a configuration error.
+After the device rejected the credentials, the binding logs in again only once per refresh interval.
+Give such a device a fixed IP address in your router, or keep discovery running so the Thing follows the device to a new address.
+
+Newer hardware revisions of some Kasa models, such as the EP25 hardware 2.6, HS200 hardware 5.26 and HS220 hardware 3.26, no longer speak the Kasa protocol over KLAP but TP-Link's newer SMART protocol, which this binding doesn't support.
+Discovery leaves them out, and a Thing for such a device goes OFFLINE with a configuration error that says so.
+The [Tapo Control Binding](https://www.openhab.org/addons/bindings/tapocontrol/) speaks the SMART protocol and may support them.
+
+```java
+Bridge tplinksmarthome:account:home "TP-Link Account" [ username="user@example.com", password="secret" ]
+
+Thing tplinksmarthome:ep10:lamp "Desk Lamp" [ ipAddress="192.168.1.20", account="tplinksmarthome:account:home" ]
+```
 
 ## Channels
 
@@ -414,8 +460,8 @@ The following group ids are available:
 
 ### Channel Refresh
 
-When the thing receives a `RefreshType` command the channel state is updated from an internal cache.
-This cache is updated per refresh interval as configured in the thing.
+When the Thing receives a `RefreshType` command the channel state is updated from an internal cache.
+This cache is updated per refresh interval as configured in the Thing.
 However for some use cases it is preferable to set the refresh interval higher than the default.
 For example for switches the 1 second refresh interval may cause a burden to the network traffic.
 Therefore if the refresh interval for switches is set to a value higher than 5 seconds, and for the other devices higher than 1 minute.

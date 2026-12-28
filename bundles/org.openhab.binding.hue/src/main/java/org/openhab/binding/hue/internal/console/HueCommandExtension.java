@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -16,6 +16,7 @@ import static org.openhab.binding.hue.internal.HueBindingConstants.*;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -181,7 +182,7 @@ public class HueCommandExtension extends AbstractConsoleCommandExtension impleme
                                     for (Resource resource : resources) {
                                         MetaData metaData = resource.getMetaData();
                                         if (Objects.nonNull(metaData)
-                                                && (metaData.getArchetype() == Archetype.BRIDGE_V2)) {
+                                                && Archetype.BRIDGES.contains(metaData.getArchetype())) {
                                             // do not list the bridge itself
                                             continue;
                                         }
@@ -189,14 +190,14 @@ public class HueCommandExtension extends AbstractConsoleCommandExtension impleme
                                         String idv1 = resource.getIdV1();
                                         String thingLabel = resource.getName();
                                         String comment = resource.getProductName();
-                                        String thingType = resourceType.name().toLowerCase();
+                                        String thingType = resourceType.name().toLowerCase(Locale.ROOT);
                                         String thingId = resourceId;
 
                                         // special zone 'all lights'
                                         if (resource.getType() == ResourceType.BRIDGE_HOME) {
                                             thingLabel = clip2BridgeHandler.getLocalizedText(ALL_LIGHTS_KEY);
                                             comment = "Zone";
-                                            thingType = comment.toLowerCase();
+                                            thingType = comment.toLowerCase(Locale.ROOT);
                                         }
 
                                         Optional<Thing> legacyThingOptional = clip2BridgeHandler.getLegacyThing(idv1);

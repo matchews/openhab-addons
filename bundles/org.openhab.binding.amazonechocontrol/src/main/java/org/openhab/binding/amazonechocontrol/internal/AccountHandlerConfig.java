@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -23,7 +23,10 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 @NonNullByDefault
 public class AccountHandlerConfig {
     public int discoverSmartHome = 0;
-    public int pollingIntervalSmartHomeAlexa = 60;
+    public int pollingIntervalSmartHomeAlexa = 30;
     public int pollingIntervalSmartSkills = 120;
     public int activityRequestDelay = 10;
+    public int activityRequestWindow = 120;
+    public int activityPollingInterval = 0;
+    public String userAgent = "";
 }

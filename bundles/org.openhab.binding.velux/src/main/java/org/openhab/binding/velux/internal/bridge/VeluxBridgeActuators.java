@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -113,6 +113,9 @@ public class VeluxBridgeActuators {
             logger.trace("getProducts() working on step-by-step retrieval.");
             for (int nodeId = 0; nodeId < VeluxKLFAPI.KLF_SYSTEMTABLE_MAX
                     && nodeId < VELUXBINDING_SYSTEMTABLE_MAX; nodeId++) {
+                if (bridge.bridgeInstance.isDisposing()) {
+                    return false;
+                }
                 logger.trace("getProducts() working on product number {}.", nodeId);
                 bcpSbS.setProductId(nodeId);
                 if (bridge.bridgeCommunicate(bcpSbS) && bcpSbS.isCommunicationSuccessful()) {
@@ -122,6 +125,9 @@ public class VeluxBridgeActuators {
                         if (!channel.existingProducts.isRegistered(veluxProduct)) {
                             channel.existingProducts.register(veluxProduct);
                         }
+                    }
+                    if (!bridge.lastCommunicationOk()) {
+                        return false;
                     }
                 }
             }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -13,6 +13,8 @@
 package org.openhab.binding.remoteopenhab.internal.handler;
 
 import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.time.DateTimeException;
 import java.time.ZonedDateTime;
@@ -25,8 +27,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-
-import javax.ws.rs.client.ClientBuilder;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -82,11 +82,13 @@ import org.openhab.core.types.TypeParser;
 import org.openhab.core.types.UnDefType;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.FrameworkUtil;
-import org.osgi.service.jaxrs.client.SseEventSourceFactory;
+import org.osgi.service.jakartars.client.SseEventSourceFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.google.gson.Gson;
+
+import jakarta.ws.rs.client.ClientBuilder;
 
 /**
  * The {@link RemoteopenhabBridgeHandler} is responsible for handling commands and updating states
@@ -148,22 +150,19 @@ public class RemoteopenhabBridgeHandler extends BaseBridgeHandler
 
         String host = config.host.trim();
         if (host.length() == 0) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/offline.config-error-undefined-host");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.config-error-undefined-host");
             return;
         }
         String path = config.restPath.trim();
         if (path.length() == 0 || !path.startsWith("/")) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/offline.config-error-invalid-rest-path");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.config-error-invalid-rest-path");
             return;
         }
         URL url;
         try {
-            url = new URL(config.useHttps ? "https" : "http", host, config.port, path);
-        } catch (MalformedURLException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/offline.config-error-invalid-rest-url");
+            url = new URI(config.useHttps ? "https" : "http", null, host, config.port, path, null, null).toURL();
+        } catch (MalformedURLException | URISyntaxException e) {
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.config-error-invalid-rest-url");
             return;
         }
 
@@ -375,8 +374,7 @@ public class RemoteopenhabBridgeHandler extends BaseBridgeHandler
         try {
             restClient.tryApi();
             if (restClient.getRestApiVersion() == null) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                        "@text/offline.config-error-unsupported-server");
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.config-error-unsupported-server");
             } else if (getThing().getStatus() != ThingStatus.ONLINE) {
                 List<RemoteopenhabItem> items = restClient.getRemoteItems("name,type,groupType,state,stateDescription");
 
@@ -390,7 +388,7 @@ public class RemoteopenhabBridgeHandler extends BaseBridgeHandler
 
                     restartStreamingUpdates();
                 } else {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.NONE, "@text/offline.error-channels-creation");
+                    updateStatus(ThingStatus.OFFLINE, "@text/offline.error-channels-creation");
                     stopStreamingUpdates();
                 }
             } else if (restartSse) {
@@ -400,7 +398,7 @@ public class RemoteopenhabBridgeHandler extends BaseBridgeHandler
         } catch (RemoteopenhabException e) {
             logger.debug("checkConnection for thing {} failed: {}", getThing().getUID(),
                     e.getMessage(bundle, i18nProvider), e);
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getRawMessage());
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getRawMessage());
             stopStreamingUpdates();
         }
     }
@@ -474,15 +472,13 @@ public class RemoteopenhabBridgeHandler extends BaseBridgeHandler
 
     @Override
     public void onDisconnected() {
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                "@text/offline.comm-error-disconnected");
+        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/offline.comm-error-disconnected");
     }
 
     @Override
     public void onError(String message) {
         logger.debug("onError: {}", message);
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                "@text/offline.comm-error-receiving-events");
+        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/offline.comm-error-receiving-events");
     }
 
     @Override

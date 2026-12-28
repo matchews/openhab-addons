@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -128,7 +128,7 @@ public class PS3Handler extends BaseThingHandler {
     private void turnOnPS3() {
         String macAdr = thing.getProperties().get(Thing.PROPERTY_MAC_ADDRESS);
         if (macAdr == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "No MAC address configured.");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "No MAC address configured.");
             return;
         }
         try {

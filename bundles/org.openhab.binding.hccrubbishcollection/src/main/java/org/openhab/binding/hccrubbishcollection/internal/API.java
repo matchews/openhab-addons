@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -23,8 +23,8 @@ import java.util.concurrent.TimeoutException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
 import org.openhab.core.thing.ThingStatusDetail;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,8 +40,9 @@ import com.google.gson.JsonParser;
  */
 @NonNullByDefault
 public class API {
+    // Non-prod URL: https://apim-hcc-it-ops-nonprod.azure-api.net/FightTheLandFill/get_Collection_Dates?address_string=
     private static final int REQUEST_TIMEOUT = 10;
-    private static final String REQUEST_URL = "https://api.hcc.govt.nz/FightTheLandFill/get_Collection_Dates?address_string=";
+    private static final String REQUEST_URL = "https://api2.hcc.govt.nz/FightTheLandFill/get_Collection_Dates?address_string=";
     private static final int HTTP_OK = 200;
 
     private final Logger logger = LoggerFactory.getLogger(API.class);

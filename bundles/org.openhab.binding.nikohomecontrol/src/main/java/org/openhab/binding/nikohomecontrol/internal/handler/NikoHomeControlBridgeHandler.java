@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -146,8 +146,7 @@ public abstract class NikoHomeControlBridgeHandler extends BaseBridgeHandler imp
      * Take bridge offline when error in communication with Niko Home Control IP-interface.
      */
     protected void bridgeOffline() {
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
-                "@text/offline.communication-error");
+        updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, "@text/offline.communication-error");
     }
 
     /**
@@ -160,7 +159,7 @@ public abstract class NikoHomeControlBridgeHandler extends BaseBridgeHandler imp
 
     @Override
     public void controllerOffline(String message) {
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, message);
+        updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, message);
     }
 
     @Override

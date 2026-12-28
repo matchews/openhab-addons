@@ -9,8 +9,8 @@
 		<label>Actual Power</label>
 		<description>Power prediction for this moment</description>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Power</tag>
+			<point>Forecast</point>
+			<property>Power</property>
 		</tags>
 		<state pattern="%.0f %unit%" readOnly="true"/>
 	</channel-type>
@@ -19,8 +19,8 @@
 		<label>Power Forecast</label>
 		<description>Power forecast for next hours/days</description>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Power</tag>
+			<point>Forecast</point>
+			<property>Power</property>
 		</tags>
 		<state pattern="%.0f %unit%" readOnly="true"/>
 	</channel-type>
@@ -29,8 +29,8 @@
 		<label>Actual Energy Forecast</label>
 		<description>Today's forecast till now</description>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Energy</tag>
+			<point>Forecast</point>
+			<property>Energy</property>
 		</tags>
 		<state pattern="%.3f %unit%" readOnly="true"/>
 	</channel-type>
@@ -39,18 +39,18 @@
 		<label>Remaining Energy Forecast</label>
 		<description>Today's remaining forecast till sunset</description>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Energy</tag>
+			<point>Forecast</point>
+			<property>Energy</property>
 		</tags>
 		<state pattern="%.3f %unit%" readOnly="true"/>
 	</channel-type>
 	<channel-type id="energy-today">
 		<item-type>Number:Energy</item-type>
-		<label>Todays Energy Forecast</label>
+		<label>Today's Energy Forecast</label>
 		<description>Today's total energy forecast</description>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Energy</tag>
+			<point>Forecast</point>
+			<property>Energy</property>
 		</tags>
 		<state pattern="%.3f %unit%" readOnly="true"/>
 	</channel-type>
@@ -59,28 +59,29 @@
 		<label>Energy Forecast</label>
 		<description>Energy forecast for next hours/days</description>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Energy</tag>
+			<point>Forecast</point>
+			<property>Energy</property>
 		</tags>
 		<state pattern="%.3f %unit%" readOnly="true"/>
 	</channel-type>
-	<channel-type id="json" advanced="true">
-		<item-type>String</item-type>
-		<label>Raw JSON Response</label>
-		<description>Plain JSON response without conversions</description>
+	<channel-type id="correction-factor">
+		<item-type>Number</item-type>
+		<label>Correction Factor</label>
+		<description>Factor of forecast correction. Less than one down correction, otherwise up correction.</description>
+		<state pattern="%.3f" readOnly="true"/>
 	</channel-type>
 	<channel-type id="api-count">
 		<item-type>String</item-type>
 		<label>API Request Count</label>
-		<description>Number of requests send to Solcast API starting 0:00 UTC</description>
+		<description>Number of requests send to Solcast API starting 0:00 UTC as JSON String</description>
 	</channel-type>
 	<channel-type id="latest-update">
 		<item-type>DateTime</item-type>
 		<label>Latest Update</label>
 		<description>Date and time of the latest forecast update</description>
 		<tags>
-			<tag>Status</tag>
-			<tag>Timestamp</tag>
+			<point>Status</point>
+			<property>Timestamp</property>
 		</tags>
 	</channel-type>
 </thing:thing-descriptions>

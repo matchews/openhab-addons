@@ -30,7 +30,7 @@
 		<label>Azimuth</label>
 		<description>The azimuth of the planet</description>
 		<tags>
-			<tag>Calculation</tag>
+			<point>Calculation</point>
 		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
@@ -40,7 +40,7 @@
 		<label>Elevation</label>
 		<description>The elevation of the planet</description>
 		<tags>
-			<tag>Calculation</tag>
+			<point>Calculation</point>
 		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
@@ -50,7 +50,7 @@
 		<label>Shade Length Ratio</label>
 		<description>Projected shade length ratio (derived from Elevation)</description>
 		<tags>
-			<tag>Calculation</tag>
+			<point>Calculation</point>
 		</tags>
 		<state readOnly="true" pattern="%.2f"/>
 	</channel-type>
@@ -60,8 +60,8 @@
 		<label>Direct Radiation</label>
 		<description>Level of radiation after penetration of the atmospheric layer</description>
 		<tags>
-			<tag>Calculation</tag>
-			<tag>Level</tag>
+			<point>Calculation</point>
+			<property>Level</property>
 		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
@@ -71,8 +71,8 @@
 		<label>Diffuse Radiation</label>
 		<description>Level of radiation diffracted by clouds and atmosphere</description>
 		<tags>
-			<tag>Calculation</tag>
-			<tag>Level</tag>
+			<point>Calculation</point>
+			<property>Level</property>
 		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
@@ -82,7 +82,7 @@
 		<label>Total Radiation</label>
 		<description>Total quantity of radiation on the ground</description>
 		<tags>
-			<tag>Calculation</tag>
+			<point>Calculation</point>
 		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
@@ -113,9 +113,10 @@
 		<item-type>DateTime</item-type>
 		<label>Start Time</label>
 		<description>The start time of the event</description>
+		<category>calendar</category>
 		<tags>
-			<tag>Calculation</tag>
-			<tag>Timestamp</tag>
+			<point>Calculation</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tF %1$tR"/>
 		<config-description-ref uri="channel-type:astro:config"/>
@@ -125,9 +126,10 @@
 		<item-type>DateTime</item-type>
 		<label>End Time</label>
 		<description>The end time of the event</description>
+		<category>calendar</category>
 		<tags>
-			<tag>Calculation</tag>
-			<tag>Timestamp</tag>
+			<point>Calculation</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tF %1$tR"/>
 		<config-description-ref uri="channel-type:astro:config"/>
@@ -138,8 +140,8 @@
 		<label>Duration</label>
 		<description>The duration of the event</description>
 		<tags>
-			<tag>Calculation</tag>
-			<tag>Duration</tag>
+			<point>Calculation</point>
+			<property>Duration</property>
 		</tags>
 		<state readOnly="true" pattern="%d %unit%"/>
 	</channel-type>
@@ -172,9 +174,10 @@
 		<item-type>String</item-type>
 		<label>Sign</label>
 		<description>The sign of the zodiac</description>
+		<category>oh:astro:zodiac</category>
 		<tags>
-			<tag>Status</tag>
-			<tag>Info</tag>
+			<point>Status</point>
+			<property>Info</property>
 		</tags>
 		<state readOnly="true">
 			<options>
@@ -219,9 +222,10 @@
 		<item-type>String</item-type>
 		<label>Season Name</label>
 		<description>The name of the current season</description>
+		<category>oh:astro:season</category>
 		<tags>
-			<tag>Status</tag>
-			<tag>Info</tag>
+			<point>Status</point>
+			<property>Info</property>
 		</tags>
 		<state readOnly="true">
 			<options>
@@ -237,9 +241,10 @@
 		<item-type>DateTime</item-type>
 		<label>Spring</label>
 		<description>The beginning of spring</description>
+		<category>calendar</category>
 		<tags>
-			<tag>Calculation</tag>
-			<tag>Timestamp</tag>
+			<point>Calculation</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tF %1$tR"/>
 	</channel-type>
@@ -248,9 +253,10 @@
 		<item-type>DateTime</item-type>
 		<label>Summer</label>
 		<description>The beginning of summer</description>
+		<category>calendar</category>
 		<tags>
-			<tag>Calculation</tag>
-			<tag>Timestamp</tag>
+			<point>Calculation</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tF %1$tR"/>
 	</channel-type>
@@ -259,9 +265,10 @@
 		<item-type>DateTime</item-type>
 		<label>Autumn</label>
 		<description>The beginning of autumn</description>
+		<category>calendar</category>
 		<tags>
-			<tag>Calculation</tag>
-			<tag>Timestamp</tag>
+			<point>Calculation</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tF %1$tR"/>
 	</channel-type>
@@ -270,9 +277,10 @@
 		<item-type>DateTime</item-type>
 		<label>Winter</label>
 		<description>The beginning of winter</description>
+		<category>calendar</category>
 		<tags>
-			<tag>Calculation</tag>
-			<tag>Timestamp</tag>
+			<point>Calculation</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tF %1$tR"/>
 	</channel-type>
@@ -292,13 +300,24 @@
 		</channels>
 	</channel-group-type>
 
+	<!-- Circadian cycle -->
+	<channel-group-type id="circadian">
+		<label>Circadian Cycle</label>
+		<description>Circadian cycle computed values</description>
+		<channels>
+			<channel id="brightness" typeId="system.brightness"/>
+			<channel id="temperature" typeId="system.color-temperature-abs"/>
+		</channels>
+	</channel-group-type>
+
 	<channel-type id="total">
 		<item-type>DateTime</item-type>
 		<label>Total Eclipse</label>
 		<description>The DateTime of the next total eclipse</description>
+		<category>Calendar</category>
 		<tags>
-			<tag>Calculation</tag>
-			<tag>Timestamp</tag>
+			<point>Calculation</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tF %1$tR"/>
 	</channel-type>
@@ -307,9 +326,10 @@
 		<item-type>DateTime</item-type>
 		<label>Partial Eclipse</label>
 		<description>The DateTime of the next partial eclipse</description>
+		<category>Calendar</category>
 		<tags>
-			<tag>Calculation</tag>
-			<tag>Timestamp</tag>
+			<point>Calculation</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tF %1$tR"/>
 	</channel-type>
@@ -318,9 +338,10 @@
 		<item-type>DateTime</item-type>
 		<label>Ring Eclipse</label>
 		<description>The DateTime of the next ring eclipse</description>
+		<category>Calendar</category>
 		<tags>
-			<tag>Calculation</tag>
-			<tag>Timestamp</tag>
+			<point>Calculation</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tF %1$tR"/>
 	</channel-type>
@@ -329,6 +350,7 @@
 		<kind>trigger</kind>
 		<label>Sun Eclipse Event</label>
 		<description>Sun eclipse event</description>
+		<category>oh:astro:sun_eclipse</category>
 		<event>
 			<options>
 				<option value="TOTAL">total</option>
@@ -353,8 +375,8 @@
 		<label>Sun Phase Name</label>
 		<description>The name of the current sun phase</description>
 		<tags>
-			<tag>Status</tag>
-			<tag>Info</tag>
+			<point>Status</point>
+			<property>Info</property>
 		</tags>
 		<state readOnly="true">
 			<options>
@@ -367,8 +389,9 @@
 				<option value="ASTRO_DUSK">Astro dusk</option>
 				<option value="SUN_SET">Sunset</option>
 				<option value="DAYLIGHT">Daylight</option>
-				<option value="NOON">Noon</option>
+				<option value="NOON">Solar noon</option>
 				<option value="NIGHT">Night</option>
+				<option value="MIDNIGHT">Solar midnight</option>
 			</options>
 		</state>
 	</channel-type>
@@ -395,9 +418,10 @@
 		<item-type>DateTime</item-type>
 		<label>First Quarter</label>
 		<description>The DateTime the moon is in the first quarter</description>
+		<category>calendar</category>
 		<tags>
-			<tag>Calculation</tag>
-			<tag>Timestamp</tag>
+			<point>Calculation</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tF %1$tR"/>
 	</channel-type>
@@ -406,9 +430,10 @@
 		<item-type>DateTime</item-type>
 		<label>Third Quarter</label>
 		<description>The DateTime the moon is in the third quarter</description>
+		<category>calendar</category>
 		<tags>
-			<tag>Calculation</tag>
-			<tag>Timestamp</tag>
+			<point>Calculation</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tF %1$tR"/>
 	</channel-type>
@@ -417,9 +442,10 @@
 		<item-type>DateTime</item-type>
 		<label>Full Moon</label>
 		<description>The DateTime for full moon</description>
+		<category>calendar</category>
 		<tags>
-			<tag>Calculation</tag>
-			<tag>Timestamp</tag>
+			<point>Calculation</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tF %1$tR"/>
 	</channel-type>
@@ -428,20 +454,22 @@
 		<item-type>DateTime</item-type>
 		<label>New Moon</label>
 		<description>The DateTime for new moon</description>
+		<category>calendar</category>
 		<tags>
-			<tag>Calculation</tag>
-			<tag>Timestamp</tag>
+			<point>Calculation</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tF %1$tR"/>
 	</channel-type>
 
 	<channel-type id="age">
-		<item-type>Number:Time</item-type>
+		<item-type unitHint="d">Number:Time</item-type>
 		<label>Moon Age</label>
-		<description>The age of the moon in days</description>
+		<description>The age of the moon</description>
+		<category>oh:astro:moon_day</category>
 		<tags>
-			<tag>Calculation</tag>
-			<tag>Duration</tag>
+			<point>Calculation</point>
+			<property>Duration</property>
 		</tags>
 		<state readOnly="true" pattern="%d %unit%"/>
 	</channel-type>
@@ -451,7 +479,7 @@
 		<label>Moon Age</label>
 		<description>The age of the moon</description>
 		<tags>
-			<tag>Calculation</tag>
+			<point>Calculation</point>
 		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
@@ -461,7 +489,7 @@
 		<label>Moon Age</label>
 		<description>The age of the moon</description>
 		<tags>
-			<tag>Calculation</tag>
+			<point>Calculation</point>
 		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
@@ -471,7 +499,7 @@
 		<label>Moon Illumination</label>
 		<description>The illumination of the moon</description>
 		<tags>
-			<tag>Calculation</tag>
+			<point>Calculation</point>
 		</tags>
 		<state readOnly="true" pattern="%.0f %unit%"/>
 	</channel-type>
@@ -480,8 +508,9 @@
 		<item-type>String</item-type>
 		<label>Moon Phase Name</label>
 		<description>The name of the current moon phase</description>
+		<category>oh:astro:moon_phase</category>
 		<tags>
-			<tag>Status</tag>
+			<point>Status</point>
 		</tags>
 		<state readOnly="true">
 			<options>
@@ -554,9 +583,10 @@
 		<item-type>DateTime</item-type>
 		<label>Date</label>
 		<description>The DateTime when the distance is reached</description>
+		<category>calendar</category>
 		<tags>
-			<tag>Calculation</tag>
-			<tag>Timestamp</tag>
+			<point>Calculation</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tF %1$tR"/>
 	</channel-type>
@@ -566,7 +596,7 @@
 		<label>Distance</label>
 		<description>The distance of the object</description>
 		<tags>
-			<tag>Calculation</tag>
+			<point>Calculation</point>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -588,6 +618,7 @@
 	<channel-group-type id="moonZodiac">
 		<label>Zodiac</label>
 		<description>The zodiac of the moon</description>
+		<category>oh:astro:zodiac</category>
 		<channels>
 			<channel id="sign" typeId="sign"/>
 		</channels>

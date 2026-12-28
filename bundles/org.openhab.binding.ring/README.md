@@ -20,20 +20,37 @@ After (manually) adding a Ring Account bridge, registered doorbells and chimes w
 
 Account configuration is necessary.
 The easiest way to do this is from the UI.
-Just add a new thing, select the Ring binding, then Ring Account Binding Thing, and enter username and password.
+Just add a new Thing, select the Ring binding, then Ring Account Binding Thing, and enter username and password.
 Optionally, you can also specify a unique hardware ID and refresh interval for how often to check ring.com for events.
-If hardware ID is not specified, the MAC address of the system running OpenHAB is used.
+If hardware ID is not specified, a random UUID is used.
 
-| Parameter           | Description                                                         | Default     |
-|---------------------|---------------------------------------------------------------------|-------------|
-| username            | The user name you use to subscribe to the Ring services.            | N/A         |
-| password            | The password you use to subscribe to the Ring services.             | N/A         |
-| twofactorCode       | 2 factor authentication code (Where enabled)                        | N/A         |
-| hardwareId          | A unique hardware id                                                | N/A         |
-| refreshInterval     | Refresh interval                                                    | 5           |
-| videoStoragePath    | Video Download Path                                                 | N/A         |
-| videoRetentionCount | Number of videos to keep                                            | 10          |
-| limitToOwner        | Limit discovery to devices you own                                  | false       |
+| Parameter            | Description                                                         | Default     |
+|----------------------|---------------------------------------------------------------------|-------------|
+| username             | The user name you use to subscribe to the Ring services.            | N/A         |
+| password             | The password you use to subscribe to the Ring services.             | N/A         |
+| twofactorCode        | 2 factor authentication code (Where enabled)                        | N/A         |
+| hardwareId           | A unique hardware id                                                | N/A         |
+| refreshInterval      | Refresh interval                                                    | 5           |
+| videoStoragePath     | Video Download Path                                                 | See below   |
+| videoRetentionCount  | Number of videos to keep                                            | 10          |
+| useHttpsForVideoUrls | Publish HTTPS recording URLs                                        | false       |
+| limitToOwner         | Limit discovery to devices you own                                  | false       |
+
+When recordings are stored locally, openHAB serves the index and downloads under `/ring/video`.
+These endpoints follow openHAB API Security, including Implicit User Role and Trusted Networks.
+The `event#url` channel uses the openHAB HTTP port by default, with HTTPS as a fallback when no HTTP port is available.
+When API Security requires authentication, enable `useHttpsForVideoUrls` on the Ring Account Thing and connect over HTTPS.
+Use an [openHAB API token](https://www.openhab.org/docs/configuration/apitokens.html) as the username with an empty password when the client prompts for credentials.
+Clients opening HTTPS links must trust the openHAB server certificate.
+If openHAB cannot determine the host address or the selected port, the channel publishes a relative path.
+External consumers of a relative path need the full openHAB server URL.
+Browser scripts must fetch recordings from the same origin because the endpoint does not grant cross-origin read access.
+
+The default recording directory is `$OPENHAB_USERDATA/ring/video`.
+The binding moves existing MP4 recordings from the former default, `$OPENHAB_CONF/html/ring/video`, to the new default.
+If the migration logs a warning, move any remaining recordings out of the public directory manually.
+If you configured a different directory under `$OPENHAB_CONF/html`, move its recordings to a private directory and update `videoStoragePath`.
+The Ring Account Thing reports a configuration error if its download directory is invalid or under the public HTML folder.
 
 ## Channels
 
@@ -45,19 +62,24 @@ If hardware ID is not specified, the MAC address of the system running OpenHAB i
 
 ### Events group (Ring Account Binding Thing only):
 
-| Channel Type ID    | Item Type | Description                                                                                  |
-|--------------------|-----------|----------------------------------------------------------------------------------------------|
-| url                | String    | The URL to a recorded video (only when subscribed on ring.com)                               |
-| createdAt          | DateTime  | The date and time the event was created                                                      |
-| kind               | String    | The kind of event, usually 'motion' or 'ding'                                                |
-| doorbotId          | String    | The internal id of the doorbot that generated the currently selected event                   |
-| doorbotDescription | String    | The description of the doorbot that generated the currently selected event (e.g. Front Door) |
+| Channel Type ID     | Item Type | Description                                                                                  |
+|---------------------|-----------|----------------------------------------------------------------------------------------------|
+| url                 | String    | The URL to a recorded video (only when subscribed on ring.com)                               |
+| createdAt           | DateTime  | The date and time the event was created                                                      |
+| kind                | String    | The kind of event, usually 'motion' or 'ding'                                                |
+| doorbotId           | String    | The internal id of the doorbot that generated the currently selected event                   |
+| doorbotDescription  | String    | The description of the doorbot that generated the currently selected event (e.g. Front Door) |
+| extendedDescription | String    | An extended description of the event, including vehicle or person recognition                |
 
 ### Device Status (Video Doorbell Binding Thing, Stickup Cam Binding Thing, Other Binding Thing only):
 
-| Channel Type ID  | Item Type | Description         |
-|------------------|-----------|---------------------|
-| battery          | Number    | Battery level in %  |
+| Channel Type ID    | Item Type | Description             |
+|--------------------|-----------|-------------------------|
+| battery            | Number    | Battery level in %      |
+| snapshot           | Image     | Image Snapshot *        |
+| snapshot-timestamp | DateTime  | Timestamp of Snapshot * |
+
+*) Video Doorbell and Stickup Cam only
 
 ## Full Example
 
@@ -86,15 +108,20 @@ DateTime   RingEventCreated               "Ring Event Created"              { ch
 String     RingEventKind                  "Ring Event Kind"                 { channel="ring:account:ringAccount:event#kind" }
 String     RingEventDeviceID              "Ring Device ID"                  { channel="ring:account:ringAccount:event#doorbotId" }
 String     RingEventDeviceDescription     "Ring Device Description"         { channel="ring:account:ringAccount:event#doorbotDescription" }
+String     RingExtendedDescription        "Ring Extended Description"       { channel="ring:account:ringAccount:event#extendedDescription" }
 
-Switch     RingDoorbellEnabled            "Ring Doorbell Polling Enabled"   { channel="ring:doorbell:<ring_device_id>:control#enabled" }
-Number     RingDoorbellBattery            "Ring Doorbell Battery [%s]%"     { channel="ring:doorbell:<ring_device_id>:status#battery"}
+Switch     RingDoorbellEnabled            "Ring Doorbell Polling Enabled"    { channel="ring:doorbell:<ring_device_id>:control#enabled" }
+Number     RingDoorbellBattery            "Ring Doorbell Battery [%s]%"      { channel="ring:doorbell:<ring_device_id>:status#battery"}
+Image      RingDoorbellSnapshot           "Ring Doorbell Snapshot"           { channel="ring:doorbell:<ring_device_id>:status#snapshot"}
+DateTime   RingDoorbellSnapshotTimeStamp  "Ring Doorbell Snapshot Timestamp" { channel="ring:doorbell:<ring_device_id>:status#snapshot-timestamp"}
 
 Switch     RingChimeEnabled               "Ring Chime Polling Enabled"      { channel="ring:chime:<ring_device_id>:control#enabled" }
 
-Switch     RingStickupEnabled            "Ring Stickup Polling Enabled"   { channel="ring:stickupcam:<ring_device_id>:control#enabled" }
-Number     RingStickupBattery            "Ring Stickup Battery [%s]%"     { channel="ring:stickupcam:<ring_device_id>:status#battery"}
+Switch     RingStickupEnabled             "Ring Stickup Polling Enabled"    { channel="ring:stickupcam:<ring_device_id>:control#enabled" }
+Number     RingStickupBattery             "Ring Stickup Battery [%s]%"      { channel="ring:stickupcam:<ring_device_id>:status#battery"}
+Image      RingStickupSnapshot            "Ring Stickup Snapshot"           { channel="ring:stickupcam:<ring_device_id>:status#snapshot"}
+DateTime   RingStickupSnapshotTimeStamp   "Ring Stickup Snapshot Timestamp" { channel="ring:stickupcam:<ring_device_id>:status#snapshot-timestamp"}
 
-Switch     RingOtherEnabled            "Ring Other Polling Enabled"   { channel="ring:other:<ring_device_id>:control#enabled" }
-Number     RingOtherBattery            "Ring Other Battery [%s]%"     { channel="ring:other:<ring_device_id>:status#battery"}
+Switch     RingOtherEnabled               "Ring Other Polling Enabled"   { channel="ring:other:<ring_device_id>:control#enabled" }
+Number     RingOtherBattery               "Ring Other Battery [%s]%"     { channel="ring:other:<ring_device_id>:status#battery"}
 ```

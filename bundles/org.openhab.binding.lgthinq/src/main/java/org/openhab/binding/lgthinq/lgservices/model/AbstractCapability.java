@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -140,6 +140,7 @@ public abstract class AbstractCapability<C extends CapabilityDefinition> impleme
     @Override
     public FeatureDefinition getFeatureDefinition(String featureName) {
         Function<C, FeatureDefinition> f = featureDefinitionMap.get(featureName);
-        return f != null ? f.apply(realClass.cast(this)) : NULL_DEFINITION;
+        FeatureDefinition computed = (f != null) ? Objects.requireNonNull(f.apply(realClass.cast(this))) : null;
+        return Objects.requireNonNullElse(computed, NULL_DEFINITION);
     }
 }

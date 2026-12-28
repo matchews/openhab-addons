@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -26,7 +26,7 @@ import org.openhab.binding.lgthinq.lgservices.model.devices.commons.washers.Cour
 import org.openhab.binding.lgthinq.lgservices.model.devices.commons.washers.CourseType;
 import org.openhab.binding.lgthinq.lgservices.model.devices.commons.washers.Utils;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 /**
  * The {@link AbstractDishWasherCapabilityFactory}
@@ -46,7 +46,6 @@ public abstract class AbstractDishWasherCapabilityFactory extends AbstractCapabi
 
     protected abstract String getControlConvertingRulesNodeName();
 
-    @SuppressWarnings("unused")
     protected abstract MonitoringResultFormat getMonitorDataFormat(JsonNode rootNode);
 
     @Override
@@ -63,10 +62,10 @@ public abstract class AbstractDishWasherCapabilityFactory extends AbstractCapabi
         Map<String, CourseDefinition> convertedAllCourses = new HashMap<>();
         // change the Key to the reverse MapCourses coming from LG API
         BiConsumer<Map<String, CourseDefinition>, JsonNode> convertCoursesRules = (courseMap, node) -> {
-            node.fields().forEachRemaining(e -> {
+            node.properties().forEach(e -> {
                 CourseDefinition df = courseMap.get(e.getKey());
                 if (df != null) {
-                    convertedAllCourses.put(e.getValue().asText(), df);
+                    convertedAllCourses.put(e.getValue().asString(""), df);
                 }
             });
         };

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -15,8 +15,6 @@ package org.openhab.voice.whisperstt.internal;
 import java.util.List;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-
-import io.github.givimad.libfvadjni.VoiceActivityDetector;
 
 /**
  * The {@link WhisperSTTConfiguration} class contains fields mapping thing configuration parameters.
@@ -47,17 +45,13 @@ public class WhisperSTTConfiguration {
      */
     public int maxSeconds = 10;
     /**
-     * Voice activity detection mode.
-     */
-    public String vadMode = VoiceActivityDetector.Mode.VERY_AGGRESSIVE.toString();
-    /**
      * Voice activity detection sensitivity.
      */
     public float vadSensitivity = 0.3f;
     /**
-     * Voice activity detection step in ms (vad dependency only allows 10, 20 or 30 ms steps).
+     * Speech probability to consider a frame as voice.
      */
-    public int vadStep = 20;
+    public float vadThreshold = 0.5f;
     /**
      * Initial silence seconds for discard transcription.
      */

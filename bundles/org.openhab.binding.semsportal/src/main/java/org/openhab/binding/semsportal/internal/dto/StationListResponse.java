@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -20,13 +20,17 @@ import com.google.gson.annotations.SerializedName;
  * POJO containing the response to the {@link StationListRequest}
  *
  * @author Iwan Bron - Initial contribution
+ * @author Julio Vilmar Gesser - Migrated to the SEMS+ API
  */
 public class StationListResponse extends BaseResponse {
-
     @SerializedName("data")
-    private List<Station> stations;
+    private StationList stations;
 
     public List<Station> getStations() {
-        return stations;
+        return stations == null || stations.dataList == null ? List.of() : stations.dataList;
+    }
+
+    private static class StationList {
+        private List<Station> dataList;
     }
 }

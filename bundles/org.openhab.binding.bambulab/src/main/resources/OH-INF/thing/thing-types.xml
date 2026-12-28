@@ -95,6 +95,10 @@
 				<label>Current Layer Number</label>
 				<description>Current layer being printed.</description>
 			</channel>
+			<channel id="layer-total" typeId="number">
+				<label>Total Layer Number</label>
+				<description>Total number of layers to print.</description>
+			</channel>
 			<channel id="speed-level" typeId="speed-level"/>
 			<channel id="time-laps" typeId="boolean">
 				<label>time-lapse Enabled</label>
@@ -204,6 +208,7 @@
 					<option value="A">A Series</option>
 					<option value="P">P Series</option>
 					<option value="X">X Series</option>
+					<option value="H">H Series</option>
 				</options>
 			</parameter>
 			<parameter name="serial" type="text" required="true">
@@ -236,6 +241,13 @@
 				<label>Max Reconnections</label>
 				<description>Max times to try reconnections.</description>
 				<default>5</default>
+				<advanced>true</advanced>
+			</parameter>
+			<parameter name="pushAllOnConnect" type="boolean">
+				<label>Request Full Report on Connect</label>
+				<description>Send "pushall" when the connection is made. Turn off for a printer that refuses unsigned commands and
+					shows "MQTT command verification failed" (e.g. P2S); it sends its full report by itself.</description>
+				<default>true</default>
 				<advanced>true</advanced>
 			</parameter>
 			<!-- 🟥Common -->

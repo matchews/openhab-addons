@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -40,16 +40,13 @@ import java.util.stream.IntStream;
 
 import javax.measure.Unit;
 import javax.measure.quantity.Time;
-import javax.xml.bind.JAXBContext;
-import javax.xml.bind.JAXBException;
-import javax.xml.bind.Unmarshaller;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
 import org.openhab.binding.nuvo.internal.NuvoException;
 import org.openhab.binding.nuvo.internal.NuvoStateDescriptionOptionProvider;
 import org.openhab.binding.nuvo.internal.NuvoThingActions;
@@ -91,6 +88,10 @@ import org.openhab.core.types.StateOption;
 import org.openhab.core.types.UnDefType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import jakarta.xml.bind.JAXBContext;
+import jakarta.xml.bind.JAXBException;
+import jakarta.xml.bind.Unmarshaller;
 
 /**
  * The {@link NuvoHandler} is responsible for handling commands, which are sent to one of the channels.
@@ -154,7 +155,6 @@ public class NuvoHandler extends BaseThingHandler implements NuvoMessageEventLis
     private NuvoConnector connector = new NuvoIpConnector();
     private long lastEventReceived = System.currentTimeMillis();
     private int numZones = 1;
-    private String versionString = BLANK;
     private boolean isGConcerto = false;
     private Object sequenceLock = new Object();
 
@@ -220,7 +220,7 @@ public class NuvoHandler extends BaseThingHandler implements NuvoMessageEventLis
         }
 
         if (configError != null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, configError);
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, configError);
             return;
         }
 
@@ -231,8 +231,7 @@ public class NuvoHandler extends BaseThingHandler implements NuvoMessageEventLis
             this.isMps4 = (port.intValue() == MPS4_PORT);
             mps4Host = host;
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "Either Serial port or Host & Port must be specifed");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Either Serial port or Host & Port must be specifed");
             return;
         }
 
@@ -651,7 +650,7 @@ public class NuvoHandler extends BaseThingHandler implements NuvoMessageEventLis
                 }
             } catch (NuvoException e) {
                 logger.warn("Command {} from channel {} failed: {}", command, channel, e.getMessage());
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "Sending command failed");
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Sending command failed");
                 closeConnection();
                 scheduleReconnectJob();
             }
@@ -680,10 +679,10 @@ public class NuvoHandler extends BaseThingHandler implements NuvoMessageEventLis
     private synchronized void closeConnection() {
         if (connector.isConnected()) {
             connector.close();
-            connector.removeEventListener(this);
             pollStatusNeeded = true;
             logger.debug("closeConnection(): disconnected");
         }
+        connector.removeEventListener(this);
     }
 
     /**
@@ -702,14 +701,14 @@ public class NuvoHandler extends BaseThingHandler implements NuvoMessageEventLis
         final String updateData = evt.getValue().trim();
 
         if (this.getThing().getStatus() != ThingStatus.ONLINE) {
-            updateStatus(ThingStatus.ONLINE, ThingStatusDetail.NONE, this.versionString);
+            updateStatus(ThingStatus.ONLINE);
         }
 
         switch (evt.getType()) {
             case TYPE_VERSION:
-                this.versionString = updateData;
+                updateProperty(Thing.PROPERTY_MODEL_ID, updateData);
                 // Determine if we are a Grand Concerto or not
-                if (this.versionString.contains(GC_STR)) {
+                if (updateData.contains(GC_STR)) {
                     logger.debug("Grand Concerto detected");
                     this.isGConcerto = true;
                     connector.setEssentia(false);
@@ -1179,7 +1178,7 @@ public class NuvoHandler extends BaseThingHandler implements NuvoMessageEventLis
                     }
                     enableNuvonet(true);
                 } else {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "Reconnection failed");
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Reconnection failed");
                     closeConnection();
                 }
             }
@@ -1307,7 +1306,7 @@ public class NuvoHandler extends BaseThingHandler implements NuvoMessageEventLis
                     // the component is not responding even though the connection is still good
                     if ((System.currentTimeMillis() - lastEventReceived) > (POLLING_INTERVAL_SEC * 1.25 * 1000)) {
                         logger.debug("Component not responding to status requests");
-                        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
+                        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR,
                                 "Component not responding to status requests");
                         closeConnection();
                         scheduleReconnectJob();

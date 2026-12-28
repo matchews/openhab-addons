@@ -8,7 +8,7 @@ Currently two applications are supported:
 - [GPSLogger](https://gpslogger.app/) - Android
 
 GPS location reports are sent to openHAB using HTTP.
-Please be aware that this communication uses the public network so make sure your openHAB installation is [secured](https://www.openhab.org/docs/installation/security.html#encrypted-communication) (but accessible from public internet through myopenhab.org or using a reverse proxy) and you configured HTTP**S** access in tracking applications.
+Please be aware that this communication uses the public network so make sure your openHAB installation is [secured](/docs/installation/security.html#encrypted-communication) (but accessible from public internet through myopenhab.org or using a reverse proxy) and you configured HTTP**S** access in tracking applications.
 The easiest way to achieve this is to use the [openHAB Cloud Connector](https://www.openhab.org/addons/integrations/openhabcloud/) in conjunction with [myopenHAB.org](https://www.myopenhab.org/).
 
 The binding can process two message types received from trackers:
@@ -30,7 +30,7 @@ Go to Preferences/Connection and set:
   - `https://home.myopenhab.org/gpstracker/owntracks`
 - **Identification**
   - Turn Authentication ON
-  - Set username and password to be able to reach your openHAB server (myopenhab.org credential, if choosen as host)
+  - Set username and password to be able to reach your openHAB server (myopenhab.org credential, if chosen as host)
   - Device ID is not important. Set it to e.g. phone
   - Tracker ID - This id identifies the tracker as a thing. This must be unique for each tracker connected to the same openHAB instance (e.g. family members).
 
@@ -51,7 +51,7 @@ Right after enabling, the app takes you to the _Log to custom URL_ settings:
   - Note: "_tid_" is the tracker id that identifies the tracker as a thing. This must be unique for each tracker connected to the same openHAB instance (e.g. family members).
 - **HTTP Headers** - type in: _Content-Type: application/json_
 - **HTTP Method** - type in: _POST_
-- **Basic Authentication** - Set username and password to be able to reach your openHAB server (myopenhab.org credential, if choosen as URL)
+- **Basic Authentication** - Set username and password to be able to reach your openHAB server (myopenhab.org credential, if chosen as URL)
 - Check if everything is ok by clicking on **Validate SSL Certificate**.
 
 ### Things
@@ -168,7 +168,7 @@ sitemap gpstracker label="GPSTracker Binding" {
 ## Debug
 
 As the setup is not that simple here are some hints for debugging.
-In order to see detailed debug information [set TRACE debug level](https://www.openhab.org/docs/administration/logging.html) for `org.openhab.binding.gpstracker` package.
+In order to see detailed debug information [set TRACE debug level](/docs/administration/logging.html) for `org.openhab.binding.gpstracker` package.
 
 ### Binding Start
 
@@ -253,7 +253,7 @@ After a location message received from the tracker the log should contain these 
 
 Assumptions:
 
-- A **shared** region is defined in OwnTracks application. Lets call it Work.
+- A **shared** region is defined in OwnTracks application. Let's call it Work.
 - Presence switch is linked to the regionTrigger channel with parameters:
   - Profile: Geofence(gpstracker:trigger-geofence)
   - Region Name: Work

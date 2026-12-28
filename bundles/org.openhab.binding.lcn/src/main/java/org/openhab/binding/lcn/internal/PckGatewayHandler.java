@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -90,7 +90,7 @@ public class PckGatewayHandler extends BaseBridgeHandler {
 
                 @Override
                 public void onOffline(@Nullable String errorMessage) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, errorMessage + ".");
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, errorMessage + ".");
                 }
 
                 @Override
@@ -108,7 +108,7 @@ public class PckGatewayHandler extends BaseBridgeHandler {
 
             updateStatus(ThingStatus.UNKNOWN);
         } catch (LcnException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, errorMessage + e.getMessage());
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, errorMessage + e.getMessage());
         }
     }
 

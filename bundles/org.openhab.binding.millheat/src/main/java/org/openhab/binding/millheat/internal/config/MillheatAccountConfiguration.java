@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,16 +12,16 @@
  */
 package org.openhab.binding.millheat.internal.config;
 
+import org.eclipse.jdt.annotation.NonNullByDefault;
+
 /**
  * The {@link MillheatAccountConfiguration} class contains account thing configuration parameters.
  *
  * @author Arne Seime - Initial contribution
  */
+@NonNullByDefault
 public class MillheatAccountConfiguration {
-    /**
-     * Username/email address used in app
-     */
-    public String username;
-    public String password;
+    public String username = "";
+    public String password = "";
     public int refreshInterval = 120;
 }

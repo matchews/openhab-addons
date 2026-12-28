@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -46,7 +46,6 @@ import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.PointType;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.types.StringType;
-import org.openhab.core.library.unit.ImperialUnits;
 import org.openhab.core.thing.Channel;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
@@ -74,8 +73,9 @@ import com.google.gson.Gson;
  */
 @NonNullByDefault
 public class RadioThermostatHandler extends BaseThingHandler implements RadioThermostatEventListener {
-    private static final int DEFAULT_REFRESH_PERIOD = 2;
-    private static final int DEFAULT_LOG_REFRESH_PERIOD = 10;
+    private static final int DEFAULT_REFRESH_PERIOD_MIN = 2;
+    private static final int DEFAULT_LOG_REFRESH_PERIOD_MIN = 10;
+    private static final int COMMAND_POLLING_DELAY_SEC = 20;
 
     private final RadioThermostatStateDescriptionProvider stateDescriptionProvider;
     private final Logger logger = LoggerFactory.getLogger(RadioThermostatHandler.class);
@@ -89,11 +89,13 @@ public class RadioThermostatHandler extends BaseThingHandler implements RadioThe
     private @Nullable ScheduledFuture<?> logRefreshJob;
     private @Nullable ScheduledFuture<?> clockSyncJob;
 
-    private int refreshPeriod = DEFAULT_REFRESH_PERIOD;
-    private int logRefreshPeriod = DEFAULT_LOG_REFRESH_PERIOD;
+    private volatile long lastCommandTime = 0L;
+    private int refreshPeriod = DEFAULT_REFRESH_PERIOD_MIN;
+    private int logRefreshPeriod = DEFAULT_LOG_REFRESH_PERIOD_MIN;
     private boolean isCT80 = false;
     private boolean disableLogs = false;
     private boolean clockSync = false;
+    private boolean remoteTempDeadband = false;
     private String setpointCmdKeyPrefix = "t_";
     private String heatProgramJson = BLANK;
     private String coolProgramJson = BLANK;
@@ -117,10 +119,10 @@ public class RadioThermostatHandler extends BaseThingHandler implements RadioThe
         this.isCT80 = config.isCT80;
         this.disableLogs = config.disableLogs;
         this.clockSync = config.clockSync;
+        this.remoteTempDeadband = config.remoteTempDeadband;
 
         if (hostName == null || hostName.isBlank()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/offline.configuration-error-hostname");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.configuration-error-hostname");
             return;
         }
 
@@ -157,16 +159,16 @@ public class RadioThermostatHandler extends BaseThingHandler implements RadioThe
         try {
             heatProgramJson = localSchedule.getHeatProgramJson();
         } catch (IllegalStateException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/offline.configuration-error-heating-program");
+            logger.debug("Invalid HEATING program schedule: {}", e.getMessage());
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.configuration-error-heating-program");
             return;
         }
 
         try {
             coolProgramJson = localSchedule.getCoolProgramJson();
         } catch (IllegalStateException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/offline.configuration-error-cooling-program");
+            logger.debug("Invalid COOLING program schedule: {}", e.getMessage());
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.configuration-error-cooling-program");
             return;
         }
 
@@ -192,32 +194,44 @@ public class RadioThermostatHandler extends BaseThingHandler implements RadioThe
      * Start the job to periodically update data from the thermostat
      */
     private void startAutomaticRefresh() {
+        rescheduleRefreshJob(0);
+    }
+
+    /**
+     * Cancels any previously scheduled refreshJob and schedule it again with the given initial delay
+     *
+     * @param initialDelaySec the delay before the refreshJob runs for the first time
+     */
+    private synchronized void rescheduleRefreshJob(int initialDelaySec) {
         ScheduledFuture<?> refreshJob = this.refreshJob;
-        if (refreshJob == null || refreshJob.isCancelled()) {
-            Runnable runnable = () -> {
-                // populate the heat and cool programs on the thermostat from the user configuration,
-                // the commands will be sent each time the refresh job runs until a success response is seen
-                if (!heatProgramJson.isEmpty()) {
-                    final String response = connector.sendCommand(null, null, heatProgramJson, HEAT_PROGRAM_RESOURCE);
-                    if (response.contains("success")) {
-                        heatProgramJson = BLANK;
-                    }
-                }
-
-                if (!coolProgramJson.isEmpty()) {
-                    final String response = connector.sendCommand(null, null, coolProgramJson, COOL_PROGRAM_RESOURCE);
-                    if (response.contains("success")) {
-                        coolProgramJson = BLANK;
-                    }
-                }
-
-                // send an async call to the thermostat to get the 'tstat' data
-                connector.getAsyncThermostatData(DEFAULT_RESOURCE);
-            };
-
-            refreshJob = null;
-            this.refreshJob = scheduler.scheduleWithFixedDelay(runnable, 0, refreshPeriod, TimeUnit.MINUTES);
+        if (refreshJob != null) {
+            refreshJob.cancel(true);
         }
+        refreshJob = null;
+
+        Runnable runnable = () -> {
+            // populate the heat and cool programs on the thermostat from the user configuration,
+            // the commands will be sent each time the refresh job runs until a success response is seen
+            if (!heatProgramJson.isEmpty()) {
+                final String response = connector.sendCommand(null, null, heatProgramJson, HEAT_PROGRAM_RESOURCE);
+                if (response.contains("success")) {
+                    heatProgramJson = BLANK;
+                }
+            }
+
+            if (!coolProgramJson.isEmpty()) {
+                final String response = connector.sendCommand(null, null, coolProgramJson, COOL_PROGRAM_RESOURCE);
+                if (response.contains("success")) {
+                    coolProgramJson = BLANK;
+                }
+            }
+
+            // send an async call to the thermostat to get the 'tstat' data
+            connector.getAsyncThermostatData(DEFAULT_RESOURCE);
+        };
+
+        this.refreshJob = scheduler.scheduleWithFixedDelay(runnable, initialDelaySec, refreshPeriod * 60,
+                TimeUnit.SECONDS);
     }
 
     /**
@@ -284,7 +298,7 @@ public class RadioThermostatHandler extends BaseThingHandler implements RadioThe
     }
 
     @Override
-    public void dispose() {
+    public synchronized void dispose() {
         logger.debug("Disposing the RadioThermostat handler.");
         connector.removeEventListener(this);
 
@@ -332,12 +346,14 @@ public class RadioThermostatHandler extends BaseThingHandler implements RadioThe
     }
 
     @Override
-    public void handleCommand(ChannelUID channelUID, Command command) {
+    public synchronized void handleCommand(ChannelUID channelUID, Command command) {
+        final String channel = channelUID.getId();
+
         if (command instanceof RefreshType) {
-            updateChannel(channelUID.getId(), rthermData);
+            updateChannel(channel, rthermData);
         } else {
             Integer cmdInt = -1;
-            String cmdStr = command.toString();
+            final String cmdStr = command.toString();
             try {
                 // parse out an Integer from the string
                 // ie '70.5 F' becomes 70, also handles negative numbers
@@ -346,10 +362,20 @@ public class RadioThermostatHandler extends BaseThingHandler implements RadioThe
                 logger.debug("Command: {} -> Not an integer", cmdStr);
             }
 
-            switch (channelUID.getId()) {
+            final boolean isModeChange = MODE.equals(channel)
+                    && !cmdInt.equals(rthermData.getThermostatData().getMode());
+
+            // Reschedule the polling when commands other than message are received
+            if (!MESSAGE.equals(channel)) {
+                lastCommandTime = System.currentTimeMillis();
+                // Wait the refreshPeriod when changing mode otherwise wait 20 seconds
+                rescheduleRefreshJob(isModeChange ? refreshPeriod * 60 : COMMAND_POLLING_DELAY_SEC);
+            }
+
+            switch (channel) {
                 case MODE:
                     // only do if commanded mode is different than current mode
-                    if (!cmdInt.equals(rthermData.getThermostatData().getMode())) {
+                    if (isModeChange) {
                         connector.sendCommand("tmode", cmdStr, DEFAULT_RESOURCE);
 
                         // set the new operating mode, reset everything else,
@@ -390,7 +416,7 @@ public class RadioThermostatHandler extends BaseThingHandler implements RadioThe
                     updateChannel(NEXT_TIME, rthermData);
                     break;
                 case SET_POINT:
-                    String cmdKey;
+                    final String cmdKey;
                     if (rthermData.getThermostatData().getMode() == 1) {
                         cmdKey = this.setpointCmdKeyPrefix + "heat";
                         rthermData.getThermostatData().setHeatTarget(Double.valueOf(cmdInt));
@@ -407,10 +433,10 @@ public class RadioThermostatHandler extends BaseThingHandler implements RadioThe
                     break;
                 case REMOTE_TEMP:
                     if (cmdInt != -1) {
-                        QuantityType<?> remoteTemp = ((QuantityType<Temperature>) command)
-                                .toUnit(ImperialUnits.FAHRENHEIT);
+                        final QuantityType<Temperature> remoteTemp = ((QuantityType<Temperature>) command)
+                                .toUnit(API_TEMPERATURE_UNIT);
                         if (remoteTemp != null) {
-                            connector.sendCommand("rem_temp", String.valueOf(remoteTemp.intValue()),
+                            connector.sendCommand("rem_temp", handleRemoteTempDeadband(remoteTemp),
                                     REMOTE_TEMP_RESOURCE);
                         }
                     } else {
@@ -436,29 +462,34 @@ public class RadioThermostatHandler extends BaseThingHandler implements RadioThe
      * @param event the event received from the listeners
      */
     @Override
-    public void onNewMessageEvent(RadioThermostatEvent event) {
-        logger.debug("onNewMessageEvent: key {} = {}", event.getKey(), event.getValue());
+    public synchronized void onNewMessageEvent(RadioThermostatEvent event) {
+        final String evtKey = event.getKey();
+        final String evtVal = event.getValue();
 
-        String evtKey = event.getKey();
-        String evtVal = event.getValue();
+        logger.debug("onNewMessageEvent: key {} = {}, startTime: {}", evtKey, evtVal, event.getStartTime());
 
         if (KEY_ERROR.equals(evtKey)) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
-                    "@text/offline.communication-error-get-data");
+            updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, "@text/offline.communication-error-get-data");
         } else {
-            updateStatus(ThingStatus.ONLINE, ThingStatusDetail.NONE);
+            updateStatus(ThingStatus.ONLINE);
 
             // Map the JSON response to the correct object and update appropriate channels
             switch (evtKey) {
                 case DEFAULT_RESOURCE:
-                    rthermData.setThermostatData(gson.fromJson(evtVal, RadioThermostatTstatDTO.class));
-                    // if thermostat returned -1 for temperature, skip this update
-                    if (rthermData.getThermostatData().getTemperature() >= 0) {
-                        updateAllChannels();
+                    // if polling startTime is before lastCommandTime, ignore this update
+                    if (event.getStartTime() > lastCommandTime) {
+                        rthermData.setThermostatData(gson.fromJson(evtVal, RadioThermostatTstatDTO.class));
+                        // if thermostat returned -1 for temperature, skip this update
+                        if (rthermData.getThermostatData().getTemperature() >= 0) {
+                            // Update the relevant channels with the data from '/tstat'
+                            TSAT_CHANNEL_IDS.forEach(channelId -> {
+                                updateChannel(channelId, rthermData);
+                            });
+                        }
                     }
                     break;
                 case HUMIDITY_RESOURCE:
-                    RadioThermostatHumidityDTO dto = gson.fromJson(evtVal, RadioThermostatHumidityDTO.class);
+                    final RadioThermostatHumidityDTO dto = gson.fromJson(evtVal, RadioThermostatHumidityDTO.class);
                     // if thermostat returned -1 for humidity, skip this update
                     if (dto != null && dto.getHumidity() >= 0) {
                         rthermData.setHumidity(dto.getHumidity());
@@ -483,11 +514,11 @@ public class RadioThermostatHandler extends BaseThingHandler implements RadioThe
      */
     private void updateChannel(String channelId, RadioThermostatDTO rthermData) {
         if (isLinked(channelId)) {
-            Object value;
+            final Object value;
             try {
                 value = getValue(channelId, rthermData, thermostatSchedule);
             } catch (Exception e) {
-                logger.debug("Error setting {} value", channelId.toUpperCase());
+                logger.debug("Error getting {} value", channelId);
                 return;
             }
 
@@ -527,21 +558,15 @@ public class RadioThermostatHandler extends BaseThingHandler implements RadioThe
      * @param data the RadioThermostat dto
      * @return the value to be set in the state
      */
-    public static @Nullable Object getValue(String channelId, RadioThermostatDTO data,
+    private static @Nullable Object getValue(String channelId, RadioThermostatDTO data,
             @Nullable RadioThermostatSchedule thermostatSchedule) {
         switch (channelId) {
             case TEMPERATURE:
-                if (data.getThermostatData().getTemperature() != null) {
-                    return new QuantityType<>(data.getThermostatData().getTemperature(), API_TEMPERATURE_UNIT);
-                } else {
-                    return null;
-                }
+                return data.getThermostatData().getTemperature() != null
+                        ? new QuantityType<>(data.getThermostatData().getTemperature(), API_TEMPERATURE_UNIT)
+                        : null;
             case HUMIDITY:
-                if (data.getHumidity() != null) {
-                    return new QuantityType<>(data.getHumidity(), API_HUMIDITY_UNIT);
-                } else {
-                    return null;
-                }
+                return data.getHumidity() != null ? new QuantityType<>(data.getHumidity(), API_HUMIDITY_UNIT) : null;
             case MODE:
                 return data.getThermostatData().getMode();
             case FAN_MODE:
@@ -549,11 +574,9 @@ public class RadioThermostatHandler extends BaseThingHandler implements RadioThe
             case PROGRAM_MODE:
                 return data.getThermostatData().getProgramMode();
             case SET_POINT:
-                if (data.getThermostatData().getSetpoint() != 0) {
-                    return new QuantityType<>(data.getThermostatData().getSetpoint(), API_TEMPERATURE_UNIT);
-                } else {
-                    return null;
-                }
+                return data.getThermostatData().getSetpoint() != 0
+                        ? new QuantityType<>(data.getThermostatData().getSetpoint(), API_TEMPERATURE_UNIT)
+                        : null;
             case OVERRIDE:
                 return data.getThermostatData().getOverride();
             case HOLD:
@@ -562,11 +585,7 @@ public class RadioThermostatHandler extends BaseThingHandler implements RadioThe
                 return data.getThermostatData().getStatus();
             case FAN_STATUS:
                 // workaround for some thermostats that don't report that the fan is on during heating or cooling
-                if (data.getThermostatData().getStatus() > 0) {
-                    return 1;
-                } else {
-                    return data.getThermostatData().getFanStatus();
-                }
+                return data.getThermostatData().getStatus() > 0 ? 1 : data.getThermostatData().getFanStatus();
             case DAY:
                 return data.getThermostatData().getTime().getDayOfWeek();
             case HOUR:
@@ -588,33 +607,13 @@ public class RadioThermostatHandler extends BaseThingHandler implements RadioThe
             case NEXT_TEMP:
                 if (thermostatSchedule != null) {
                     final Integer nextTemp = thermostatSchedule.getNextTemp(data.getThermostatData());
-                    if (nextTemp != null) {
-                        return new QuantityType<>(nextTemp, API_TEMPERATURE_UNIT);
-                    }
+                    return nextTemp != null ? new QuantityType<>(nextTemp, API_TEMPERATURE_UNIT) : null;
                 }
                 return null;
             case NEXT_TIME:
-                if (thermostatSchedule != null) {
-                    final ZonedDateTime nextTime = thermostatSchedule.getNextTime(data.getThermostatData());
-                    if (nextTime != null) {
-                        return nextTime;
-                    }
-                }
-                return null;
+                return thermostatSchedule != null ? thermostatSchedule.getNextTime(data.getThermostatData()) : null;
         }
         return null;
-    }
-
-    /**
-     * Updates all channels from rthermData
-     */
-    private void updateAllChannels() {
-        // Update all channels from rthermData
-        getThing().getChannels().forEach(channel -> {
-            if (!NO_UPDATE_CHANNEL_IDS.contains(channel.getUID().getId())) {
-                updateChannel(channel.getUID().getId(), rthermData);
-            }
-        });
     }
 
     /**
@@ -623,7 +622,7 @@ public class RadioThermostatHandler extends BaseThingHandler implements RadioThe
      * @return list of state options for thermostat fan modes
      */
     private List<StateOption> getFanModeOptions() {
-        List<StateOption> fanModeOptions = new ArrayList<>();
+        final List<StateOption> fanModeOptions = new ArrayList<>(this.isCT80 ? 3 : 2);
 
         fanModeOptions.add(new StateOption("0", "@text/options.fan-option-auto"));
         if (this.isCT80) {
@@ -632,5 +631,32 @@ public class RadioThermostatHandler extends BaseThingHandler implements RadioThe
         fanModeOptions.add(new StateOption("2", "@text/options.fan-option-on"));
 
         return fanModeOptions;
+    }
+
+    private String handleRemoteTempDeadband(QuantityType<Temperature> remoteTemp) {
+        if (!this.remoteTempDeadband) {
+            return String.valueOf(remoteTemp.intValue());
+        }
+
+        final int remoteTempRounded;
+        final boolean isHeatModeOff = Integer.valueOf(1).equals(rthermData.getThermostatData().getMode())
+                && Integer.valueOf(0).equals(rthermData.getThermostatData().getStatus());
+        final boolean isCoolModeOff = Integer.valueOf(2).equals(rthermData.getThermostatData().getMode())
+                && Integer.valueOf(0).equals(rthermData.getThermostatData().getStatus());
+
+        // hvac heating on OR hvac off in cooling mode, round temperature down, e.g. 69.5 = 69
+        if (Integer.valueOf(1).equals(rthermData.getThermostatData().getStatus()) || isCoolModeOff) {
+            remoteTempRounded = (int) Math.floor(remoteTemp.doubleValue());
+            logger.debug("remote temp: {}, rounding down to {}", remoteTemp, remoteTempRounded);
+        } else if (Integer.valueOf(2).equals(rthermData.getThermostatData().getStatus()) || isHeatModeOff) {
+            // hvac cooling on OR hvac off in heat mode, round temperature up, e.g. 69.1 = 70
+            remoteTempRounded = (int) Math.ceil(remoteTemp.doubleValue());
+            logger.debug("remote temp: {}, rounding up to {}", remoteTemp, remoteTempRounded);
+        } else {
+            // hvac mode off (or unknown), round temperature, e.g. 69.5 = 70
+            remoteTempRounded = (int) Math.round(remoteTemp.doubleValue());
+            logger.debug("remote temp: {}, rounding to {}", remoteTemp, remoteTempRounded);
+        }
+        return String.valueOf(remoteTempRounded);
     }
 }

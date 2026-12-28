@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -14,6 +14,7 @@ package org.openhab.binding.shelly.internal.handler;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -22,6 +23,7 @@ import org.openhab.binding.shelly.internal.api.ShellyApiException;
 import org.openhab.binding.shelly.internal.api.ShellyApiInterface;
 import org.openhab.binding.shelly.internal.api.ShellyDeviceProfile;
 import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellySettingsStatus;
+import org.openhab.binding.shelly.internal.config.ShellyApiConfiguration;
 import org.openhab.binding.shelly.internal.config.ShellyThingConfiguration;
 import org.openhab.core.thing.Channel;
 import org.openhab.core.thing.Thing;
@@ -44,6 +46,11 @@ public interface ShellyThingInterface {
     @Nullable
     List<StateOption> getStateOptions(ChannelTypeUID uid);
 
+    /**
+     * Replace the state options (value to label) offered by a channel and tell the framework about the change.
+     */
+    void updateStateOptions(String group, String channel, Map<String, String> options);
+
     double getChannelDouble(String group, String channel);
 
     boolean updateChannel(String group, String channel, State value);
@@ -54,7 +61,7 @@ public interface ShellyThingInterface {
 
     void setThingOfflineAndDisconnect(ThingStatusDetail detail, String messageKey, Object... arguments);
 
-    void setThingStatus(ThingStatus status, ThingStatusDetail detail, String messageKey, Object... arguments);
+    void setThingStatus(ThingStatusDetail detail, String messageKey, Object... arguments);
 
     boolean isStopping();
 
@@ -67,6 +74,8 @@ public interface ShellyThingInterface {
     boolean isThingOnline();
 
     boolean requestUpdates(int requestCount, boolean refreshSettings);
+
+    void onDeviceWakeup();
 
     void triggerUpdateFromCoap();
 
@@ -84,6 +93,10 @@ public interface ShellyThingInterface {
 
     void updateChannelDefinitions(Map<String, Channel> dynChannels);
 
+    boolean updateThingChannels(Map<String, Channel> channelUpdates, Map<String, Channel> newChannels);
+
+    boolean removeChannels(Set<String> channelIds);
+
     void postEvent(String event, boolean force);
 
     void triggerChannel(String group, String channelID, String event);
@@ -100,11 +113,15 @@ public interface ShellyThingInterface {
 
     ShellyThingConfiguration getThingConfig();
 
+    ShellyApiConfiguration getApiConfig();
+
     HttpClient getHttpClient();
 
     String getProperty(String key);
 
     void updateProperties(String key, String value);
+
+    void removeProperty(String key);
 
     boolean updateWakeupReason(@Nullable List<Object> valueArray);
 
@@ -116,7 +133,11 @@ public interface ShellyThingInterface {
 
     void fillDeviceStatus(ShellySettingsStatus status, boolean updated);
 
-    boolean checkRepresentation(String key);
+    /**
+     * Check whether the key identifies this Thing: its UID, Thing name, service name (realm), configured IP address
+     * or host, or Bluetooth address.
+     */
+    boolean isIdentifiedBy(String key);
 
     void incProtMessages();
 

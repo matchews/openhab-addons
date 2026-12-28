@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -22,6 +22,7 @@ import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.net.MalformedURLException;
+import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -32,9 +33,11 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -60,9 +63,12 @@ import org.openhab.binding.ipcamera.internal.IpCameraBindingConstants.FFmpegForm
 import org.openhab.binding.ipcamera.internal.IpCameraDynamicStateDescriptionProvider;
 import org.openhab.binding.ipcamera.internal.MyNettyAuthHandler;
 import org.openhab.binding.ipcamera.internal.ReolinkHandler;
+import org.openhab.binding.ipcamera.internal.ReolinkPtz;
+import org.openhab.binding.ipcamera.internal.ReolinkStatus;
 import org.openhab.binding.ipcamera.internal.onvif.OnvifConnection;
 import org.openhab.binding.ipcamera.internal.servlet.CameraServlet;
 import org.openhab.core.OpenHAB;
+import org.openhab.core.io.rest.auth.AuthFilter;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.IncreaseDecreaseType;
 import org.openhab.core.library.types.OnOffType;
@@ -74,13 +80,15 @@ import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.binding.BaseThingHandler;
+import org.openhab.core.thing.binding.ThingHandlerCallback;
 import org.openhab.core.thing.binding.ThingHandlerService;
 import org.openhab.core.thing.binding.builder.ThingBuilder;
+import org.openhab.core.thing.type.ChannelTypeUID;
 import org.openhab.core.types.Command;
 import org.openhab.core.types.RefreshType;
 import org.openhab.core.types.State;
+import org.ops4j.pax.web.service.http.HttpService;
 import org.osgi.framework.FrameworkUtil;
-import org.osgi.service.http.HttpService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -135,6 +143,8 @@ public class IpCameraHandler extends BaseThingHandler {
     // ChannelGroup is thread safe
     public final ChannelGroup openChannels = new DefaultChannelGroup(GlobalEventExecutor.INSTANCE);
     private final HttpService httpService;
+    private final AuthFilter authFilter;
+    private final String ffmpegUploadToken = UUID.randomUUID().toString();
     private @Nullable CameraServlet servlet;
     public String mjpegContentType = "";
     public @Nullable Ffmpeg ffmpegHLS = null;
@@ -151,6 +161,7 @@ public class IpCameraHandler extends BaseThingHandler {
     private @Nullable ScheduledFuture<?> pollCameraJob = null;
     private @Nullable ScheduledFuture<?> snapshotJob = null;
     private @Nullable ScheduledFuture<?> authenticationJob = null;
+    private volatile boolean disposing;
     private @Nullable Bootstrap mainBootstrap;
     private EventLoopGroup mainEventLoopGroup = new NioEventLoopGroup(1);
     private FullHttpRequest putRequestWithBody = new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.PUT, "");
@@ -185,6 +196,7 @@ public class IpCameraHandler extends BaseThingHandler {
     public String rtspUri = "";
     public boolean audioAlarmUpdateSnapshot = false;
     private boolean motionAlarmUpdateSnapshot = false;
+    private volatile long lastReolinkRelogin = 0;
     private AtomicBoolean isOnline = new AtomicBoolean(); // Used so only 1 error is logged when a network issue occurs.
     private boolean firstAudioAlarm = false;
     private boolean firstMotionAlarm = false;
@@ -196,6 +208,8 @@ public class IpCameraHandler extends BaseThingHandler {
     public boolean ffmpegSnapshotGeneration = false;
     public boolean snapshotPolling = false;
     public OnvifConnection onvifCamera = new OnvifConnection(this, "", "", "");
+    public final ReolinkPtz reolinkPtz = new ReolinkPtz(this);
+    public final ReolinkStatus reolinkStatus = new ReolinkStatus(this);
 
     // These methods handle the response from all camera brands, nothing specific to 1 brand.
     private class CommonCameraHandler extends ChannelDuplexHandler {
@@ -393,7 +407,8 @@ public class IpCameraHandler extends BaseThingHandler {
     }
 
     public IpCameraHandler(Thing thing, @Nullable String ipAddress, GroupTracker groupTracker,
-            IpCameraDynamicStateDescriptionProvider stateDescriptionProvider, HttpService httpService) {
+            IpCameraDynamicStateDescriptionProvider stateDescriptionProvider, HttpService httpService,
+            AuthFilter authFilter) {
         super(thing);
         this.stateDescriptionProvider = stateDescriptionProvider;
         if (ipAddress != null) {
@@ -403,6 +418,7 @@ public class IpCameraHandler extends BaseThingHandler {
         }
         this.groupTracker = groupTracker;
         this.httpService = httpService;
+        this.authFilter = authFilter;
     }
 
     private IpCameraHandler getHandle() {
@@ -447,7 +463,7 @@ public class IpCameraHandler extends BaseThingHandler {
         }
 
         try {
-            url = new URL(longUrl);
+            url = URI.create(longUrl).toURL();
             int port = url.getPort();
             if (port == -1) {
                 if (url.getQuery() == null) {
@@ -701,13 +717,10 @@ public class IpCameraHandler extends BaseThingHandler {
     }
 
     public void startStreamServer() {
-        servlet = new CameraServlet(this, httpService);
-        updateState(CHANNEL_HLS_URL, new StringType("http://" + hostIp + ":" + SERVLET_PORT + "/ipcamera/"
-                + getThing().getUID().getId() + "/ipcamera.m3u8"));
-        updateState(CHANNEL_IMAGE_URL, new StringType("http://" + hostIp + ":" + SERVLET_PORT + "/ipcamera/"
-                + getThing().getUID().getId() + "/ipcamera.jpg"));
-        updateState(CHANNEL_MJPEG_URL, new StringType("http://" + hostIp + ":" + SERVLET_PORT + "/ipcamera/"
-                + getThing().getUID().getId() + "/ipcamera.mjpeg"));
+        servlet = new CameraServlet(this, httpService, authFilter, ffmpegUploadToken, cameraConfig.getIp());
+        updateState(CHANNEL_HLS_URL, new StringType("/ipcamera/" + getThing().getUID().getId() + "/ipcamera.m3u8"));
+        updateState(CHANNEL_IMAGE_URL, new StringType("/ipcamera/" + getThing().getUID().getId() + "/ipcamera.jpg"));
+        updateState(CHANNEL_MJPEG_URL, new StringType("/ipcamera/" + getThing().getUID().getId() + "/ipcamera.mjpeg"));
     }
 
     public void openCamerasStream() {
@@ -796,7 +809,10 @@ public class IpCameraHandler extends BaseThingHandler {
         }
     }
 
-    public void setupFfmpegFormat(FFmpegFormat format) {
+    public synchronized void setupFfmpegFormat(FFmpegFormat format) {
+        if (disposing) {
+            return;
+        }
         String inputOptions = cameraConfig.getFfmpegInputOptions();
         if (cameraConfig.getFfmpegOutput().isEmpty()) {
             logger.warn("The camera tried to use a FFmpeg feature when the output folder is not set.");
@@ -939,14 +955,16 @@ public class IpCameraHandler extends BaseThingHandler {
                     }
                     if (mjpegUri.toLowerCase().startsWith("rtsp://")) {
                         ffmpegMjpeg = new Ffmpeg(this, format, cameraConfig.getFfmpegLocation(), inputOptions, mjpegUri,
-                                cameraConfig.getMjpegOptions(), "http://127.0.0.1:" + SERVLET_PORT + "/ipcamera/"
-                                        + getThing().getUID().getId() + "/ipcamera.jpg",
-                                cameraConfig.getUser(), cameraConfig.getPassword());
+                                cameraConfig.getMjpegOptions(),
+                                "http://127.0.0.1:" + SERVLET_PORT + "/ipcamera/" + getThing().getUID().getId()
+                                        + "/ipcamera.jpg",
+                                cameraConfig.getUser(), cameraConfig.getPassword(), ffmpegUploadToken);
                     } else {
                         ffmpegMjpeg = new Ffmpeg(this, format, cameraConfig.getFfmpegLocation(), inputOptions, rtspUri,
-                                cameraConfig.getMjpegOptions(), "http://127.0.0.1:" + SERVLET_PORT + "/ipcamera/"
-                                        + getThing().getUID().getId() + "/ipcamera.jpg",
-                                cameraConfig.getUser(), cameraConfig.getPassword());
+                                cameraConfig.getMjpegOptions(),
+                                "http://127.0.0.1:" + SERVLET_PORT + "/ipcamera/" + getThing().getUID().getId()
+                                        + "/ipcamera.jpg",
+                                cameraConfig.getUser(), cameraConfig.getPassword(), ffmpegUploadToken);
                     }
                 }
                 Ffmpeg localMjpeg = ffmpegMjpeg;
@@ -964,9 +982,10 @@ public class IpCameraHandler extends BaseThingHandler {
                         inputOptions += " -threads 1 -skip_frame nokey -hide_banner";
                     }
                     ffmpegSnapshot = new Ffmpeg(this, format, cameraConfig.getFfmpegLocation(), inputOptions, rtspUri,
-                            cameraConfig.getSnapshotOptions(), "http://127.0.0.1:" + SERVLET_PORT + "/ipcamera/"
-                                    + getThing().getUID().getId() + "/snapshot.jpg",
-                            cameraConfig.getUser(), cameraConfig.getPassword());
+                            cameraConfig.getSnapshotOptions(),
+                            "http://127.0.0.1:" + SERVLET_PORT + "/ipcamera/" + getThing().getUID().getId()
+                                    + "/snapshot.jpg",
+                            cameraConfig.getUser(), cameraConfig.getPassword(), ffmpegUploadToken);
                 }
                 Ffmpeg localSnaps = ffmpegSnapshot;
                 if (localSnaps != null) {
@@ -1076,6 +1095,35 @@ public class IpCameraHandler extends BaseThingHandler {
                         + cameraConfig.getUser() + "\", \"password\":\"" + cameraConfig.getPassword() + "\"}}}]");
     }
 
+    /**
+     * Releases a Reolink token that is no longer used, so that the camera or NVR does not run out of sessions.
+     *
+     * @param auth the "&token=..." part of the URL that was used with this token
+     */
+    public void logoutReolinkToken(String auth) {
+        if (auth.startsWith("&token=") && auth.length() > 7 && !"&token=null".equals(auth)) {
+            logger.debug("Logging out the previous Reolink token.");
+            sendHttpPOST("/api.cgi?cmd=Logout" + auth, "[{\"cmd\":\"Logout\",\"param\":{}}]");
+        }
+    }
+
+    /**
+     * Called when the camera answers a request made with the current token with "please login first". Requests a new
+     * token after a short delay instead of waiting for the next regular renewal, at most once per minute.
+     */
+    public void reolinkTokenRejected() {
+        if (!cameraConfig.useToken) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastReolinkRelogin < 60000) {
+            return;
+        }
+        lastReolinkRelogin = now;
+        logger.debug("The Reolink camera did not accept the token, requesting a new one.");
+        scheduleTask(this::getReolinkToken, 5000);
+    }
+
     public String returnValueFromString(String rawString, String searchedString) {
         String result = "";
         int index = rawString.indexOf(searchedString);
@@ -1100,18 +1148,78 @@ public class IpCameraHandler extends BaseThingHandler {
     public void channelLinked(ChannelUID channelUID) {
         switch (channelUID.getId()) {
             case CHANNEL_MJPEG_URL:
-                updateState(CHANNEL_MJPEG_URL, new StringType("http://" + hostIp + ":" + SERVLET_PORT + "/ipcamera/"
-                        + getThing().getUID().getId() + "/ipcamera.mjpeg"));
+                updateState(CHANNEL_MJPEG_URL,
+                        new StringType("ipcamera/" + getThing().getUID().getId() + "/ipcamera.mjpeg"));
                 break;
             case CHANNEL_HLS_URL:
-                updateState(CHANNEL_HLS_URL, new StringType("http://" + hostIp + ":" + SERVLET_PORT + "/ipcamera/"
-                        + getThing().getUID().getId() + "/ipcamera.m3u8"));
+                updateState(CHANNEL_HLS_URL,
+                        new StringType("ipcamera/" + getThing().getUID().getId() + "/ipcamera.m3u8"));
                 break;
             case CHANNEL_IMAGE_URL:
-                updateState(CHANNEL_IMAGE_URL, new StringType("http://" + hostIp + ":" + SERVLET_PORT + "/ipcamera/"
-                        + getThing().getUID().getId() + "/ipcamera.jpg"));
+                updateState(CHANNEL_IMAGE_URL,
+                        new StringType("ipcamera/" + getThing().getUID().getId() + "/ipcamera.jpg"));
                 break;
         }
+    }
+
+    /**
+     * Re-adds channels of this thing type that were removed earlier, e.g. by a capability check.
+     */
+    public void addMissingChannels(List<String> channelIds) {
+        ThingHandlerCallback callback = getCallback();
+        if (callback == null) {
+            return;
+        }
+        ThingBuilder thingBuilder = editThing();
+        boolean changed = false;
+        for (String channelId : channelIds) {
+            ChannelUID channelUID = new ChannelUID(getThing().getUID(), channelId);
+            if (getThing().getChannel(channelUID) == null) {
+                thingBuilder.withChannel(
+                        callback.createChannelBuilder(channelUID, new ChannelTypeUID(BINDING_ID, channelId)).build());
+                changed = true;
+            }
+        }
+        if (changed) {
+            updateThing(thingBuilder.build());
+        }
+    }
+
+    /**
+     * Adds a channel of the given type if the thing does not have it yet, e.g. for things created before the channel
+     * was introduced.
+     */
+    public void addMissingChannel(String channelId, ChannelTypeUID channelTypeUID) {
+        ThingHandlerCallback callback = getCallback();
+        ChannelUID channelUID = new ChannelUID(getThing().getUID(), channelId);
+        if (callback == null || getThing().getChannel(channelUID) != null) {
+            return;
+        }
+        updateThing(editThing().withChannel(callback.createChannelBuilder(channelUID, channelTypeUID).build()).build());
+    }
+
+    public boolean isChannelLinked(String channelId) {
+        return isLinked(channelId);
+    }
+
+    public void setThingProperty(String name, String value) {
+        updateProperty(name, value);
+    }
+
+    public @Nullable ScheduledFuture<?> scheduleTask(Runnable task, long delayMs) {
+        try {
+            return threadPool.schedule(task, delayMs, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException e) {
+            // the handler is being disposed
+            return null;
+        }
+    }
+
+    private boolean useReolinkApiPtz(String channelId) {
+        // NVRs and hubs may advertise an ONVIF PTZ service that does not work for the connected cameras,
+        // so the Reolink API is preferred whenever GetAbility reports PTZ for this channel.
+        return REOLINK_THING.equals(thing.getThingTypeUID().getId()) && ReolinkPtz.isPtzChannel(channelId)
+                && reolinkPtz.isSupported();
     }
 
     public void removeChannels(List<org.openhab.core.thing.Channel> removeChannels) {
@@ -1124,6 +1232,15 @@ public class IpCameraHandler extends BaseThingHandler {
 
     @Override
     public void handleCommand(ChannelUID channelUID, Command command) {
+        if (useReolinkApiPtz(channelUID.getId())) {
+            reolinkPtz.handleCommand(channelUID, command);
+            return;
+        }
+        if (REOLINK_THING.equals(thing.getThingTypeUID().getId())
+                && ReolinkStatus.isStatusChannel(channelUID.getId())) {
+            reolinkStatus.handleCommand(channelUID.getId(), command);
+            return;
+        }
         if (command instanceof RefreshType) {
             switch (channelUID.getId()) {
                 case CHANNEL_PAN:
@@ -1441,6 +1558,10 @@ public class IpCameraHandler extends BaseThingHandler {
      */
 
     void pollingCameraConnection() {
+        CameraServlet localServlet = servlet;
+        if (localServlet != null) {
+            localServlet.refreshCameraAddresses();
+        }
         keepMjpegRunning();
         if (thing.getThingTypeUID().getId().equals(GENERIC_THING)
                 || thing.getThingTypeUID().getId().equals(DOORBIRD_THING)) {
@@ -1469,23 +1590,21 @@ public class IpCameraHandler extends BaseThingHandler {
         } else if (!rtspUri.isEmpty()) {
             snapshotIsFfmpeg();
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
                     "Camera failed to report a valid Snaphot and/or RTSP URL. Check user/pass is correct, or use the advanced configs to manually provide a URL.");
         }
     }
 
     public void cameraConfigError(String reason) {
         // won't try to reconnect again due to a config error being the cause.
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, reason);
+        updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, reason);
         dispose();
     }
 
     public void cameraCommunicationError(String reason) {
         // will try to reconnect again as camera may be rebooting.
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, reason);
-        if (isOnline.get()) { // if already offline dont try reconnecting in 6 seconds, we want 30sec wait.
-            resetAndRetryConnecting();
-        }
+        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, reason);
+        resetAndRetryConnecting();
     }
 
     private boolean streamIsStopped(String url) {
@@ -1620,6 +1739,7 @@ public class IpCameraHandler extends BaseThingHandler {
                 } else {
                     onvifCamera.checkAndRenewEventSubscription();
                 }
+                reolinkStatus.onPollCycle();
                 break;
             case DAHUA_THING:
                 // Check for alarms, channel for NVRs appears not to work at filtering.
@@ -1667,6 +1787,7 @@ public class IpCameraHandler extends BaseThingHandler {
 
     @Override
     public void initialize() {
+        disposing = false;
         cameraConfig = getConfigAs(CameraConfig.class);
         threadPool = Executors.newScheduledThreadPool(2);
         mainEventLoopGroup = new NioEventLoopGroup(3);
@@ -1819,12 +1940,17 @@ public class IpCameraHandler extends BaseThingHandler {
     }
 
     // What the camera needs to re-connect if the initialize() is not called.
-    private void resetAndRetryConnecting() {
+    private synchronized void resetAndRetryConnecting() {
+        if (disposing || !isOnline.get()) {
+            return;
+        }
         offline();
-        tryConnecting();
+        if (!disposing) {
+            tryConnecting();
+        }
     }
 
-    private void offline() {
+    private synchronized void offline() {
         isOnline.set(false);
         snapshotPolling = false;
         Future<?> localFuture = pollCameraJob;
@@ -1849,32 +1975,32 @@ public class IpCameraHandler extends BaseThingHandler {
         }
         Ffmpeg localFfmpeg = ffmpegHLS;
         if (localFfmpeg != null) {
-            localFfmpeg.stopConverting();
+            localFfmpeg.dispose();
             ffmpegHLS = null;
         }
         localFfmpeg = ffmpegRecord;
         if (localFfmpeg != null) {
-            localFfmpeg.stopConverting();
+            localFfmpeg.dispose();
             ffmpegRecord = null;
         }
         localFfmpeg = ffmpegGIF;
         if (localFfmpeg != null) {
-            localFfmpeg.stopConverting();
+            localFfmpeg.dispose();
             ffmpegGIF = null;
         }
         localFfmpeg = ffmpegRtspHelper;
         if (localFfmpeg != null) {
-            localFfmpeg.stopConverting();
+            localFfmpeg.dispose();
             ffmpegRtspHelper = null;
         }
         localFfmpeg = ffmpegMjpeg;
         if (localFfmpeg != null) {
-            localFfmpeg.stopConverting();
+            localFfmpeg.dispose();
             ffmpegMjpeg = null;
         }
         localFfmpeg = ffmpegSnapshot;
         if (localFfmpeg != null) {
-            localFfmpeg.stopConverting();
+            localFfmpeg.dispose();
             ffmpegSnapshot = null;
         }
         if (!thing.getThingTypeUID().getId().equals(GENERIC_THING)) { // generic cameras do not have ONVIF support
@@ -1885,6 +2011,15 @@ public class IpCameraHandler extends BaseThingHandler {
 
     @Override
     public void dispose() {
+        disposing = true;
+        // first, a movement is stopped with the token that is released below
+        reolinkPtz.dispose();
+        if (REOLINK_THING.equals(thing.getThingTypeUID().getId()) && cameraConfig.useToken) {
+            // best effort, the request is sent before the event loop shuts down gracefully
+            logoutReolinkToken(reolinkAuth);
+            reolinkAuth = "&token=null";
+        }
+        reolinkStatus.dispose();
         offline();
         CameraServlet localServlet = servlet;
         if (localServlet != null) {

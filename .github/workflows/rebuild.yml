@@ -31,7 +31,7 @@ on:
 # - checks:write to allow setting build status
 permissions:
   actions: write
-  checks: write
+  checks: read
   pull-requests: write
 env:
   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -41,7 +41,7 @@ env:
 
 jobs:
   rebuild:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
     - name: Info
       env:
@@ -50,16 +50,9 @@ jobs:
         echo "$GITHUB"
 
     - name: Checkout
-      if: ${{ github.head_ref == '' && env.LABEL == 'rebuild' }}
-      uses: actions/checkout@v5
+      if: ${{ env.LABEL == 'rebuild' }}
+      uses: actions/checkout@v7
       with:
-        persist-credentials: false
-
-    - name: Checkout merge
-      if: ${{ github.head_ref != '' && env.LABEL == 'rebuild' }}
-      uses: actions/checkout@v5
-      with:
-        ref: refs/pull/${{github.event.pull_request.number}}/merge
         persist-credentials: false
 
     - name: List Jobs

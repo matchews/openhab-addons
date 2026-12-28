@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -46,14 +46,11 @@ public class PresenceChannelHelper extends CameraChannelHelper {
                 case CHANNEL_FLOODLIGHT:
                     return toStringType(presence.getFloodlight());
                 case CHANNEL_SIREN:
-                    switch (presence.getSirenStatus()) {
-                        case NO_SOUND:
-                            return OnOffType.OFF;
-                        case SOUND:
-                            return OnOffType.ON;
-                        case UNKNOWN:
-                            return UnDefType.NULL;
-                    }
+                    return switch (presence.getSirenStatus()) {
+                        case NO_SOUND -> OnOffType.OFF;
+                        case SOUND -> OnOffType.ON;
+                        default -> UnDefType.NULL;
+                    };
             }
         }
         return super.internalGetProperty(channelId, naThing, config);

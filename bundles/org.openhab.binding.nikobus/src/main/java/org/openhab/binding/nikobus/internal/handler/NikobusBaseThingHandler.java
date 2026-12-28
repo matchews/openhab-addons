@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -38,7 +38,7 @@ abstract class NikobusBaseThingHandler extends BaseThingHandler {
     public void initialize() {
         address = (String) getConfig().get(NikobusBindingConstants.CONFIG_ADDRESS);
         if (address == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR, "Address must be set!");
+            updateStatus(ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR, "Address must be set!");
             return;
         }
 

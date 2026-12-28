@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -29,7 +29,7 @@ import com.google.gson.JsonSyntaxException;
  * @author Nick Waterton - Updated to handle >2020 TV's
  */
 @NonNullByDefault
-class WebSocketV2 extends WebSocketBase {
+public class WebSocketV2 extends WebSocketBase {
     private final Logger logger = LoggerFactory.getLogger(WebSocketV2.class);
 
     private String host = "";
@@ -158,7 +158,7 @@ class WebSocketV2 extends WebSocketBase {
 
             switch (jsonMsg.getEvent()) {
                 case "ms.channel.connect":
-                    logger.debug("{}: V2 channel connected. Token = {}", host, jsonMsg.data.token);
+                    logger.debug("{}: V2 channel connected", host);
 
                     // update is requested from ed.installedApp.get event: small risk that this websocket is not
                     // yet connected

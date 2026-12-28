@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -42,6 +42,7 @@ import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.ThingTypeUID;
 import org.openhab.core.types.Command;
 import org.openhab.core.types.RefreshType;
+import org.openhab.core.util.ColorUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -133,17 +134,19 @@ public class ColorThingHandler extends DmxThingHandler {
                     }
                 } else if (command instanceof HSBType hsbCommand) {
                     logger.trace("adding color fade to channels in thing {}", this.thing.getUID());
-                    targetValueSet.addValue(hsbCommand.getRed());
-                    targetValueSet.addValue(hsbCommand.getGreen());
-                    targetValueSet.addValue(hsbCommand.getBlue());
+                    PercentType[] hsbRgb = ColorUtil.hsbToRgbPercent(hsbCommand);
+                    targetValueSet.addValue(hsbRgb[0]);
+                    targetValueSet.addValue(hsbRgb[1]);
+                    targetValueSet.addValue(hsbRgb[2]);
                 } else if ((command instanceof PercentType) || (command instanceof DecimalType)) {
                     logger.trace("adding brightness fade to channels in thing {}", this.thing.getUID());
                     PercentType brightness = (command instanceof PercentType percentCommand) ? percentCommand
                             : Util.toPercentValue(((DecimalType) command).intValue());
                     HSBType targetColor = new HSBType(currentColor.getHue(), currentColor.getSaturation(), brightness);
-                    targetValueSet.addValue(targetColor.getRed());
-                    targetValueSet.addValue(targetColor.getGreen());
-                    targetValueSet.addValue(targetColor.getBlue());
+                    PercentType[] targetRgb = ColorUtil.hsbToRgbPercent(targetColor);
+                    targetValueSet.addValue(targetRgb[0]);
+                    targetValueSet.addValue(targetRgb[1]);
+                    targetValueSet.addValue(targetRgb[2]);
                 } else if (command instanceof IncreaseDecreaseType increaseDecreaseCommand) {
                     if (isDimming && increaseDecreaseCommand.equals(IncreaseDecreaseType.INCREASE)) {
                         logger.trace("stopping fade in thing {}", this.thing.getUID());
@@ -160,9 +163,10 @@ public class ColorThingHandler extends DmxThingHandler {
                             targetColor = new HSBType(currentColor.getHue(), currentColor.getSaturation(),
                                     PercentType.ZERO);
                         }
-                        targetValueSet.addValue(targetColor.getRed());
-                        targetValueSet.addValue(targetColor.getGreen());
-                        targetValueSet.addValue(targetColor.getBlue());
+                        PercentType[] dimRgb = ColorUtil.hsbToRgbPercent(targetColor);
+                        targetValueSet.addValue(dimRgb[0]);
+                        targetValueSet.addValue(dimRgb[1]);
+                        targetValueSet.addValue(dimRgb[2]);
                         targetValueSet.setFadeTime(dimTime);
                         isDimming = true;
                     }
@@ -197,13 +201,12 @@ public class ColorThingHandler extends DmxThingHandler {
         Bridge bridge = getBridge();
         DmxBridgeHandler bridgeHandler;
         if (bridge == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "no bridge assigned");
-            dmxHandlerStatus = ThingStatusDetail.CONFIGURATION_ERROR;
+            logger.debug("Bridge unavailable while initializing Thing: {}", thing.getUID());
             return;
         } else {
             bridgeHandler = (DmxBridgeHandler) bridge.getHandler();
             if (bridgeHandler == null) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "no bridge handler available");
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "no bridge handler available");
                 dmxHandlerStatus = ThingStatusDetail.CONFIGURATION_ERROR;
                 return;
             }
@@ -211,8 +214,7 @@ public class ColorThingHandler extends DmxThingHandler {
 
         ColorThingHandlerConfiguration configuration = getConfig().as(ColorThingHandlerConfiguration.class);
         if (configuration.dmxid.isEmpty()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "DMX channel configuration missing");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "DMX channel configuration missing");
             dmxHandlerStatus = ThingStatusDetail.CONFIGURATION_ERROR;
             return;
         }
@@ -224,7 +226,7 @@ public class ColorThingHandler extends DmxThingHandler {
                 channels.add(bridgeHandler.getDmxChannel(channel, this.thing));
             }
         } catch (IllegalArgumentException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, e.getMessage());
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, e.getMessage());
             dmxHandlerStatus = ThingStatusDetail.CONFIGURATION_ERROR;
             return;
         }
@@ -245,7 +247,7 @@ public class ColorThingHandler extends DmxThingHandler {
             this.turnOnValue = turnOnValue;
             logger.trace("set turnonvalue to {} in {}", turnOnValue, this.thing.getUID());
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "turn-on value malformed");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "turn-on value malformed");
             dmxHandlerStatus = ThingStatusDetail.CONFIGURATION_ERROR;
             return;
         }
@@ -259,7 +261,7 @@ public class ColorThingHandler extends DmxThingHandler {
             this.turnOffValue = turnOffValue;
             logger.trace("set turnoffvalue to {} in {}", turnOffValue, this.thing.getUID());
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "turn-off value malformed");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "turn-off value malformed");
             dmxHandlerStatus = ThingStatusDetail.CONFIGURATION_ERROR;
             return;
         }
@@ -278,7 +280,7 @@ public class ColorThingHandler extends DmxThingHandler {
             updateStatus(ThingStatus.ONLINE);
             dmxHandlerStatus = ThingStatusDetail.NONE;
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE);
+            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE);
         }
     }
 

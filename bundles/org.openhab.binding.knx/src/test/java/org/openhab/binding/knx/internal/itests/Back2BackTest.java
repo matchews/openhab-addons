@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -45,14 +45,14 @@ import org.openhab.core.util.HexUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import tuwien.auto.calimero.DataUnitBuilder;
-import tuwien.auto.calimero.GroupAddress;
-import tuwien.auto.calimero.KNXException;
-import tuwien.auto.calimero.datapoint.CommandDP;
-import tuwien.auto.calimero.datapoint.Datapoint;
-import tuwien.auto.calimero.dptxlator.TranslatorTypes;
-import tuwien.auto.calimero.process.ProcessCommunicator;
-import tuwien.auto.calimero.process.ProcessCommunicatorImpl;
+import io.calimero.DataUnitBuilder;
+import io.calimero.GroupAddress;
+import io.calimero.KNXException;
+import io.calimero.datapoint.CommandDP;
+import io.calimero.datapoint.Datapoint;
+import io.calimero.dptxlator.TranslatorTypes;
+import io.calimero.process.ProcessCommunicator;
+import io.calimero.process.ProcessCommunicatorImpl;
 
 /**
  * Integration test to check conversion from raw KNX frame data to OH data types and back.
@@ -877,19 +877,18 @@ public class Back2BackTest {
         int x = (int) (14.65 * 65535.0 / 100.0);
         int y = (int) (11.56 * 65535.0 / 100.0);
         // encoding is always xy and brightness (C+B, 0x03), do not test other combinations
-        helper("242.600", new byte[] { (byte) ((x >> 8) & 0xff), (byte) (x & 0xff), (byte) ((y >> 8) & 0xff),
-                (byte) (y & 0xff), (byte) 0x28, 0x3 }, new HSBType("220,90,50"), new byte[] { 0, 8, 0, 8, 0, 0 },
-                new byte[0]);
-        // TODO check brightness
+        helper("242.600",
+                new byte[] { (byte) ((x >> 8) & 0xff), (byte) (x & 0xff), (byte) ((y >> 8) & 0xff), (byte) (y & 0xff),
+                        (byte) 0x28, 0x3 },
+                new HSBType("219.961,85.629,15.7"), new byte[] { 0, 8, 0, 8, 0, 0 }, new byte[0]);
 
         // RGBW, only RGB part
-        helper("251.600", new byte[] { 0x26, 0x2b, 0x31, 0x00, 0x00, 0x0e }, new HSBType("207, 23, 19"),
-                new byte[] { 1, 1, 1, 0, 0, 0 }, new byte[0]);
+        helper("251.600", new byte[] { 0x26, 0x2b, 0x31, 0x00, 0x00, 0x0e }, new HSBType("212.726, 22.45, 19.216"));
         // RGBW, only RGB part
         helper("251.600", new byte[] { (byte) 0xff, (byte) 0xff, (byte) 0xff, 0x00, 0x00, 0x0e },
-                new HSBType("0, 0, 100"), new byte[] { 1, 1, 1, 0, 0, 0 }, new byte[0]);
+                new HSBType("0, 0, 100"));
         // RGBW, only W part
-        helper("251.600", new byte[] { 0x0, 0x0, 0x0, 0x1A, 0x00, 0x01 }, new PercentType("10.2"));
+        helper("251.600", new byte[] { 0x0, 0x0, 0x0, 0x1A, 0x00, 0x01 }, new PercentType("10"));
         // RGBW, all
         helper("251.60600", new byte[] { (byte) 0x0, (byte) 0x0, (byte) 0x0, (byte) 0xff, 0x00, 0x0f },
                 new HSBType("0, 0, 100"), new byte[] { 1, 1, 1, 2, 0, 0 }, new byte[0]);

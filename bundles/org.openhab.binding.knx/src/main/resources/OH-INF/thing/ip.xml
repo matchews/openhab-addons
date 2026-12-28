@@ -22,7 +22,7 @@
 				<options>
 					<option value="TUNNEL">Tunnel</option>
 					<option value="ROUTER">Router</option>
-					<option value="SECURETUNNEL">Secure tunnel (experimental, use advanced options to configure)</option>
+					<option value="SECURETUNNEL">Secure tunnel (use advanced options to configure)</option>
 					<option value="SECUREROUTER">Secure router (experimental, use advanced options to configure)</option>
 				</options>
 			</parameter>
@@ -128,6 +128,19 @@
 				<description>Tunnel device authentication for secure tunnel mode. Optional, can be read from
 					keyring file if
 					tunnelSourceAddr is configured.</description>
+				<advanced>true</advanced>
+			</parameter>
+			<parameter name="enableGroupActions" type="boolean">
+				<label>Enable Group Actions (Not Recommended)</label>
+				<description>WARNING: security risk, not recommended for daily use. Enables the rule actions writeGroup and
+					readGroup, which write to and read from ANY group address, not only those configured in channels. Thing actions
+					can
+					also be executed through the REST API by any client with user rights; with the default API security
+					settings this
+					includes clients in your network without any login. Enable only temporarily, e.g. for development
+					or commissioning,
+					and disable it again afterwards.</description>
+				<default>false</default>
 				<advanced>true</advanced>
 			</parameter>
 		</config-description>

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -21,7 +21,7 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.lgthinq.lgservices.model.FeatureDataType;
 import org.openhab.binding.lgthinq.lgservices.model.FeatureDefinition;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 /**
  * The WasherFeatureDefinition
@@ -48,13 +48,13 @@ public class WasherFeatureDefinition {
         JsonNode valuesMappingNode = featureNode.path("option");
         if (!valuesMappingNode.isMissingNode()) {
             Map<String, String> valuesMapping = new HashMap<>();
-            valuesMappingNode.fields().forEachRemaining(e -> {
+            valuesMappingNode.properties().forEach(e -> {
                 // collect values as:
                 //
                 // "option":{
                 // "0":"@WM_STATE_POWER_OFF_W",
                 // to "0" -> "@WM_STATE_POWER_OFF_W"
-                valuesMapping.put(e.getKey(), e.getValue().asText());
+                valuesMapping.put(e.getKey(), e.getValue().asString(""));
             });
             fd.setValuesMapping(valuesMapping);
         }

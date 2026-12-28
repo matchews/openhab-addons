@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,6 +12,8 @@
  */
 package org.openhab.binding.avmfritz.internal.hardware.callbacks;
 
+import static org.eclipse.jetty.http.HttpStatus.OK_200;
+
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
@@ -21,6 +23,11 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
  */
 @NonNullByDefault
 public interface FritzAhaCallback {
+
+    static boolean isValidResponse(int status, String response) {
+        return status == OK_200 && !response.isEmpty() && !".".equals(response);
+    }
+
     /**
      * Runs callback code after response completion.
      */

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -14,9 +14,9 @@ package org.openhab.binding.dirigera.internal.network;
 
 import static org.openhab.binding.dirigera.internal.Constants.WS_URL;
 
-import java.io.IOException;
 import java.net.URI;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
@@ -25,15 +25,16 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.eclipse.jetty.client.HttpClient;
+import org.eclipse.jetty.websocket.api.Callback;
 import org.eclipse.jetty.websocket.api.Session;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketClose;
-import org.eclipse.jetty.websocket.api.annotations.OnWebSocketConnect;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketError;
-import org.eclipse.jetty.websocket.api.annotations.OnWebSocketFrame;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketMessage;
+import org.eclipse.jetty.websocket.api.annotations.OnWebSocketOpen;
+import org.eclipse.jetty.websocket.api.annotations.OnWebSocketPong;
 import org.eclipse.jetty.websocket.api.annotations.WebSocket;
-import org.eclipse.jetty.websocket.api.extensions.Frame;
 import org.eclipse.jetty.websocket.client.ClientUpgradeRequest;
 import org.eclipse.jetty.websocket.client.WebSocketClient;
 import org.json.JSONObject;
@@ -64,8 +65,8 @@ public class Websocket {
     public static final String MODEL_UPDATE_TIME = "modelUpdateDuration";
     public static final String MODEL_UPDATE_LAST = "lastModelUpdate";
 
-    private Optional<WebSocketClient> websocketClient = Optional.empty();
-    private Optional<Session> session = Optional.empty();
+    private volatile @Nullable WebSocketClient websocketClient;
+    private volatile @Nullable Session session;
     private JSONObject statistics = new JSONObject();
     private HttpClient httpClient;
     private Gateway gateway;
@@ -74,6 +75,32 @@ public class Websocket {
     public Websocket(Gateway gateway, HttpClient httpClient) {
         this.gateway = gateway;
         this.httpClient = httpClient;
+    }
+
+    private void setWebsocketClient(@Nullable WebSocketClient client) {
+        this.websocketClient = client;
+    }
+
+    private Optional<WebSocketClient> websocketClient() {
+        WebSocketClient localWebsocketClient = websocketClient;
+        if (localWebsocketClient != null) {
+            return Optional.of(localWebsocketClient);
+        } else {
+            return Optional.empty();
+        }
+    }
+
+    private void setSession(@Nullable Session session) {
+        this.session = session;
+    }
+
+    private Optional<Session> session() {
+        Session localSession = session;
+        if (localSession != null) {
+            return Optional.of(localSession);
+        } else {
+            return Optional.empty();
+        }
     }
 
     public void initialize() {
@@ -95,24 +122,25 @@ public class Websocket {
         try {
             pingPongMap.clear();
             WebSocketClient client = new WebSocketClient(httpClient);
-            client.setMaxIdleTimeout(0);
+            client.setIdleTimeout(Duration.ZERO);
 
             ClientUpgradeRequest request = new ClientUpgradeRequest();
             request.setHeader("Authorization", "Bearer " + gateway.getToken());
 
             String websocketURL = String.format(WS_URL, gateway.getIpAddress());
             logger.trace("DIRIGERA WS start {}", websocketURL);
-            websocketClient = Optional.of(client);
+            setWebsocketClient(client);
             client.start();
             client.connect(this, new URI(websocketURL), request);
         } catch (Exception t) {
             // catch Exceptions of start stop and declare communication error
+            setWebsocketClient(null);
             logger.warn("DIRIGERA WS handling exception: {}", t.getMessage());
         }
     }
 
     public boolean isRunning() {
-        return websocketClient.isPresent() && session.isPresent() && session.get().isOpen();
+        return websocketClient().isPresent() && session().filter(session -> session.isOpen()).isPresent();
     }
 
     public void stop() {
@@ -121,10 +149,10 @@ public class Websocket {
     }
 
     private void internalStop() {
-        session.ifPresent(session -> {
+        session().ifPresent(session -> {
             session.close();
         });
-        websocketClient.ifPresent(client -> {
+        websocketClient().ifPresent(client -> {
             try {
                 client.stop();
                 client.destroy();
@@ -132,8 +160,8 @@ public class Websocket {
                 logger.warn("DIRIGERA WS exception stopping running client");
             }
         });
-        websocketClient = Optional.empty();
-        this.session = Optional.empty();
+        setWebsocketClient(null);
+        setSession(null);
     }
 
     public void dispose() {
@@ -142,14 +170,14 @@ public class Websocket {
     }
 
     public void ping() {
-        session.ifPresentOrElse((session) -> {
+        session().ifPresentOrElse((session) -> {
             try {
                 // build ping message
                 String pingId = UUID.randomUUID().toString();
                 pingPongMap.put(pingId, Instant.now());
-                session.getRemote().sendPing(ByteBuffer.wrap(pingId.getBytes()));
+                session.sendPing(ByteBuffer.wrap(pingId.getBytes(StandardCharsets.UTF_8)), Callback.NOOP);
                 increase(PINGS);
-            } catch (IOException e) {
+            } catch (Exception e) {
                 logger.warn("DIRIGERA WS ping failed with exception {}", e.getMessage());
             }
         }, () -> {
@@ -167,50 +195,31 @@ public class Websocket {
         gateway.websocketUpdate(message);
     }
 
-    @OnWebSocketFrame
-    public void onFrame(Frame frame) {
-        if (Frame.Type.PONG.equals(frame.getType())) {
-            ByteBuffer buffer = frame.getPayload();
-            byte[] bytes = new byte[frame.getPayloadLength()];
-            for (int i = 0; i < frame.getPayloadLength(); i++) {
-                bytes[i] = buffer.get(i);
-            }
-            String paylodString = new String(bytes);
-            Instant sent = pingPongMap.remove(paylodString);
-            if (sent != null) {
-                long durationMS = Duration.between(sent, Instant.now()).toMillis();
-                statistics.put(PING_LATENCY, durationMS);
-                statistics.put(PING_LAST, Instant.now());
-            } else {
-                logger.debug("DIRIGERA WS receiced pong without ping {}", paylodString);
-            }
-        } else if (Frame.Type.PING.equals(frame.getType())) {
-            session.ifPresentOrElse((session) -> {
-                logger.trace("DIRIGERA onPing ");
-                ByteBuffer buffer = frame.getPayload();
-                try {
-                    session.getRemote().sendPong(buffer);
-                } catch (IOException e) {
-                    logger.warn("DIRIGERA WS onPing answer exception {}", e.getMessage());
-                }
-            }, () -> {
-                logger.debug("DIRIGERA WS onPing answer cannot be initiated");
-            });
+    @OnWebSocketPong
+    public void onPong(ByteBuffer payload) {
+        String paylodString = StandardCharsets.UTF_8.decode(payload).toString();
+        Instant sent = pingPongMap.remove(paylodString);
+        if (sent != null) {
+            long durationMS = Duration.between(sent, Instant.now()).toMillis();
+            statistics.put(PING_LATENCY, durationMS);
+            statistics.put(PING_LAST, Instant.now());
+        } else {
+            logger.debug("DIRIGERA WS receiced pong without ping {}", paylodString);
         }
     }
 
-    @OnWebSocketConnect
+    @OnWebSocketOpen
     public void onConnect(Session session) {
         logger.debug("DIRIGERA WS onConnect");
-        this.session = Optional.of(session);
-        session.setIdleTimeout(-1);
+        setSession(session);
+        session.setIdleTimeout(Duration.ZERO);
         gateway.websocketConnected(true, "connected");
     }
 
     @OnWebSocketClose
-    public void onDisconnect(Session session, int statusCode, String reason) {
+    public void onDisconnect(int statusCode, String reason) {
         logger.debug("DIRIGERA WS onDisconnect Status {} Reason {}", statusCode, reason);
-        this.session = Optional.empty();
+        setSession(null);
         increase(DISCONNECTS);
         gateway.websocketConnected(false, reason);
     }
@@ -219,7 +228,7 @@ public class Websocket {
     public void onError(Throwable t) {
         String message = t.getMessage();
         logger.warn("DIRIGERA WS onError {}", message);
-        this.session = Optional.empty();
+        setSession(null);
         if (message == null) {
             message = "unknown";
         }

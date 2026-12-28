@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -99,6 +99,9 @@ public class AmazonEchoControlBindingConstants {
     public static final String CHANNEL_ACTIVE = "active";
     public static final String CHANNEL_PLAY_ON_DEVICE = "playOnDevice";
 
+    public static final String DEVICE_FAMILY_THIRD_PARTY_AVS_MEDIA_DISPLAY = "THIRD_PARTY_AVS_MEDIA_DISPLAY";
+    public static final String DEVICE_FAMILY_THIRD_PARTY_AVS_SONOS_BOOTLEG = "THIRD_PARTY_AVS_SONOS_BOOTLEG";
+
     // List of all Properties
     public static final String DEVICE_PROPERTY_SERIAL_NUMBER = "serialNumber";
     public static final String DEVICE_PROPERTY_FAMILY = "deviceFamily";
@@ -114,6 +117,9 @@ public class AmazonEchoControlBindingConstants {
     public static final String API_VERSION = "2.2.556530.0";
     public static final String DI_OS_VERSION = "16.6";
     public static final String DI_SDK_VERSION = "6.12.4";
+    public static final String DEFAULT_RETAIL_DOMAIN = "amazon.com";
+    // every login dialog starts here, before the account's own retail host is known
+    public static final String SIGN_IN_HOST = "www.amazon.com";
 
     public static final Map<String, String> DEVICE_TYPES = ResourceUtil
             .readProperties(AmazonEchoControlBindingConstants.class, "device_type.properties");

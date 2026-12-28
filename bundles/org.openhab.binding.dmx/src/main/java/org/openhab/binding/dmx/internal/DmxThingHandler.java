@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -61,10 +61,12 @@ public abstract class DmxThingHandler extends BaseThingHandler {
         if (ThingStatus.ONLINE.equals(bridgeStatusInfo.getStatus())
                 && ThingStatus.OFFLINE.equals(getThing().getStatusInfo().getStatus())
                 && ThingStatusDetail.BRIDGE_OFFLINE.equals(getThing().getStatusInfo().getStatusDetail())) {
-            if (ThingStatusDetail.NONE.equals(dmxHandlerStatus)) {
-                updateStatus(ThingStatus.ONLINE, ThingStatusDetail.NONE);
+            if (dmxHandlerStatus == ThingStatusDetail.HANDLER_CONFIGURATION_PENDING) {
+                updateStatus(ThingStatus.UNKNOWN);
+            } else if (ThingStatusDetail.NONE.equals(dmxHandlerStatus)) {
+                updateStatus(ThingStatus.ONLINE);
             } else {
-                updateStatus(ThingStatus.OFFLINE, dmxHandlerStatus);
+                updateStatus(dmxHandlerStatus);
             }
         }
     }

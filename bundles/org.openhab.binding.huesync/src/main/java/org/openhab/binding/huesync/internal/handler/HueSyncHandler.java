@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -15,6 +15,7 @@ package org.openhab.binding.huesync.internal.handler;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -64,7 +65,9 @@ import org.slf4j.LoggerFactory;
  * channels.
  *
  * @author Patrik Gfeller - Initial contribution
- * @author Patrik Gfeller - Issue #18376, Fix/improve log message and exception handling
+ * @author Patrik Gfeller - Issue #18376, Exception message is not resolved using language resource strings
+ * @author Patrik Gfeller - Issue #19079, Fix/improve log message and exception handling
+ * @author Holger Friedrich - Fix reconnect loop and connection leaks
  */
 @NonNullByDefault
 public class HueSyncHandler extends BaseThingHandler {
@@ -85,10 +88,10 @@ public class HueSyncHandler extends BaseThingHandler {
 
     /**
      * Exception handler implementation
-     * 
+     *
      * @author Patrik Gfeller - Initial contribution
      * @author Patrik Gfeller - Issue #18062, improve connection exception handling.
-     * @author Patrik Gfeller - Issue #18376, Fix/improve log message and exception handling
+     * @author Patrik Gfeller - Issue #18376, Exception message is not resolved using language resource strings
      */
     private class ExceptionHandler implements HueSyncExceptionHandler {
         private final HueSyncHandler handler;
@@ -99,6 +102,10 @@ public class HueSyncHandler extends BaseThingHandler {
 
         @Override
         public void handle(Exception exception) {
+            if (disposed) {
+                return;
+            }
+
             ThingStatusDetail detail = ThingStatusDetail.COMMUNICATION_ERROR;
             String description = exception.getLocalizedMessage();
 
@@ -119,16 +126,22 @@ public class HueSyncHandler extends BaseThingHandler {
             ThingStatusInfo statusInfo = new ThingStatusInfo(ThingStatus.OFFLINE, detail, description);
             this.handler.thing.setStatusInfo(statusInfo);
 
-            if (!(detail == ThingStatusDetail.CONFIGURATION_PENDING && tasks.containsKey(TASKS.REGISTER))) {
-                scheduler.execute(initializeHandler());
+            if (detail == ThingStatusDetail.AUTHORIZATION_PENDING && tasks.containsKey(TASKS.REGISTER)) {
+                return;
             }
+            // The connect task retries at its own interval; restarting it would retry without delay
+            if (isTaskActive(TASKS.CONNECT)) {
+                return;
+            }
+            scheduler.execute(initializeHandler());
         }
 
         private ThingStatusDetail getThingStatusDetail(HttpResponseException innerException) {
             ThingStatusDetail detail;
             switch (innerException.getResponse().getStatus()) {
                 case HttpStatus.BAD_REQUEST_400 -> {
-                    detail = ThingStatusDetail.CONFIGURATION_PENDING;
+                    detail = tasks.containsKey(TASKS.REGISTER) ? ThingStatusDetail.AUTHORIZATION_PENDING
+                            : ThingStatusDetail.CONFIGURATION_ERROR;
                 }
                 case HttpStatus.UNAUTHORIZED_401 -> {
                     detail = ThingStatusDetail.CONFIGURATION_ERROR;
@@ -148,8 +161,9 @@ public class HueSyncHandler extends BaseThingHandler {
 
     Map<String, @Nullable ScheduledFuture<?>> tasks = new HashMap<>();
 
-    private Optional<HueSyncDevice> deviceInfo = Optional.empty();
-    private Optional<HueSyncDeviceConnection> connection = Optional.empty();
+    private @Nullable HueSyncDevice deviceInfo = null;
+    private @Nullable HueSyncDeviceConnection connection = null;
+    private volatile boolean disposed = false;
 
     private final HttpClient httpClient;
 
@@ -173,18 +187,23 @@ public class HueSyncHandler extends BaseThingHandler {
     }
 
     private synchronized void startTasks() {
+        if (this.disposed) {
+            return;
+        }
+
+        var localConnection = this.connection;
         String taskId = TASKS.POLL;
 
-        if (this.connection.isEmpty()) {
+        if (localConnection == null) {
             taskId = TASKS.CONNECT;
-        } else if (!this.connection.get().isRegistered()) {
+        } else if (!localConnection.isRegistered()) {
             taskId = TASKS.REGISTER;
         }
 
         Runnable task = null;
 
-        long delay = TASKS.delays.get(taskId);
-        long interval = TASKS.intervals.get(taskId);
+        long delay = Objects.requireNonNull(TASKS.delays.get(taskId));
+        long interval = Objects.requireNonNull(TASKS.intervals.get(taskId));
 
         this.logger.trace("startTasks - [{}, delay: {}s, interval: {}s]", taskId, delay, interval);
 
@@ -200,14 +219,15 @@ public class HueSyncHandler extends BaseThingHandler {
 
                 interval = this.getHueSyncConfiguration().statusUpdateInterval;
 
-                task = new HueSyncUpdateTask(this.connection.get(), this.deviceInfo.get(),
-                        deviceStatus -> this.handleUpdate(deviceStatus), this.exceptionHandler);
+                task = new HueSyncUpdateTask(Objects.requireNonNull(this.connection, "connection"),
+                        Objects.requireNonNull(this.deviceInfo, "deviceInfo"), this::handleUpdate,
+                        this.exceptionHandler);
                 break;
             }
             case TASKS.REGISTER -> {
-                task = new HueSyncRegistrationTask(this.connection.get(), this.deviceInfo.get(),
-                        this.getHueSyncConfiguration(), registration -> this.handleRegistration(registration),
-                        this.exceptionHandler);
+                task = new HueSyncRegistrationTask(Objects.requireNonNull(this.connection, "connection"),
+                        Objects.requireNonNull(this.deviceInfo, "deviceInfo"), this.getHueSyncConfiguration(),
+                        registration -> this.handleRegistration(registration), this.exceptionHandler);
                 break;
             }
         }
@@ -233,12 +253,22 @@ public class HueSyncHandler extends BaseThingHandler {
         task.cancel(true);
     }
 
-    private void handleUpdate(@Nullable HueSyncUpdateTaskResult dto) {
-        var result = Optional.ofNullable(dto).orElseThrow();
+    private synchronized boolean isTaskActive(String taskId) {
+        var task = this.tasks.get(taskId);
+        return task != null && !task.isDone();
+    }
 
-        HueSyncDeviceDetailed deviceStatus = Optional.ofNullable(result.deviceStatus).orElseThrow();
-        HueSyncHdmi hdmiStatus = Optional.ofNullable(result.hdmiStatus).orElseThrow();
-        HueSyncExecution execution = Optional.ofNullable(result.execution).orElseThrow();
+    private void handleUpdate(HueSyncUpdateTaskResult dto) {
+        var deviceStatus = dto.deviceStatus;
+        var hdmiStatus = dto.hdmiStatus;
+        var execution = dto.execution;
+
+        if (deviceStatus == null || hdmiStatus == null || execution == null) {
+            logger.warn("HueSync update skipped for {}: deviceStatus={}, hdmiStatus={}, execution={}",
+                    this.thing.getUID(), deviceStatus, hdmiStatus, execution);
+            this.exceptionHandler.handle(new HueSyncConnectionException("Device returned incomplete update data"));
+            return;
+        }
 
         this.updateFirmwareInformation(deviceStatus);
         this.updateHdmiInformation(hdmiStatus);
@@ -270,7 +300,7 @@ public class HueSyncHandler extends BaseThingHandler {
                         : deviceStatus.firmwareVersion);
 
         setProperty(Thing.PROPERTY_FIRMWARE_VERSION, deviceStatus.firmwareVersion);
-        setProperty(HueSyncHandler.PROPERTY_API_VERSION, String.format("%d", deviceStatus.apiLevel));
+        setProperty(HueSyncHandler.PROPERTY_API_VERSION, String.valueOf(deviceStatus.apiLevel));
 
         this.updateState(HueSyncConstants.CHANNELS.DEVICE.INFORMATION.FIRMWARE, firmwareState);
         this.updateState(HueSyncConstants.CHANNELS.DEVICE.INFORMATION.FIRMWARE_AVAILABLE, firmwareAvailableState);
@@ -286,15 +316,21 @@ public class HueSyncHandler extends BaseThingHandler {
         this.updateState(HueSyncConstants.CHANNELS.COMMANDS.BRIGHTNESS, new DecimalType(executionStatus.brightness));
     }
 
-    private void handleConnection(HueSyncDeviceConnection connectionInstance) {
+    private synchronized void handleConnection(HueSyncDeviceConnection connectionInstance) {
+        if (this.disposed) {
+            connectionInstance.dispose();
+            return;
+        }
+
         try {
             var information = Optional.ofNullable(connectionInstance.getDeviceInfo());
 
-            this.deviceInfo = Optional.of(this.checkCompatibility(information));
-            this.connection = Optional.of(connectionInstance);
+            this.deviceInfo = this.checkCompatibility(information);
+            this.connection = connectionInstance;
 
             scheduler.execute(initializeHandler());
         } catch (Exception e) {
+            connectionInstance.dispose();
             this.exceptionHandler.handle(e);
         }
     }
@@ -302,10 +338,8 @@ public class HueSyncHandler extends BaseThingHandler {
     private void handleRegistration(HueSyncRegistration registration) {
         setProperty(HueSyncConstants.REGISTRATION_ID, registration.registrationId);
 
-        if ((this.getHueSyncConfiguration().apiAccessToken == null ? registration.accessToken != null
-                : !this.getHueSyncConfiguration().apiAccessToken.equals(registration.accessToken))
-                && (this.getHueSyncConfiguration().registrationId == null ? registration.registrationId != null
-                        : !this.getHueSyncConfiguration().registrationId.equals(registration.registrationId))) {
+        if ((!Objects.equals(this.getHueSyncConfiguration().apiAccessToken, registration.accessToken))
+                && (!Objects.equals(this.getHueSyncConfiguration().registrationId, registration.registrationId))) {
             Configuration configuration = this.editConfiguration();
 
             configuration.put(HueSyncConstants.REGISTRATION_ID, registration.registrationId);
@@ -332,18 +366,13 @@ public class HueSyncHandler extends BaseThingHandler {
     }
 
     private void setProperty(String key, @Nullable String value) {
-        if (value != null) {
-            Map<String, String> properties = this.editProperties();
-
-            if (properties.containsKey(key)) {
-                @Nullable
-                String currentValue = properties.get(key);
-                if (!(value.equals(currentValue))) {
-                    saveProperty(key, value, properties);
-                }
-            } else {
-                saveProperty(key, value, properties);
-            }
+        if (value == null) {
+            return;
+        }
+        Map<String, String> properties = this.editProperties();
+        String currentValue = properties.get(key);
+        if (!value.equals(currentValue)) {
+            saveProperty(key, value, properties);
         }
     }
 
@@ -361,10 +390,12 @@ public class HueSyncHandler extends BaseThingHandler {
 
     @Override
     public synchronized void initialize() {
+        this.disposed = false;
+
         try {
             scheduler.execute(initializeHandler());
         } catch (Exception e) {
-            this.logger.warn("{}", e.getMessage());
+            this.logger.warn("Unable to initialize HueSyncHandler for {}: {}", this.thing.getUID(), e.getMessage(), e);
         }
     }
 
@@ -377,7 +408,8 @@ public class HueSyncHandler extends BaseThingHandler {
 
     @Override
     public synchronized void handleCommand(ChannelUID channelUID, Command command) {
-        if (thing.getStatus() != ThingStatus.ONLINE || this.connection.isEmpty()) {
+        var localConnection = this.connection;
+        if (thing.getStatus() != ThingStatus.ONLINE || localConnection == null) {
             this.logger.warn("Device status: {} - Command {} for channel {} will be ignored",
                     thing.getStatus().toString(), command.toFullString(), channelUID.toString());
             return;
@@ -390,18 +422,22 @@ public class HueSyncHandler extends BaseThingHandler {
             return;
         }
 
-        this.connection.get().executeCommand(channel, command);
+        localConnection.executeCommand(channel, command);
     }
 
     @Override
     public synchronized void dispose() {
+        this.disposed = true;
         super.dispose();
 
         try {
             this.stopTasks();
-            this.connection.orElseThrow().dispose();
+            java.util.Optional.ofNullable(this.connection).ifPresent(HueSyncDeviceConnection::dispose);
+            // initialize() may be called again on this instance, e.g. after a configuration change
+            this.connection = null;
+            this.deviceInfo = null;
         } catch (Exception e) {
-            this.logger.warn("{}", e.getMessage());
+            this.logger.warn("Failed to dispose thing {} ({})", this.thing.getLabel(), this.thing.getUID(), e);
         } finally {
             this.logger.debug("Thing {} ({}) disposed.", this.thing.getLabel(), this.thing.getUID());
         }
@@ -409,11 +445,13 @@ public class HueSyncHandler extends BaseThingHandler {
 
     @Override
     public synchronized void handleRemoval() {
-        super.handleRemoval();
-
-        if (this.connection.isPresent()) {
-            this.connection.get().unregisterDevice();
+        // Unregister before reporting REMOVED, which leads to dispose() releasing the connection
+        var localConnection = this.connection;
+        if (localConnection != null) {
+            localConnection.unregisterDevice();
         }
+
+        super.handleRemoval();
     }
 
     // #endregion

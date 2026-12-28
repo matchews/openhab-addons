@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,6 +12,7 @@
  */
 package org.openhab.binding.matter.internal.actions;
 
+import java.util.List;
 import java.util.concurrent.ExecutionException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -73,9 +74,15 @@ public class MatterControllerActions implements ThingActions {
         ControllerHandler handler = this.handler;
         if (handler != null) {
             try {
-                handler.startScan(code).get();
+                List<String> warnings = handler.pairDevice(code).get();
+                if (!warnings.isEmpty()) {
+                    return translationService.getTranslation(
+                            MatterBindingConstants.THING_ACTION_RESULT_DEVICE_ADDED_WITH_WARNINGS,
+                            String.join(", ", warnings));
+                }
                 return translationService.getTranslation(MatterBindingConstants.THING_ACTION_RESULT_DEVICE_ADDED);
             } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 return handler.getTranslation(MatterBindingConstants.THING_ACTION_RESULT_PAIRING_FAILED,
                         e.getLocalizedMessage());
             } catch (ExecutionException e) {
@@ -104,7 +111,12 @@ public class MatterControllerActions implements ThingActions {
             if (client != null) {
                 try {
                     return client.getAllDataForAllNodes().get();
-                } catch (InterruptedException | ExecutionException e) {
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return handler.getTranslation(
+                            MatterBindingConstants.THING_ACTION_LABEL_CONTROLLER_GET_DEBUG_NODE_DATA_FAILED,
+                            e.getLocalizedMessage());
+                } catch (ExecutionException e) {
                     return handler.getTranslation(
                             MatterBindingConstants.THING_ACTION_LABEL_CONTROLLER_GET_DEBUG_NODE_DATA_FAILED,
                             e.getLocalizedMessage());

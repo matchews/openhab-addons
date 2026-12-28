@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,6 +12,7 @@
  */
 package org.openhab.binding.netatmo.internal.handler.capability;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -49,9 +50,8 @@ import org.slf4j.LoggerFactory;
  *
  */
 @NonNullByDefault
-class SecurityCapability extends RestCapability<SecurityApi> {
-    private static final ZonedDateTime ZDT_REFERENCE = ZonedDateTime.ofInstant(Instant.ofEpochMilli(0),
-            ZoneId.systemDefault());
+class SecurityCapability extends CacheCapability<SecurityApi> {
+    private static final ZonedDateTime ZDT_REFERENCE = Instant.ofEpochMilli(0).atZone(ZoneId.systemDefault());
 
     private final Logger logger = LoggerFactory.getLogger(SecurityCapability.class);
     private final Map<String, HomeEvent> eventBuffer = new HashMap<>();
@@ -62,7 +62,7 @@ class SecurityCapability extends RestCapability<SecurityApi> {
     private String securityId = "";
 
     SecurityCapability(CommonInterface handler) {
-        super(handler, SecurityApi.class);
+        super(handler, Duration.ofSeconds(2), SecurityApi.class);
     }
 
     @Override
@@ -72,8 +72,25 @@ class SecurityCapability extends RestCapability<SecurityApi> {
     }
 
     @Override
-    protected void updateHomeData(HomeData homeData) {
-        if (homeData instanceof HomeData.Security securityData) {
+    protected void internalSetNewData(Object newData) {
+        super.internalSetNewData(newData);
+        if (newData instanceof HomeEvent homeEvent) {
+            addEventIfKnownObject(homeEvent, homeEvent.getPersonId());
+            addEventIfKnownObject(homeEvent, homeEvent.getCameraId());
+        } else if (newData instanceof HomeStatus securityStatus) {
+            NAObjectMap<HomeStatusPerson> persons = securityStatus.getPersons();
+            NAObjectMap<HomeStatusModule> modules = securityStatus.getModules();
+            handler.getActiveChildren(FeatureArea.SECURITY).forEach(childHandler -> {
+                String childId = childHandler.getId();
+                persons.getOpt(childId).ifPresentOrElse(personData -> childHandler.setNewData(personData), () -> {
+                    modules.getOpt(childId).ifPresent(childData -> {
+                        childHandler.setNewData(childData);
+                        modules.values().stream().filter(module -> childId.equals(module.getBridge()))
+                                .forEach(bridgedModule -> childHandler.setNewData(bridgedModule));
+                    });
+                });
+            });
+        } else if (newData instanceof HomeData homeData && homeData instanceof HomeData.Security securityData) {
             persons = securityData.getPersons();
             modules = homeData.getModules();
             handler.getActiveChildren(FeatureArea.SECURITY).forEach(childHandler -> {
@@ -89,28 +106,6 @@ class SecurityCapability extends RestCapability<SecurityApi> {
         }
     }
 
-    @Override
-    protected void updateHomeStatus(HomeStatus securityStatus) {
-        NAObjectMap<HomeStatusPerson> persons = securityStatus.getPersons();
-        NAObjectMap<HomeStatusModule> modules = securityStatus.getModules();
-        handler.getActiveChildren(FeatureArea.SECURITY).forEach(childHandler -> {
-            String childId = childHandler.getId();
-            persons.getOpt(childId).ifPresentOrElse(personData -> childHandler.setNewData(personData), () -> {
-                modules.getOpt(childId).ifPresent(childData -> {
-                    childHandler.setNewData(childData);
-                    modules.values().stream().filter(module -> childId.equals(module.getBridge()))
-                            .forEach(bridgedModule -> childHandler.setNewData(bridgedModule));
-                });
-            });
-        });
-    }
-
-    @Override
-    protected void updateHomeEvent(HomeEvent homeEvent) {
-        addEventIfKnownObject(homeEvent, homeEvent.getPersonId());
-        addEventIfKnownObject(homeEvent, homeEvent.getCameraId());
-    }
-
     private void addEventIfKnownObject(HomeEvent homeEvent, @Nullable String objectId) {
         if (objectId == null) {
             return;
@@ -120,7 +115,7 @@ class SecurityCapability extends RestCapability<SecurityApi> {
     }
 
     @Override
-    protected List<NAObject> updateReadings(SecurityApi api) {
+    protected List<NAObject> getFreshData(SecurityApi api) {
         List<NAObject> result = new ArrayList<>();
         try {
             api.getHomeEvents(securityId, freshestEventTime).stream().forEach(event -> {

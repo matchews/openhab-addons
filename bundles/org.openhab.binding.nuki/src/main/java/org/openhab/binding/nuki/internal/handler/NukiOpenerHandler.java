@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -58,6 +58,12 @@ public class NukiOpenerHandler extends AbstractNukiDeviceHandler<NukiDeviceConfi
     }
 
     @Override
+    protected void resetState() {
+        updateState(NukiBindingConstants.CHANNEL_OPENER_STATE, NukiBindingConstants.OPENER_STATES_UNDEFINED,
+                DecimalType::new);
+    }
+
+    @Override
     protected int getDeviceType() {
         return NukiBindingConstants.DEVICE_OPENER;
     }
@@ -71,7 +77,7 @@ public class NukiOpenerHandler extends AbstractNukiDeviceHandler<NukiDeviceConfi
                     if (action != null) {
                         return withHttpClient(client -> {
                             BridgeLockActionResponse response = client.getOpenerAction(configuration.nukiId, action);
-                            return handleResponse(response, channelUID.getAsString(), command.toString());
+                            return handleResponse(client, response, channelUID.getAsString(), command.toString());
                         }, false);
                     }
                 }

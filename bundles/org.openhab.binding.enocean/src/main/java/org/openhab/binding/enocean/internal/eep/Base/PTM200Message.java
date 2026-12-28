@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -19,11 +19,19 @@ import java.util.function.Function;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.enocean.internal.config.EnOceanChannelContactConfig;
+import org.openhab.binding.enocean.internal.config.EnOceanChannelRollershutterConfig;
+import org.openhab.binding.enocean.internal.config.EnOceanChannelRollershutterConfig.ConfigMode;
 import org.openhab.binding.enocean.internal.messages.ERP1Message;
+import org.openhab.binding.enocean.internal.statemachine.BlindAction;
+import org.openhab.binding.enocean.internal.statemachine.BlindState;
+import org.openhab.binding.enocean.internal.statemachine.STMStateMachine;
 import org.openhab.core.config.core.Configuration;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.OpenClosedType;
 import org.openhab.core.library.types.PercentType;
+import org.openhab.core.library.types.StopMoveType;
+import org.openhab.core.thing.ChannelUID;
+import org.openhab.core.thing.Thing;
 import org.openhab.core.types.Command;
 import org.openhab.core.types.State;
 import org.openhab.core.types.UnDefType;
@@ -31,6 +39,7 @@ import org.openhab.core.types.UnDefType;
 /**
  *
  * @author Daniel Weber - Initial contribution
+ * @author Sven Schad - added state machine for blinds/rollershutter, see A5_3F_7F_EltakoFSB.class
  */
 @NonNullByDefault
 public class PTM200Message extends _RPSMessage {
@@ -39,6 +48,9 @@ public class PTM200Message extends _RPSMessage {
     static final byte SWITCH_OFF = 0x50;
     static final byte UP = 0x70;
     static final byte DOWN = 0x50;
+    // sent by the FSB14 when its relay starts, independent of who triggered the movement
+    static final byte START_UP = 0x01;
+    static final byte START_DOWN = 0x02;
     static final byte OPEN = (byte) 0xE0;
     static final byte CLOSED = (byte) 0xF0;
 
@@ -50,18 +62,104 @@ public class PTM200Message extends _RPSMessage {
     }
 
     @Override
-    protected void convertFromCommandImpl(String channelId, String channelTypeId, Command command,
-            Function<String, State> getCurrentStateFunc, @Nullable Configuration config) {
+    protected void convertFromCommandImpl(Thing thing, ChannelUID channelUID, Command command,
+            Function<String, State> getCurrentStateFunc, @Nullable STMStateMachine<?, ?> stm) {
     }
 
+    private void updateEndAngle(STMStateMachine<BlindAction, BlindState> stm, Configuration config, PercentType angle) {
+        if (config.as(EnOceanChannelRollershutterConfig.class).getConfigMode() == ConfigMode.BLINDS
+                && !(CHANNEL_ROLLERSHUTTER.equals(stm.getStoredChannel())
+                        && stm.getStoredCommand() instanceof PercentType)) {
+            stm.updateChannel(CHANNEL_DIMMER, angle);
+        }
+    }
+
+    // TODO: Architectural improvement - Feedback processing should be in Handler
+    // This EEP processes feedback and updates state machine that was initiated by A5_3F_7F_EltakoFSB.
+    // This creates coupling between send and receive EEP classes. Ideally, the Handler should
+    // coordinate state machine updates based on both sent commands and received feedback.
     @Override
     protected State convertToStateImpl(String channelId, String channelTypeId,
-            Function<String, @Nullable State> getCurrentStateFunc, Configuration config) {
+            Function<String, @Nullable State> getCurrentStateFunc, Configuration config,
+            @Nullable STMStateMachine<?, ?> stm) {
         switch (channelId) {
             case CHANNEL_GENERAL_SWITCHING:
                 return OnOffType.from(bytes[0] == SWITCH_ON);
             case CHANNEL_ROLLERSHUTTER:
-                return bytes[0] == UP ? PercentType.ZERO : (bytes[0] == DOWN ? PercentType.HUNDRED : UnDefType.UNDEF);
+                switch (bytes[0]) {
+                    case UP:
+                        if (stm != null) {
+                            @SuppressWarnings("unchecked")
+                            STMStateMachine<BlindAction, BlindState> blindStm = (STMStateMachine<BlindAction, BlindState>) stm;
+                            switch (blindStm.getState()) {
+                                case INVALID:
+                                    // command is coming from elsewhere (e.g. local switch) and not from stm
+                                    // can be used for pushing stm into calibrated state
+                                    blindStm.storeCommand(CHANNEL_ROLLERSHUTTER, StopMoveType.MOVE);
+                                    blindStm.apply(BlindAction.CALIBRATION_REQUEST_UP);
+                                    updateEndAngle(blindStm, config, PercentType.ZERO);
+                                    break;
+                                case MOVEMENT_CALIBRATION_UP:
+                                    updateEndAngle(blindStm, config, PercentType.ZERO);
+                                    break;
+                                case MOVEMENT_POSITION_UP:
+                                    // StopMoveType.MOVE is used as command for adjustment of slats
+                                    blindStm.storeCommand(CHANNEL_ROLLERSHUTTER, StopMoveType.MOVE);
+                                    break;
+                                case MOVEMENT_MANUAL_UP:
+                                    blindStm.apply(BlindAction.MANUAL_DONE);
+                                    updateEndAngle(blindStm, config, PercentType.ZERO);
+                                    break;
+                                default:
+                                    break;
+                            }
+                            blindStm.apply(BlindAction.CALIBRATION_DONE);
+                            blindStm.apply(BlindAction.POSITION_DONE);
+                        }
+                        return PercentType.ZERO;
+                    case DOWN:
+                        if (stm != null) {
+                            @SuppressWarnings("unchecked")
+                            STMStateMachine<BlindAction, BlindState> blindStm = (STMStateMachine<BlindAction, BlindState>) stm;
+                            switch (blindStm.getState()) {
+                                case INVALID:
+                                    // command is coming from elsewhere (e.g. local switch) and not from stm
+                                    // can be used for pushing stm into calibrated state
+                                    blindStm.storeCommand(CHANNEL_ROLLERSHUTTER, StopMoveType.MOVE);
+                                    blindStm.apply(BlindAction.CALIBRATION_REQUEST_DOWN);
+                                    updateEndAngle(blindStm, config, PercentType.HUNDRED);
+                                    break;
+                                case MOVEMENT_CALIBRATION_DOWN:
+                                    updateEndAngle(blindStm, config, PercentType.HUNDRED);
+                                    break;
+                                case MOVEMENT_POSITION_DOWN:
+                                    // StopMoveType.MOVE is used as command for adjustment of slats
+                                    blindStm.storeCommand(CHANNEL_ROLLERSHUTTER, StopMoveType.MOVE);
+                                    break;
+                                case MOVEMENT_MANUAL_DOWN:
+                                    blindStm.apply(BlindAction.MANUAL_DONE);
+                                    updateEndAngle(blindStm, config, PercentType.HUNDRED);
+                                    break;
+                                default:
+                                    break;
+                            }
+                            blindStm.apply(BlindAction.CALIBRATION_DONE);
+                            blindStm.apply(BlindAction.POSITION_DONE);
+                        }
+                        return PercentType.HUNDRED;
+                    case START_UP:
+                    case START_DOWN:
+                        if (stm != null) {
+                            @SuppressWarnings("unchecked")
+                            STMStateMachine<BlindAction, BlindState> blindStm = (STMStateMachine<BlindAction, BlindState>) stm;
+                            blindStm.apply(
+                                    bytes[0] == START_UP ? BlindAction.MANUAL_START_UP : BlindAction.MANUAL_START_DOWN);
+                        }
+                        return UnDefType.UNDEF;
+                    default:
+                        return UnDefType.UNDEF;
+                }
+
             case CHANNEL_CONTACT:
                 EnOceanChannelContactConfig c = config.as(EnOceanChannelContactConfig.class);
                 if (c.inverted) {

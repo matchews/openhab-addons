@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -17,6 +17,7 @@ import static org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.*;
 import static org.openhab.binding.shelly.internal.util.ShellyUtils.*;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -24,7 +25,8 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.shelly.internal.api1.Shelly1CoapJSonDTO.CoIotDescrBlk;
 import org.openhab.binding.shelly.internal.api1.Shelly1CoapJSonDTO.CoIotDescrSen;
 import org.openhab.binding.shelly.internal.api1.Shelly1CoapJSonDTO.CoIotSensor;
-import org.openhab.binding.shelly.internal.handler.ShellyColorUtils;
+import org.openhab.binding.shelly.internal.handler.LightModelAccessor;
+import org.openhab.binding.shelly.internal.handler.ShellyLightModel;
 import org.openhab.binding.shelly.internal.handler.ShellyThingInterface;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.unit.ImperialUnits;
@@ -65,13 +67,12 @@ public class Shelly1CoIoTVersion1 extends Shelly1CoIoTProtocol implements Shelly
      * @param serial
      * @param s
      * @param updates
-     * @param col
      */
     @Override
     public boolean handleStatusUpdate(List<CoIotSensor> sensorUpdates, CoIotDescrSen sen, int serial, CoIotSensor s,
-            Map<String, State> updates, ShellyColorUtils col) {
+            Map<String, State> updates, LightModelAccessor.@Nullable LightModels lightModels) {
         // first check the base implementation
-        if (super.handleStatusUpdate(sensorUpdates, sen, s, updates, col)) {
+        if (super.handleStatusUpdate(sensorUpdates, sen, s, updates, lightModels)) {
             // process by the base class
             return true;
         }
@@ -80,10 +81,10 @@ public class Shelly1CoIoTVersion1 extends Shelly1CoIoTProtocol implements Shelly
         Integer rIndex = Integer.parseInt(sen.links) + 1;
         String rGroup = getProfile().numRelays <= 1 ? CHANNEL_GROUP_RELAY_CONTROL
                 : CHANNEL_GROUP_RELAY_CONTROL + rIndex;
-        switch (sen.type.toLowerCase()) {
+        switch (sen.type.toLowerCase(Locale.ROOT)) {
             case "t": // Temperature +
                 Double value = getDouble(s.value);
-                switch (sen.desc.toLowerCase()) {
+                switch (sen.desc.toLowerCase(Locale.ROOT)) {
                     case "temperature": // Sensor Temp
                         if (getString(getProfile().settings.temperatureUnits)
                                 .equalsIgnoreCase(SHELLY_TEMP_FAHRENHEIT)) {
@@ -115,7 +116,7 @@ public class Shelly1CoIoTVersion1 extends Shelly1CoIoTProtocol implements Shelly
                         }
                         break;
                     default:
-                        logger.debug("{}: Unknown temperatur type: {}", thingName, sen.desc);
+                        logger.debug("{}: Unknown temperature type: {}", thingName, sen.desc);
                 }
                 break;
             case "p": // Power/Watt
@@ -127,19 +128,29 @@ public class Shelly1CoIoTVersion1 extends Shelly1CoIoTProtocol implements Shelly
                 updateChannel(updates, mGroup, CHANNEL_LAST_UPDATE, getTimestamp());
                 break;
             case "s" /* CatchAll */:
-                switch (sen.desc.toLowerCase()) {
+                switch (sen.desc.toLowerCase(Locale.ROOT)) {
                     case "overtemp":
                         if (s.value == 1) {
                             thingHandler.postEvent(ALARM_TYPE_OVERTEMP, true);
                         }
                         break;
                     case "energy counter 0 [w-min]":
+                        // lastPower1 (W, backward compat) has no dual-write mapping — the W state is
+                        // incompatible with the Wh channel — so both channels are written explicitly.
                         updateChannel(updates, rGroup, CHANNEL_METER_LASTMIN1,
                                 toQuantityType(s.value, DIGITS_WATT, Units.WATT));
+                        updateChannel(updates, rGroup, CHANNEL_METER_ENERGYHISTMIN1,
+                                toQuantityType(s.value / 60.0, DIGITS_KWH, Units.WATT_HOUR));
                         break;
                     case "energy counter 1 [w-min]":
+                        updateChannel(updates, rGroup, CHANNEL_METER_ENERGYHISTMIN2,
+                                toQuantityType(s.value / 60.0, DIGITS_KWH, Units.WATT_HOUR));
+                        break;
                     case "energy counter 2 [w-min]":
-                        // we don't use them
+                        // energyAvgLast3Min is not computed here: each counter arrives as an independent
+                        // CoIoT event, so the poll path remains the only source for that average
+                        updateChannel(updates, rGroup, CHANNEL_METER_ENERGYHISTMIN3,
+                                toQuantityType(s.value / 60.0, DIGITS_KWH, Units.WATT_HOUR));
                         break;
                     case "energy counter total [w-h]": // 3EM reports W/h
                     case "energy counter total [w-min]":
@@ -180,7 +191,7 @@ public class Shelly1CoIoTVersion1 extends Shelly1CoIoTProtocol implements Shelly
                         updateChannel(updates, CHANNEL_GROUP_SENSOR, CHANNEL_SENSOR_TILT,
                                 toQuantityType(s.value, DIGITS_NONE, Units.DEGREE_ANGLE));
                         break;
-                    case "vibration": // DW with FW1.6.5+
+                    case SHELLY_EVENT_VIBRATION: // DW with FW1.6.5+
                         if (profile.isMotion) {
                             // handle as status
                             updateChannel(updates, CHANNEL_GROUP_SENSOR, CHANNEL_SENSOR_VIBRATION,
@@ -191,12 +202,18 @@ public class Shelly1CoIoTVersion1 extends Shelly1CoIoTProtocol implements Shelly
                                     EVENT_TYPE_VIBRATION);
                         }
                         break;
-                    case "temp": // Shelly Bulb
+                    case SHELLY_COLOR_TEMP: // Shelly Bulb
                     case "colortemperature": // Shelly Duo
-                        updateChannel(updates,
-                                profile.inColor ? CHANNEL_GROUP_COLOR_CONTROL : CHANNEL_GROUP_WHITE_CONTROL,
-                                CHANNEL_COLOR_TEMP,
-                                ShellyColorUtils.toPercent((int) s.value, profile.minTemp, profile.maxTemp));
+                        if (profile.inColor) {
+                            break;
+                        }
+                        ShellyLightModel model = getLightModelForSensor(sen, lightModels);
+                        if (model != null) {
+                            model.setColorTemp(s.value);
+                        } else {
+                            logger.debug("{}: Unable to update color temperature for {}: LightModel not found",
+                                    thingName, sen.desc);
+                        }
                         break;
                     case "sensor state": // Shelly Gas
                         updateChannel(updates, CHANNEL_GROUP_SENSOR, CHANNEL_SENSOR_SSTATE, getStringType(s.valueStr));
@@ -240,7 +257,7 @@ public class Shelly1CoIoTVersion1 extends Shelly1CoIoTProtocol implements Shelly
      * @return fixed Sensor description (sen)
      */
     @Override
-    public CoIotDescrSen fixDescription(@Nullable CoIotDescrSen sen, Map<String, CoIotDescrBlk> blkMap) {
+    public CoIotDescrSen fixDescription(CoIotDescrSen sen, Map<String, CoIotDescrBlk> blkMap) {
         // Shelly1: reports null descr+type "Switch" -> map to S
         // Shelly1PM: reports null descr+type "Overtemp" -> map to O
         // Shelly1PM: reports null descr+type "W" -> add description
@@ -251,17 +268,18 @@ public class Shelly1CoIoTVersion1 extends Shelly1CoIoTProtocol implements Shelly
         // Shelly Sense: Motion is reported with Desc "battery", but type "H" instead of "B"
         // Shelly Bulb: Colors are coded with Type="Red" etc. rather than Type="S" and color as Descr
         // Shelly RGBW2 is reporting Brightness, Power, VSwitch for each channel, but all with L=0
-        if (sen == null) {
-            throw new IllegalArgumentException("sen should not be null!");
-        }
         if (sen.desc == null) {
             sen.desc = "";
         }
-        String desc = sen.desc.toLowerCase();
+        if (sen.type == null) {
+            sen.type = "";
+        }
+        String desc = sen.desc.toLowerCase(Locale.ROOT);
 
         // RGBW2 reports Power_0, Power_1, Power_2, Power_3; same for VSwitch and Brightness, all of them linkted to L:0
         // we break it up to Power with L:0, Power with L:1...
-        if (desc.contains("_") && (desc.contains("power") || desc.contains("vswitch") || desc.contains("brightness"))) {
+        if (desc.contains("_")
+                && (desc.contains("power") || desc.contains("vswitch") || desc.contains(SHELLY_COLOR_BRIGHTNESS))) {
             String newDesc = substringBefore(sen.desc, "_");
             String newLink = substringAfter(sen.desc, "_");
             sen.desc = newDesc;
@@ -278,7 +296,7 @@ public class Shelly1CoIoTVersion1 extends Shelly1CoIoTProtocol implements Shelly
             }
         }
 
-        switch (sen.type.toLowerCase()) {
+        switch (sen.type.toLowerCase(Locale.ROOT)) {
             case "w": // old devices/firmware releases use "W", new ones "P"
                 sen.type = "P";
                 sen.desc = "Power";
@@ -303,7 +321,7 @@ public class Shelly1CoIoTVersion1 extends Shelly1CoIoTProtocol implements Shelly
                 break;
         }
 
-        switch (sen.desc.toLowerCase()) {
+        switch (sen.desc.toLowerCase(Locale.ROOT)) {
             case "motion": // fix acc to spec it's T=M
                 sen.type = "M";
                 sen.desc = "Motion";
@@ -326,13 +344,13 @@ public class Shelly1CoIoTVersion1 extends Shelly1CoIoTProtocol implements Shelly
             case "e cnt 1 [w-min]":
             case "e cnt 2 [w-min]":
             case "e cnt total [w-min]": // 4 Pro
-                sen.desc = sen.desc.toLowerCase().replace("e cnt", "energy counter");
+                sen.desc = sen.desc.toLowerCase(Locale.ROOT).replace("e cnt", "energy counter");
                 break;
 
         }
 
         if (sen.desc.isEmpty()) {
-            switch (sen.type.toLowerCase()) {
+            switch (sen.type.toLowerCase(Locale.ROOT)) {
                 case "p":
                     sen.desc = "Power";
                     break;
@@ -347,16 +365,16 @@ public class Shelly1CoIoTVersion1 extends Shelly1CoIoTProtocol implements Shelly
                     sen.type = "S";
                     sen.desc = "Output";
                     break;
-                case "brightness":
+                case SHELLY_COLOR_BRIGHTNESS:
                     sen.type = "S";
                     sen.desc = "Brightness";
                     break;
-                case "red":
-                case "green":
-                case "blue":
-                case "white":
-                case "gain":
-                case "temp": // Bulb: Color temperature
+                case SHELLY_COLOR_RED:
+                case SHELLY_COLOR_GREEN:
+                case SHELLY_COLOR_BLUE:
+                case SHELLY_COLOR_WHITE:
+                case SHELLY_COLOR_GAIN:
+                case SHELLY_COLOR_TEMP: // Bulb: Color temperature
                     sen.desc = sen.type;
                     sen.type = "S";
                     break;

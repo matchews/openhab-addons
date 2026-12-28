@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -85,6 +85,8 @@ public enum TapoErrorCode {
     ERR_BINDING_DEVICE_OFFLINE(9009, TapoErrorType.COMMUNICATION_ERROR),
     ERR_BINDING_CONNECT_TIMEOUT(9010, TapoErrorType.COMMUNICATION_ERROR),
     ERR_BINDING_SEND_REQUEST(9011, TapoErrorType.COMMUNICATION_ERROR),
+    ERR_BINDING_TPAP_NOT_SUPPORTED(9012, TapoErrorType.COMMUNICATION_ERROR),
+    ERR_BINDING_DEVICE_BLOCKED(9013, TapoErrorType.COMMUNICATION_ERROR),
     ERR_BINDING_FX_NOT_FOUND(9020, TapoErrorType.CONFIGURATION_ERROR),
 
     // List of Data-Error

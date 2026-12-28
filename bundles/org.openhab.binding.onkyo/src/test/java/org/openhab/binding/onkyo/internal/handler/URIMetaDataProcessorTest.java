@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -57,6 +57,9 @@ class URIMetaDataProcessorTest {
         assertTrue(result.matches("<DIDL-Lite.+</DIDL-Lite>"));
         assertTrue(result.contains(">" + MP3_STREAM_URL + "</res></item></DIDL-Lite>"));
         assertTrue(result.contains("protocolInfo=\"http-get:*:audio/mpeg:*\""));
+        assertFalse(result.contains("nrAudioChannels="));
+        assertFalse(result.contains("sampleFrequency="));
+        assertFalse(result.contains("bitrate="));
     }
 
     @Test

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -13,27 +13,35 @@
 package org.openhab.binding.pihole.internal.rest;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.*;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
 import java.net.URI;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
+import org.eclipse.jetty.client.Request;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.openhab.binding.pihole.internal.PiHoleException;
 import org.openhab.binding.pihole.internal.rest.model.DnsStatistics;
 import org.openhab.binding.pihole.internal.rest.model.GravityLastUpdated;
 import org.openhab.binding.pihole.internal.rest.model.Relative;
+
+import com.google.gson.FieldNamingPolicy;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 
 /**
  * @author Martin Grzeslowski - Initial contribution
  */
 @NonNullByDefault
 public class JettyAdminServiceTest {
+    private static final Gson GSON = new GsonBuilder()
+            .setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES).create();
+
     String content = """
             {
               "domains_being_blocked": 131355,
@@ -83,7 +91,7 @@ public class JettyAdminServiceTest {
         var token = "validToken";
         var baseUrl = URI.create("https://example.com");
         var client = mock(HttpClient.class);
-        var adminService = new JettyAdminService(token, baseUrl, client);
+        var adminService = new JettyAdminService(token, baseUrl, client, GSON);
         var dnsStatistics = new DnsStatistics(131355, // domains_being_blocked
                 27459, // dns_queries_today
                 2603, // ads_blocked_today
@@ -118,7 +126,9 @@ public class JettyAdminServiceTest {
 
         given(client.newRequest(URI.create("https://example.com/admin/api.php?summaryRaw&auth=validToken")))
                 .willReturn(request);
+        given(request.getURI()).willReturn(URI.create("https://example.com/admin/api.php?summaryRaw&auth=validToken"));
         given(request.send()).willReturn(response);
+        given(response.getStatus()).willReturn(200);
         given(response.getContentAsString()).willReturn(content);
 
         // When
@@ -126,5 +136,24 @@ public class JettyAdminServiceTest {
 
         // Then
         assertThat(result).contains(dnsStatistics);
+    }
+
+    @Test
+    @DisplayName("An empty list means that v5 rejected the token")
+    public void testEmptyListMeansWrongToken() throws Exception {
+        var url = URI.create("https://example.com/admin/api.php?summaryRaw&auth=wrongToken");
+        var client = mock(HttpClient.class);
+        var request = mock(Request.class);
+        var response = mock(ContentResponse.class);
+        given(client.newRequest(url)).willReturn(request);
+        given(request.timeout(10, SECONDS)).willReturn(request);
+        given(request.getURI()).willReturn(url);
+        given(request.send()).willReturn(response);
+        given(response.getStatus()).willReturn(200);
+        given(response.getContentAsString()).willReturn("[]");
+        var adminService = new JettyAdminService("wrongToken", URI.create("https://example.com"), client, GSON);
+
+        assertThatThrownBy(adminService::summary).isInstanceOfSatisfying(PiHoleException.class,
+                e -> assertThat(e.statusDescription()).startsWith("@text/handler.comm.unauthorizedV5"));
     }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 import javax.measure.Unit;
@@ -42,6 +43,7 @@ import org.openhab.binding.senseenergy.internal.api.SenseEnergyDatagramListener;
 import org.openhab.binding.senseenergy.internal.api.SenseEnergyWebSocket;
 import org.openhab.binding.senseenergy.internal.api.SenseEnergyWebSocketListener;
 import org.openhab.binding.senseenergy.internal.api.dto.SenseEnergyApiDevice;
+import org.openhab.binding.senseenergy.internal.api.dto.SenseEnergyApiDeviceTags;
 import org.openhab.binding.senseenergy.internal.api.dto.SenseEnergyApiMonitor;
 import org.openhab.binding.senseenergy.internal.api.dto.SenseEnergyApiMonitorInfo;
 import org.openhab.binding.senseenergy.internal.api.dto.SenseEnergyApiMonitorStatus;
@@ -117,6 +119,7 @@ public class SenseEnergyMonitorHandler extends BaseBridgeHandler
 
     // Map of all device types from the api
     private Map<String, SenseEnergyApiDevice> senseDevices = Collections.emptyMap();
+    private final AtomicBoolean senseDevicesDirty = new AtomicBoolean(false);
     // DeviceTypes deduced from the senseDevices
     private Map<String, DeviceType> senseDevicesType = new HashMap<String, DeviceType>();
     // Keep track of which devices are on so we can send trigger when devices are turned on/off
@@ -187,6 +190,7 @@ public class SenseEnergyMonitorHandler extends BaseBridgeHandler
         }
 
         reconcileDiscoveredDeviceChannels(thingBuilder);
+        senseDevicesDirty.set(false);
         updateThing(thingBuilder.build());
         updateProperties();
 
@@ -215,7 +219,9 @@ public class SenseEnergyMonitorHandler extends BaseBridgeHandler
 
         logger.trace("SenseEnergyMonitorHandler: heartbeat");
         refreshDevices();
-        reconcileDiscoveredDeviceChannels(null);
+        if (senseDevicesDirty.getAndSet(false)) {
+            reconcileDiscoveredDeviceChannels(null);
+        }
 
         if (!webSocket.isRunning()) {
             logger.debug("heartbeat: webSocket not running");
@@ -233,13 +239,13 @@ public class SenseEnergyMonitorHandler extends BaseBridgeHandler
         if (e instanceof SenseEnergyApiException apiException) {
             switch (apiException.severity) {
                 case TRANSIENT:
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, e.getMessage());
+                    updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, e.getMessage());
                     break;
                 case CONFIG:
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR);
+                    updateStatus(ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR);
                     break;
                 case FATAL:
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.NONE, e.getMessage());
+                    updateStatus(ThingStatus.OFFLINE, e.getMessage());
                     break;
                 case DATA:
                     logger.warn("Data exception: {}", e.toString());
@@ -276,7 +282,7 @@ public class SenseEnergyMonitorHandler extends BaseBridgeHandler
     @Override
     public void bridgeStatusChanged(ThingStatusInfo bridgeStatusInfo) {
         if (bridgeStatusInfo.getStatus() == ThingStatus.OFFLINE) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE);
+            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE);
         } else if (bridgeStatusInfo.getStatus() == ThingStatus.ONLINE) {
             goOnline();
         }
@@ -285,19 +291,18 @@ public class SenseEnergyMonitorHandler extends BaseBridgeHandler
     public boolean checkBridgeStatus() {
         Bridge bridge = this.getBridge();
         if (bridge == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/offline.configuration-error.bridge-missing");
+            logger.debug("Bridge unavailable for Thing: {}", thing.getUID());
             return false;
         }
 
         SenseEnergyBridgeHandler bridgeHandler = (SenseEnergyBridgeHandler) bridge.getHandler();
         if (bridgeHandler == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_UNINITIALIZED);
+            updateStatus(ThingStatus.UNKNOWN);
             return false;
         }
 
         if (bridgeHandler.getThing().getStatus() != ThingStatus.ONLINE) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE);
+            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE);
             return false;
         }
 
@@ -353,11 +358,17 @@ public class SenseEnergyMonitorHandler extends BaseBridgeHandler
      * @return The deduced DeviceType.
      */
     private DeviceType deduceDeviceType(SenseEnergyApiDevice apiDevice) {
-        if (!apiDevice.tags.ssiEnabled) {
+        SenseEnergyApiDeviceTags tags = apiDevice.tags;
+        if (tags == null || !tags.ssiEnabled) {
             return DeviceType.DISCOVERED_DEVICE;
         }
 
-        SenseEnergyProxyDeviceHandler proxyHandler = getProxyDeviceByMAC(apiDevice.tags.deviceID);
+        String deviceId = tags.deviceID;
+        if (deviceId == null) {
+            return DeviceType.SELF_REPORTING_DEVICE;
+        }
+
+        SenseEnergyProxyDeviceHandler proxyHandler = getProxyDeviceByMAC(deviceId);
         return (proxyHandler != null) ? DeviceType.PROXY_DEVICE : DeviceType.SELF_REPORTING_DEVICE;
     }
 
@@ -366,14 +377,25 @@ public class SenseEnergyMonitorHandler extends BaseBridgeHandler
      */
     private void refreshDevices() {
         logger.trace("refreshDevices");
-        try {
-            senseDevices = getApi().getDevices(id);
+        Map<String, SenseEnergyApiDevice> newSenseDevices = Collections.emptyMap();
 
-            senseDevices.entrySet().stream() //
+        try {
+            newSenseDevices = getApi().getDevices(id);
+
+            newSenseDevices.entrySet().stream() //
                     .filter(e -> !senseDevicesType.containsKey(e.getKey())) //
                     .forEach(e -> senseDevicesType.put(e.getKey(), deduceDeviceType(e.getValue())));
         } catch (SenseEnergyApiException e) {
             handleApiException(e);
+            return;
+        }
+
+        if (!newSenseDevices.equals(senseDevices)) {
+            senseDevices = newSenseDevices;
+            senseDevicesDirty.set(true);
+            logger.debug("Device list updated, device count: {}", senseDevices.size());
+        } else {
+            logger.trace("Device list refreshed but no change detected");
         }
     }
 
@@ -391,7 +413,7 @@ public class SenseEnergyMonitorHandler extends BaseBridgeHandler
         Set<String> senseIDs = new HashSet<>(senseDevices.keySet());
         senseIDs.remove("solar"); // don't create solar as a separate channel
 
-        logger.trace("Reconciling channels with Sense device, channel count: {}", senseIDs.size());
+        logger.debug("Reconciling channels with Sense device, channel count: {}", senseIDs.size());
 
         boolean channelsUpdated = false;
         ThingBuilder localBuilder = (thingBuilder != null) ? thingBuilder : editThing();
@@ -430,7 +452,7 @@ public class SenseEnergyMonitorHandler extends BaseBridgeHandler
             }
         }
 
-        if (thingBuilder == null) {
+        if (thingBuilder == null && channelsUpdated) {
             updateThing(localBuilder.build());
         }
 
@@ -552,7 +574,7 @@ public class SenseEnergyMonitorHandler extends BaseBridgeHandler
             try {
                 datagram.start(SENSE_DATAGRAM_BCAST_PORT, datagramListenerThreadName);
             } catch (IOException e) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
                 logger.warn("Unable to start datagram: {}", e.getLocalizedMessage());
             }
         }
@@ -625,7 +647,7 @@ public class SenseEnergyMonitorHandler extends BaseBridgeHandler
         try {
             webSocket.restartWithBackoff(getApi().getAccessToken());
         } catch (InterruptedException | ExecutionException | IOException | URISyntaxException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
             logger.warn("Exeception when restarting webSocket: {}", e.getMessage());
             // will retry at next heartbeat
         }
@@ -680,7 +702,8 @@ public class SenseEnergyMonitorHandler extends BaseBridgeHandler
 
             // check if device channels need to be updated because there is a new device
             if (!senseDevices.containsKey(device.id)) {
-                reconcileDiscoveredDeviceChannels(null);
+                // Defer reconciliation to heartbeat thread to avoid cross-thread channel mutation.
+                senseDevicesDirty.set(true);
             }
 
             DeviceType deviceType = senseDevicesType.getOrDefault(device.id, DeviceType.DISCOVERED_DEVICE);

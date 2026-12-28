@@ -49,8 +49,8 @@
 		<description>NTP refreshed date and time.</description>
 		<category>Time</category>
 		<tags>
-			<tag>Status</tag>
-			<tag>Timestamp</tag>
+			<point>Status</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true"/>
 	</channel-type>
@@ -60,14 +60,14 @@
 		<description>NTP refreshed date and time.</description>
 		<category>Time</category>
 		<tags>
-			<tag>Status</tag>
-			<tag>Timestamp</tag>
+			<point>Status</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true"/>
 		<config-description>
 			<parameter name="DateTimeFormat" type="text" required="false">
 				<label>Date Time Format</label>
-				<description>Formattting of the date and time.</description>
+				<description>Formatting of the date and time.</description>
 				<default>yyyy-MM-dd HH:mm:ss z</default>
 			</parameter>
 		</config-description>

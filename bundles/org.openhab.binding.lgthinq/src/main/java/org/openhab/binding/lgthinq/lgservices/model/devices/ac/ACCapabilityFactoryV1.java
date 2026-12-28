@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -22,7 +22,7 @@ import org.openhab.binding.lgthinq.lgservices.errors.LGThinqException;
 import org.openhab.binding.lgthinq.lgservices.model.CommandDefinition;
 import org.openhab.binding.lgthinq.lgservices.model.LGAPIVerion;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 /**
  * The {@link ACCapabilityFactoryV1}
@@ -45,8 +45,8 @@ public class ACCapabilityFactoryV1 extends AbstractACCapabilityFactory {
     @Override
     protected Map<String, String> extractFeatureOptions(JsonNode optionsNode) {
         Map<String, String> options = new HashMap<>();
-        optionsNode.fields().forEachRemaining(o -> {
-            options.put(o.getKey(), o.getValue().asText());
+        optionsNode.properties().forEach(o -> {
+            options.put(o.getKey(), o.getValue().asString(""));
         });
         return options;
     }
@@ -130,10 +130,5 @@ public class ACCapabilityFactoryV1 extends AbstractACCapabilityFactory {
     @Override
     protected String getValuesNodeName() {
         return "Value";
-    }
-
-    @Override
-    protected String getHpAirWaterSwitchNodeName() {
-        throw new UnsupportedOperationException("Heat Pump Thinq V1 not implemented yet! Ignoring node");
     }
 }

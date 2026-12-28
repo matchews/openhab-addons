@@ -24,8 +24,8 @@
 		<label>Switch</label>
 		<description>This zone is a read only switch type zone</description>
 		<tags>
-			<tag>Status</tag>
-			<tag>Power</tag>
+			<point>Status</point>
+			<property>Power</property>
 		</tags>
 		<state readOnly="true"/>
 		<config-description>
@@ -59,8 +59,8 @@
 		<label>Temperature</label>
 		<description>This zone measures temperature</description>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Temperature</tag>
+			<point>Measurement</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true"/>
 		<config-description>
@@ -98,8 +98,8 @@
 		<label>Humidity</label>
 		<description>This zone measures humidity</description>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Humidity</tag>
+			<point>Measurement</point>
+			<property>Humidity</property>
 		</tags>
 		<state readOnly="true"/>
 		<config-description>
@@ -123,8 +123,8 @@
 		<label>Actuator</label>
 		<description>This zone is an actuator</description>
 		<tags>
-			<tag>Switch</tag>
-			<tag>Power</tag>
+			<point>Switch</point>
+			<property>Power</property>
 		</tags>
 		<config-description>
 			<parameter name="zone" type="text" required="true">
@@ -152,15 +152,15 @@
 			</parameter>
 			<parameter name="momentary" type="integer">
 				<label>Momentary</label>
-				<description>The duration of the pulse in millisecods</description>
+				<description>The duration of the pulse in milliseconds</description>
 			</parameter>
 			<parameter name="pause" type="integer">
 				<label>Pause</label>
-				<description>The time between pulses in millisecods</description>
+				<description>The time between pulses in milliseconds</description>
 			</parameter>
 			<parameter name="times" type="integer">
 				<label>Times</label>
-				<description>is the number of times to repeat or `-1` for an infinitely repeating pulse</description>
+				<description>The number of times to repeat or `-1` for an infinitely repeating pulse</description>
 			</parameter>
 		</config-description>
 	</channel-type>
@@ -169,8 +169,8 @@
 		<label>Switch</label>
 		<description>This zone is a read only switch type zone</description>
 		<tags>
-			<tag>Status</tag>
-			<tag>Power</tag>
+			<point>Status</point>
+			<property>Power</property>
 		</tags>
 		<state readOnly="true"/>
 		<config-description>
@@ -209,8 +209,8 @@
 		<label>Actuator</label>
 		<description>This zone is an actuator</description>
 		<tags>
-			<tag>Switch</tag>
-			<tag>Power</tag>
+			<point>Switch</point>
+			<property>Power</property>
 		</tags>
 		<config-description>
 			<parameter name="zone" type="text" required="true">
@@ -259,8 +259,8 @@
 		<label>Temperature</label>
 		<description>This zone measures temperature</description>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Temperature</tag>
+			<point>Measurement</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true"/>
 		<config-description>
@@ -299,8 +299,8 @@
 		<label>Humidity</label>
 		<description>This zone measures humidity</description>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Humidity</tag>
+			<point>Measurement</point>
+			<property>Humidity</property>
 		</tags>
 		<state readOnly="true"/>
 		<config-description>

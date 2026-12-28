@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -18,8 +18,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.StringContentProvider;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.StringRequestContent;
 import org.eclipse.jetty.http.HttpMethod;
 import org.openhab.binding.easee.internal.command.AbstractWriteCommand;
 import org.openhab.binding.easee.internal.command.JsonResultProcessor;
@@ -73,8 +73,7 @@ public class SetDynamicCircuitCurrents extends AbstractWriteCommand {
     @Override
     protected Request prepareWriteRequest(Request requestToPrepare) throws ValidationException {
         requestToPrepare.method(HttpMethod.POST);
-        StringContentProvider cp = new StringContentProvider(getJsonContent());
-        requestToPrepare.content(cp);
+        requestToPrepare.body(new StringRequestContent("application/json", getJsonContent()));
 
         return requestToPrepare;
     }

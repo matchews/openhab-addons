@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -10,7 +10,6 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-
 // AUTO-GENERATED, DO NOT EDIT!
 
 package org.openhab.binding.matter.internal.client.dto.cluster.gen;
@@ -33,13 +32,11 @@ public class OtaSoftwareUpdateRequestorCluster extends BaseCluster {
     public static final int CLUSTER_ID = 0x002A;
     public static final String CLUSTER_NAME = "OtaSoftwareUpdateRequestor";
     public static final String CLUSTER_PREFIX = "otaSoftwareUpdateRequestor";
-    public static final String ATTRIBUTE_CLUSTER_REVISION = "clusterRevision";
     public static final String ATTRIBUTE_DEFAULT_OTA_PROVIDERS = "defaultOtaProviders";
     public static final String ATTRIBUTE_UPDATE_POSSIBLE = "updatePossible";
     public static final String ATTRIBUTE_UPDATE_STATE = "updateState";
     public static final String ATTRIBUTE_UPDATE_STATE_PROGRESS = "updateStateProgress";
 
-    public Integer clusterRevision; // 65533 ClusterRevision
     /**
      * This field is a list of ProviderLocation whose entries shall be set by Administrators, either during
      * Commissioning or at a later time, to set the ProviderLocation for the default OTA Provider Node to use for
@@ -59,7 +56,7 @@ public class OtaSoftwareUpdateRequestorCluster extends BaseCluster {
     public Boolean updatePossible; // 1 bool R V
     /**
      * This field shall reflect the current state of the OTA Requestor with regards to obtaining software updates. See
-     * Section 11.20.7.4.2, “UpdateStateEnum Type” for possible values.
+     * Section 11.20.7.4.2, "UpdateStateEnum Type" for possible values.
      * This field SHOULD be updated in a timely manner whenever OTA Requestor internal state updates.
      */
     public UpdateStateEnum updateState; // 2 UpdateStateEnum R V
@@ -96,10 +93,10 @@ public class OtaSoftwareUpdateRequestorCluster extends BaseCluster {
          * This field shall be set to the target SoftwareVersion which is the subject of the operation, whenever the
          * NewState is Downloading, Applying or RollingBack. Otherwise TargetSoftwareVersion shall be null.
          */
-        public Integer targetSoftwareVersion; // uint32
+        public Long targetSoftwareVersion; // uint32
 
         public StateTransition(UpdateStateEnum previousState, UpdateStateEnum newState, ChangeReasonEnum reason,
-                Integer targetSoftwareVersion) {
+                Long targetSoftwareVersion) {
             this.previousState = previousState;
             this.newState = newState;
             this.reason = reason;
@@ -116,7 +113,7 @@ public class OtaSoftwareUpdateRequestorCluster extends BaseCluster {
          * This field shall be set to the same value as the one available in the Software Version attribute of the Basic
          * Information Cluster for the newly executing version.
          */
-        public Integer softwareVersion; // uint32
+        public Long softwareVersion; // uint32
         /**
          * This field shall be set to the ProductID applying to the executing version, as reflected by the Basic
          * Information Cluster. This can be used to detect a product updating its definition due to a large-scale
@@ -125,7 +122,7 @@ public class OtaSoftwareUpdateRequestorCluster extends BaseCluster {
          */
         public Integer productId; // uint16
 
-        public VersionApplied(Integer softwareVersion, Integer productId) {
+        public VersionApplied(Long softwareVersion, Integer productId) {
             this.softwareVersion = softwareVersion;
             this.productId = productId;
         }
@@ -139,7 +136,7 @@ public class OtaSoftwareUpdateRequestorCluster extends BaseCluster {
          * This field shall be set to the value of the SoftwareVersion being downloaded, matching the SoftwareVersion
          * field of the QueryImageResponse that caused the failing download to take place.
          */
-        public Integer softwareVersion; // uint32
+        public Long softwareVersion; // uint32
         /**
          * This field shall be set to the number of bytes that have been downloaded during the failing transfer that
          * caused this event to be generated.
@@ -158,7 +155,7 @@ public class OtaSoftwareUpdateRequestorCluster extends BaseCluster {
          */
         public BigInteger platformCode; // int64
 
-        public DownloadError(Integer softwareVersion, BigInteger bytesDownloaded, Integer progressPercent,
+        public DownloadError(Long softwareVersion, BigInteger bytesDownloaded, Integer progressPercent,
                 BigInteger platformCode) {
             this.softwareVersion = softwareVersion;
             this.bytesDownloaded = bytesDownloaded;
@@ -287,8 +284,7 @@ public class OtaSoftwareUpdateRequestorCluster extends BaseCluster {
      * If the accessing fabric index is 0, this command shall fail with an UNSUPPORTED_ACCESS status code.
      */
     public static ClusterCommand announceOtaProvider(BigInteger providerNodeId, Integer vendorId,
-            AnnouncementReasonEnum announcementReason, OctetString metadataForNode, Integer endpoint,
-            Integer fabricIndex) {
+            AnnouncementReasonEnum announcementReason, OctetString metadataForNode, Integer endpoint) {
         Map<String, Object> map = new LinkedHashMap<>();
         if (providerNodeId != null) {
             map.put("providerNodeId", providerNodeId);
@@ -305,16 +301,12 @@ public class OtaSoftwareUpdateRequestorCluster extends BaseCluster {
         if (endpoint != null) {
             map.put("endpoint", endpoint);
         }
-        if (fabricIndex != null) {
-            map.put("fabricIndex", fabricIndex);
-        }
         return new ClusterCommand("announceOtaProvider", map);
     }
 
     @Override
     public @NonNull String toString() {
         String str = "";
-        str += "clusterRevision : " + clusterRevision + "\n";
         str += "defaultOtaProviders : " + defaultOtaProviders + "\n";
         str += "updatePossible : " + updatePossible + "\n";
         str += "updateState : " + updateState + "\n";

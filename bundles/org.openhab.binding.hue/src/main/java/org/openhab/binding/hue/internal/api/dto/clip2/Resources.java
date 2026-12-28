@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -27,8 +27,8 @@ public class Resources {
     private List<Error> errors = new ArrayList<>();
     private List<Resource> data = new ArrayList<>();
 
-    public List<String> getErrors() {
-        return errors.stream().map(Error::getDescription).toList();
+    public List<Error> getErrors() {
+        return errors;
     }
 
     public boolean hasErrors() {

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -39,6 +39,11 @@ public class PrinterConfiguration {
     public String username = LOCAL_USERNAME;
     public int reconnectTime = 300;
     public int reconnectMax = 5;
+    /**
+     * Request the full report ("pushall") when the connection is made. A printer that refuses unsigned commands
+     * (e.g. P2S) shows "MQTT command verification failed" on its screen for it; it sends its full report by itself.
+     */
+    public boolean pushAllOnConnect = true;
     // MQTT
     public String scheme = SCHEME;
     public int port = DEFAULT_PORT;
@@ -88,6 +93,7 @@ public class PrinterConfiguration {
     public static enum Series {
         A,
         P,
-        X
+        X,
+        H
     }
 }

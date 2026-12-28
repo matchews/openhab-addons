@@ -39,9 +39,11 @@ The `projector-tcp` thing has the following configuration parameters:
 Some notes:
 
 - If using a serial port connection, the baud rate in the projector OSD menu must be set to 9600 bps.
-- The _source_, _picturemode_ and _aspectratio_ channels include a dropdown with the most commonly used settings.
-- Not all pre-defined dropdown options will be usable if your particular projector does support a given option.
-- If your projector has an option that is not in the dropdown, the string code to access that option will be displayed by the channel when that option is selected by the remote control.
+- The control port on most BenQ projectors is a male DE-9 connector that requires a "null modem" or "crossover" cable to connect to a serial port or USB to serial adapter.
+- On some models the control port may instead be an 8-pin Mini-DIN connector which requires the appropriate serial adapter cable.
+- The _source_, _picturemode_ and _aspectratio_ channels include state options with the most commonly used settings.
+- Not all pre-defined state options will be usable if your particular projector does support a given option.
+- If your projector has an option that is not in the available state options, the string code to access that option will be displayed by the channel when that option is selected by the remote control.
 - By using the sitemap mapping or a rule to send that code back to the channel, any options that are missing in the binding can be accessed.
 
 - On Linux, you may get an error stating the serial port cannot be opened when the benqprojector binding tries to load.
@@ -63,8 +65,8 @@ Some notes:
 | aspectratio        | String    | Retrieve or set the aspect ratio.                     | See above  |
 | freeze             | Switch    | Turn the freeze image mode on or off.                 |            |
 | blank              | Switch    | Turn the screen blank mode on or off.                 |            |
-| directcmd          | String    | Send a command directly to the projector.             | Write only |
-| lamptime           | Number    | Retrieves the number of hours the lamp has been used. | Read only  |
+| directcmd          | String    | Send a command directly to the projector.             | Write-only |
+| lamptime           | Number    | Retrieves the number of hours the lamp has been used. | Read-only  |
 
 ## Full Example
 
@@ -82,6 +84,8 @@ benqprojector:projector-tcp:hometheater "Projector" [ host="192.168.0.10", port=
 ### `benq.items` Example
 
 ```java
+// Note: replace `-serial` with `-tcp` for `projector-tcp` thing type
+
 Switch benqPower                                      { channel="benqprojector:projector-serial:hometheater:power" }
 String benqSource       "Source [%s]"                 { channel="benqprojector:projector-serial:hometheater:source" }
 String benqPictureMode  "Picture Mode [%s]"           { channel="benqprojector:projector-serial:hometheater:picturemode" }
@@ -89,7 +93,7 @@ String benqAspectRatio  "Aspect Ratio [%s]"           { channel="benqprojector:p
 Switch benqFreeze                                     { channel="benqprojector:projector-serial:hometheater:freeze" }
 Switch benqBlank                                      { channel="benqprojector:projector-serial:hometheater:blank" }
 String benqDirect                                     { channel="benqprojector:projector-serial:hometheater:directcmd" }
-Number benqLampTime     "Lamp Time [%d h]"    <light> { channel="benqprojector:projector-serial:hometheater:lamptime" }
+Number benqLampTime     "Lamp Time [%d h]" <light>    { channel="benqprojector:projector-serial:hometheater:lamptime" }
 ```
 
 ### `benq.sitemap` Example

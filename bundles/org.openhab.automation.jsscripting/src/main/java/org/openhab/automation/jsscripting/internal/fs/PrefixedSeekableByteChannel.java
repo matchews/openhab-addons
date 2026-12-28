@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -39,7 +39,7 @@ public class PrefixedSeekableByteChannel implements SeekableByteChannel {
 
         if (position < prefix.length) {
             dst.put(Arrays.copyOfRange(prefix, (int) position, prefix.length));
-            read += prefix.length - position;
+            read = prefix.length - (int) position;
         }
 
         read += source.read(dst);

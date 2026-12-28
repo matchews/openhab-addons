@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -81,7 +81,7 @@ public class SbusRgbwHandler extends AbstractSbusHandler {
             }
         }
         if (switchChannelCount > 1) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
                     "@text/error.rgbw.too-many-switches [\"" + getThing().getUID().toString() + "\"]");
             return;
         }
@@ -91,9 +91,7 @@ public class SbusRgbwHandler extends AbstractSbusHandler {
     protected void pollDevice() {
         final SbusService adapter = super.sbusAdapter;
         if (adapter == null) {
-
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/error.device.adapter-not-initialized");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/error.device.adapter-not-initialized");
             return;
         }
 
@@ -146,8 +144,7 @@ public class SbusRgbwHandler extends AbstractSbusHandler {
 
             updateStatus(ThingStatus.ONLINE);
         } catch (IllegalStateException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                    "@text/error.device.communication");
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/error.device.communication");
             logger.warn("Error polling RGBW device {}: {}", getThing().getUID(), e.getMessage());
         }
     }
@@ -156,9 +153,7 @@ public class SbusRgbwHandler extends AbstractSbusHandler {
     public void handleCommand(ChannelUID channelUID, Command command) {
         final SbusService adapter = super.sbusAdapter;
         if (adapter == null) {
-
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/error.device.adapter-not-initialized");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/error.device.adapter-not-initialized");
             return;
         }
 
@@ -199,6 +194,13 @@ public class SbusRgbwHandler extends AbstractSbusHandler {
                         hsbCommand = new HSBType(hsbCommand.getHue(), hsbCommand.getSaturation(), PercentType.HUNDRED);
                     }
                     updateState(channelUID, hsbCommand);
+                } else if (BindingConstants.CHANNEL_TYPE_COLOR.equals(channelTypeId)
+                        && command instanceof OnOffType onOffCommand) {
+                    // Handle switch command
+                    boolean isOn = onOffCommand == OnOffType.ON;
+                    writeSingleChannel(adapter, config.subnetId, config.id, channelConfig.channelNumber, isOn ? 100 : 0,
+                            -1);
+                    pollDevice(); // Read back actual RGBW state so the channel is updated with an HSBType
                 } else if (BindingConstants.CHANNEL_TYPE_SWITCH.equals(channelTypeId)
                         && command instanceof OnOffType onOffCommand) {
                     // Handle switch command
@@ -209,7 +211,7 @@ public class SbusRgbwHandler extends AbstractSbusHandler {
                 }
             }
         } catch (Exception e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "@text/error.device.send-command");
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/error.device.send-command");
         }
     }
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -17,6 +17,7 @@ import static org.mockito.Mockito.mock;
 import static org.openhab.binding.mspa.internal.MSpaConstants.*;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.HashMap;
@@ -24,6 +25,8 @@ import java.util.Map;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jetty.client.HttpClient;
+import org.eclipse.jetty.client.transport.HttpClientTransportDynamic;
+import org.eclipse.jetty.io.ClientConnector;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -50,7 +53,7 @@ class TestGeneric {
     void testDeviceProperties() {
         String fileName = "src/test/resources/DevicelistResponse.json";
         try {
-            String content = new String(Files.readAllBytes(Paths.get(fileName)));
+            String content = new String(Files.readAllBytes(Paths.get(fileName)), StandardCharsets.UTF_8);
             JSONObject devices = new JSONObject(content);
             if (devices.has("data")) {
                 JSONObject data = devices.getJSONObject("data");
@@ -82,8 +85,10 @@ class TestGeneric {
         configMap.put("password", "pwd");
         configMap.put("region", "ROW");
 
-        SslContextFactory sslContextFactory = new SslContextFactory.Client(true);
-        HttpClient client = new HttpClient(sslContextFactory);
+        SslContextFactory.Client sslContextFactory = new SslContextFactory.Client(true);
+        ClientConnector clientConnector = new ClientConnector();
+        clientConnector.setSslContextFactory(sslContextFactory);
+        HttpClient client = new HttpClient(new HttpClientTransportDynamic(clientConnector));
         try {
             client.start();
             MSpaVisitorAccount account = new MSpaVisitorAccount(thing, client, mock(MSpaDiscoveryService.class),

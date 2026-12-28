@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -84,7 +84,7 @@ public class AirGradientAPIHandler extends BaseBridgeHandler {
     public void initialize() {
         apiConfig = getConfigAs(AirGradientAPIConfiguration.class);
         if (!apiConfig.isValid()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
                     "Need to set hostname to a valid URL. Refresh interval needs to be a positive integer.");
             return;
         }
@@ -122,7 +122,6 @@ public class AirGradientAPIHandler extends BaseBridgeHandler {
             for (Thing t : getThing().getThings()) {
                 if (t.getHandler() instanceof AirGradientLocationHandler handler) {
                     String locationId = handler.getLocationId();
-                    @Nullable
                     Measure measure = measureMap.get(locationId);
                     if (measure != null) {
                         handler.setMeasurment(measure);
@@ -132,7 +131,7 @@ public class AirGradientAPIHandler extends BaseBridgeHandler {
                 }
             }
         } catch (AirGradientCommunicationException agce) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, agce.getMessage());
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, agce.getMessage());
         }
     }
 

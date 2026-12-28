@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -24,9 +24,21 @@ import org.eclipse.jdt.annotation.Nullable;
 @NonNullByDefault
 public class AutomowerConfiguration {
     public @Nullable String mowerZoneId;
+    public @Nullable Double minCuttingHeightCm;
+    public @Nullable Double maxCuttingHeightCm;
 
     @Nullable
     public String getMowerZoneId() {
         return mowerZoneId;
+    }
+
+    @Nullable
+    public Double getMinCuttingHeightCm() {
+        return minCuttingHeightCm;
+    }
+
+    @Nullable
+    public Double getMaxCuttingHeightCm() {
+        return maxCuttingHeightCm;
     }
 }

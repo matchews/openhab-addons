@@ -50,6 +50,14 @@ Commands protected by PIN
 - Open / Ventilate Windows
 - Open / Lift Sunroof
 
+Every `refreshInterval` all values get updated.
+
+If the vehicle is driving or charging during the refresh from `refreshInterval` the bridge provides live updates.
+That means that a subset of values get updated much quicker outside the `refreshInterval` from then on.
+These live updates are only available as long as the vehicle is driving or charging.
+
+A small `refreshInterval` is very likely to result in a temporarily ban - the default is a reasonable choice.
+
 ## Thing Configuration
 
 | Name            | Type    | Description                                         | Default | Required | Advanced |
@@ -104,13 +112,13 @@ If you encounter problems with this binding follow the instructions from [Troubl
 
 State
 
-- 0 : Locked
-- 1 : Unlocked
+- 2 : Locked
+- 0 : Unlocked
 
 Command
 
-- 0 : Lock
-- 1 : Unlock
+- 2 : Lock
+- 0 : Unlock
 
 Triggers `DOORSLOCK` and `DOORSUNLOCK` from [Command Name Mapping](#command-name-mapping)
 
@@ -366,6 +374,12 @@ States and controls are depending on your vehicle capabilities.
 | engine              | Switch               |  Engine Warning                 |     | X      | X          |
 | tires-rdk           | Number               |  Tire Pressure Warnings         | X   | X      | X          |
 | service-days        | Number               |  Next Service in _x_ days       | X   | X      | X          |
+| service-distance    | Number:Length        |  Next Service in _x_ km         | X   | X      | X          |
+
+**Note:** Vehicles report the service interval either in days or in kilometres, never both. The attribute
+the vehicle does not use is flagged as not available, so only one of the two channels carries a value while
+the other stays `UNDEF`. Check which channel is populated for your vehicle and use that one - or evaluate
+both in a rule.
 
 #### Starter Battery Mapping
 
@@ -439,21 +453,29 @@ States and controls are depending on your vehicle capabilities.
 
 - 0 : Open
 - 1 : Closed
+- 2 : Flap Pressed
 
 #### Coupler AC Mapping
 
 - 0 : Plugged
+- 1 : Plugged Vehicle Side
 - 2 : Unplugged
+- 3 : Unknown
+- 4 : Unknown Due to Defect
 
 #### Coupler DC Mapping
 
 - 0 : Plugged
+- 1 : Plugged Vehicle Side
 - 2 : Unplugged
+- 3 : Unknown
+- 4 : Unknown Due to Defect
 
 #### Coupler Lock Mapping
 
 - 0 : Locked
 - 1 : Unlocked
+- 2 : Not Clear
 
 #### Charge Status Mapping
 
@@ -465,6 +487,15 @@ States and controls are depending on your vehicle capabilities.
 - 5 : Slow Charging
 - 6 : Fast Charging
 - 7 : Discharging
+- 8 : Not charging
+- 9 : Slow Charging after reaching trip target
+- 10 : Charging after reaching trip target
+- 11 : Fast Charging after reaching trip target
+- 12 : Connected
+- 13 : AC Charging
+- 14 : DC Charging
+- 15 : Battery calibration active
+- 16 : Unknown
 
 #### Charge Error Mapping
 
@@ -720,6 +751,20 @@ val mercedesmeActions = getActions("mercedesme","mercedesme:bev:4711:eqa")
 mercedesmeActions.sendPOI("Eiffel Tower",48.85957476434348,2.2939068084684853,"Paris","Av. Gustave Eiffel", "75007")
 ```
 
+### `forceUpdate`
+
+Requests vehicle data immediately, outside the configured `refreshInterval`.
+The refresh interval restarts afterwards, so the next regular update happens again `refreshInterval` minutes later.
+Vehicle data is requested for the whole account.
+A force update is logged with `TRACE` level.
+
+**Be careful using this action in rules.** Frequent use can force the server to reject updates with a HTTP 429 response and can lock the access for several hours!
+
+```java
+val mercedesmeActions = getActions("mercedesme","mercedesme:bev:4711:eqa")
+mercedesmeActions.forceUpdate()
+```
+
 ## Discover your Vehicle
 
 There's a big variety of vehicles with different features and different command capabilities.
@@ -756,6 +801,8 @@ During development the `proto-update` contains an entry with binding version inf
 ```
 
 Keep these 3 channels disconnected during normal operation.
+
+Log output is anonymized as well: a VIN is printed with its last 4 characters only and GPS positions are replaced by placeholders.
 
 ## Full Example
 
@@ -805,36 +852,37 @@ Switch                  EQA_BrakeLiningWear         {channel="mercedesme:bev:471
 Switch                  EQA_WashWater               {channel="mercedesme:bev:4711:eqa:service#wash-water" }
 Number                  EQA_TirePressureWarn        {channel="mercedesme:bev:4711:eqa:service#tires-rdk" }
 Number                  EQA_ServiceInDays           {channel="mercedesme:bev:4711:eqa:service#service-days" }
+Number:Length           EQA_ServiceInDistance       {channel="mercedesme:bev:4711:eqa:service#service-distance", stateDescription=" " [pattern="%d %unit%", readOnly=true], unit="km"}
 
-Number:Length           EQA_Mileage                 {channel="mercedesme:bev:4711:eqa:range#mileage" }
-Number:Length           EQA_Range                   {channel="mercedesme:bev:4711:eqa:range#range-electric" }
-Number:Length           EQA_RangeRadius             {channel="mercedesme:bev:4711:eqa:range#radius-electric" }
-Number:Dimensionless    EQA_SoC                     {channel="mercedesme:bev:4711:eqa:range#soc" }
-Number:Energy           EQA_BatteryCharged          {channel="mercedesme:bev:4711:eqa:range#charged" }
-Number:Energy           EQA_BatteryUncharged        {channel="mercedesme:bev:4711:eqa:range#uncharged" }
+Number:Length           EQA_Mileage                 {channel="mercedesme:bev:4711:eqa:range#mileage", stateDescription=" " [pattern="%d %unit%", readOnly=true], unit="km"}
+Number:Length           EQA_Range                   {channel="mercedesme:bev:4711:eqa:range#range-electric", stateDescription=" " [pattern="%d %unit%", readOnly=true], unit="km"}
+Number:Length           EQA_RangeRadius             {channel="mercedesme:bev:4711:eqa:range#radius-electric", stateDescription=" " [pattern="%d %unit%", readOnly=true], unit="km"}
+Number:Dimensionless    EQA_SoC                     {channel="mercedesme:bev:4711:eqa:range#soc", stateDescription=" " [pattern="%.0f %unit%", readOnly=true], unit="%"}
+Number:Energy           EQA_BatteryCharged          {channel="mercedesme:bev:4711:eqa:range#charged", stateDescription=" " [pattern="%.2f %unit%", readOnly=true], unit="kWh"}
+Number:Energy           EQA_BatteryUncharged        {channel="mercedesme:bev:4711:eqa:range#uncharged", stateDescription=" " [pattern="%.2f %unit%", readOnly=true], unit="kWh"}
 
 Number                  EQA_ChargeFlap              {channel="mercedesme:bev:4711:eqa:charge#charge-flap" }
 Number                  EQA_CouplerLock             {channel="mercedesme:bev:4711:eqa:charge#coupler-lock" }
 Switch                  EQA_ChargeActive            {channel="mercedesme:bev:4711:eqa:charge#active" }
-Number:Power            EQA_ChargePower             {channel="mercedesme:bev:4711:eqa:charge#power" }
+Number:Power            EQA_ChargePower             {channel="mercedesme:bev:4711:eqa:charge#power", stateDescription=" " [pattern="%.1f %unit%", readOnly=true], unit="kW"}
 DateTime                EQA_ChargeTimeEstimate      {channel="mercedesme:bev:4711:eqa:charge#end-time" }
 Number                  EQA_ChargeProgram           {channel="mercedesme:bev:4711:eqa:charge#program" }
-Number:Dimensionless    EQA_ProgramMaxSoc           {channel="mercedesme:bev:4711:eqa:charge#max-soc" }
+Number:Dimensionless    EQA_ProgramMaxSoc           {channel="mercedesme:bev:4711:eqa:charge#max-soc", stateDescription=" " [pattern="%.0f %unit%", readOnly=false], unit="%"}
 
-Number:Length           EQA_TripDistance            {channel="mercedesme:bev:4711:eqa:trip#distance" }
+Number:Length           EQA_TripDistance            {channel="mercedesme:bev:4711:eqa:trip#distance", stateDescription=" " [pattern="%.1f %unit%", readOnly=true], unit="km"}
 String                  EQA_TripDuration            {channel="mercedesme:bev:4711:eqa:trip#time" }
-Number:Speed            EQA_TripAvgSpeed            {channel="mercedesme:bev:4711:eqa:trip#avg-speed" }
+Number:Speed            EQA_TripAvgSpeed            {channel="mercedesme:bev:4711:eqa:trip#avg-speed", stateDescription=" " [pattern="%.1f %unit%", readOnly=true], unit="km/h"}
 Number                  EQA_TripAvgConsumption      {channel="mercedesme:bev:4711:eqa:trip#cons-ev" }
 String                  EQA_AvgConsumptionUnit      {channel="mercedesme:bev:4711:eqa:trip#cons-ev-unit" }
 
-Number:Angle            EQA_Heading                 {channel="mercedesme:bev:4711:eqa:position#heading" }
+Number:Angle            EQA_Heading                 {channel="mercedesme:bev:4711:eqa:position#heading", stateDescription=" " [pattern="%d %unit%", readOnly=true], unit="°"}
 Location                EQA_GPSLocation             {channel="mercedesme:bev:4711:eqa:position#gps" }
 Number                  EQA_Signal                  {channel="mercedesme:bev:4711:eqa:position#signal" }
 
-Number:Pressure         EQA_PressureFrontLeft       {channel="mercedesme:bev:4711:eqa:tires#pressure-front-left" }
-Number:Pressure         EQA_PressureFrontRight      {channel="mercedesme:bev:4711:eqa:tires#pressure-front-right" }
-Number:Pressure         EQA_PressureRearLeft        {channel="mercedesme:bev:4711:eqa:tires#pressure-rear-left" }
-Number:Pressure         EQA_PressureRearRight       {channel="mercedesme:bev:4711:eqa:tires#pressure-rear-right" }
+Number:Pressure         EQA_PressureFrontLeft       {channel="mercedesme:bev:4711:eqa:tires#pressure-front-left", stateDescription=" " [pattern="%.1f %unit%", readOnly=true], unit="bar"}
+Number:Pressure         EQA_PressureFrontRight      {channel="mercedesme:bev:4711:eqa:tires#pressure-front-right", stateDescription=" " [pattern="%.1f %unit%", readOnly=true], unit="bar"}
+Number:Pressure         EQA_PressureRearLeft        {channel="mercedesme:bev:4711:eqa:tires#pressure-rear-left", stateDescription=" " [pattern="%.1f %unit%", readOnly=true], unit="bar"}
+Number:Pressure         EQA_PressureRearRight       {channel="mercedesme:bev:4711:eqa:tires#pressure-rear-right", stateDescription=" " [pattern="%.1f %unit%", readOnly=true], unit="bar"}
 DateTime                EQA_MeasurementTime         {channel="mercedesme:bev:4711:eqa:tires#last-update" }
 
 Number                  EQA_CommandName             {channel="mercedesme:bev:4711:eqa:command#cmd-name" }

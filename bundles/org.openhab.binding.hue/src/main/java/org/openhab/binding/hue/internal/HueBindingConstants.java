@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -14,8 +14,12 @@ package org.openhab.binding.hue.internal;
 
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.binding.hue.internal.api.dto.clip2.enums.Archetype;
+import org.openhab.binding.hue.internal.api.dto.clip2.enums.ResourceType;
+import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.ThingTypeUID;
 import org.openhab.core.thing.type.ChannelTypeUID;
 
@@ -124,6 +128,7 @@ public class HueBindingConstants {
     public static final String PROPERTY_DIMMING_RANGE = "dimmingRange";
     public static final String PROPERTY_COLOR_TEMP_RANGE = "colorTemperatureRange";
     public static final String PROPERTY_COLOR_GAMUT = "colorGamut";
+    public static final String PROPERTY_FIRMWARE_UPDATE_STATE = "firmwareUpdateState";
 
     public static final String NORMALIZE_ID_REGEX = "[^a-zA-Z0-9_]";
 
@@ -132,6 +137,8 @@ public class HueBindingConstants {
     // I18N string references
     public static final String TEXT_OFFLINE_COMMUNICATION_ERROR = "@text/offline.communication-error";
     public static final String TEXT_OFFLINE_CONFIGURATION_ERROR_INVALID_SSL_CERIFICATE = "@text/offline.conf-error-invalid-ssl-certificate";
+    public static final String TEXT_OFFLINE_ZIGBEE_CONNECTIVITY_ISSUE = "@text/offline.api2.comm-error.zigbee-connectivity-issue";
+    public static final String TEXT_OFFLINE_ZIGBEE_DISCONNECTED = "@text/offline.api2.comm-error.zigbee-disconnected";
 
     // Config status messages
     public static final String IP_ADDRESS_MISSING = "missing-ip-address-configuration";
@@ -141,6 +148,10 @@ public class HueBindingConstants {
     public static final ThingTypeUID THING_TYPE_DEVICE = new ThingTypeUID(BINDING_ID, "device");
     public static final ThingTypeUID THING_TYPE_ZONE = new ThingTypeUID(BINDING_ID, "zone");
     public static final ThingTypeUID THING_TYPE_ROOM = new ThingTypeUID(BINDING_ID, "room");
+    public static final ThingTypeUID THING_TYPE_AREA = new ThingTypeUID(BINDING_ID, "area");
+    public static final ThingTypeUID THING_TYPE_SERVICE_GROUP = new ThingTypeUID(BINDING_ID, "service-group");
+
+    public static final String CHANNEL_GROUP_SOFTWARE = "software";
 
     // channels for API v2
     public static final String CHANNEL_2_COLOR = CHANNEL_COLOR;
@@ -176,6 +187,24 @@ public class HueBindingConstants {
     public static final String CHANNEL_2_SECURITY_CONTACT_LAST_UPDATED = "security-contact-last-updated";
     public static final String CHANNEL_2_SECURITY_TAMPER = "security-tamper";
     public static final String CHANNEL_2_SECURITY_TAMPER_LAST_UPDATED = "security-tamper-last-updated";
+    public static final String CHANNEL_2_ALARM_SOUND = "alarm-sound";
+    public static final String CHANNEL_2_ALERT_SOUND = "alert-sound";
+    public static final String CHANNEL_2_CHIME_SOUND = "chime-sound";
+    public static final String CHANNEL_2_MUTE = "mute";
+    public static final String CHANNEL_2_VOLUME = "volume";
+    public static final String CHANNEL_2_DURATION = "duration";
+    public static final String CHANNEL_2_MOTION_AREA_ENABLED = "motion-area-enabled";
+    public static final String CHANNEL_2_SECURITY_MOTION = "security-motion";
+    public static final String CHANNEL_2_SECURITY_MOTION_LAST_UPDATED = "security-motion-last-updated";
+    public static final String CHANNEL_2_UPDATE_READY_TO_INSTALL = //
+            CHANNEL_GROUP_SOFTWARE + ChannelUID.CHANNEL_GROUP_SEPARATOR + "update-ready";
+
+    // gradient channels
+    private static final String CHANNEL_2_GRADIENT = "gradient-color-";
+    private static final String CHANNEL_2_GRADIENT_REGEX = "^" + CHANNEL_2_GRADIENT + "([1-5])$"; // 1-5 points max
+
+    public static final String CHANNEL_2_GRADIENT_FORMAT = CHANNEL_2_GRADIENT + "%d";
+    public static final Pattern CHANNEL_2_GRADIENT_PATTERN = Pattern.compile(CHANNEL_2_GRADIENT_REGEX);
 
     // channel IDs that (optionally) support dynamics
     public static final Set<String> DYNAMIC_CHANNELS = Set.of(CHANNEL_2_BRIGHTNESS, CHANNEL_2_COLOR,
@@ -202,7 +231,23 @@ public class HueBindingConstants {
             Map.entry(CHANNEL_LAST_UPDATED, CHANNEL_2_LAST_UPDATED));
 
     public static final String ALL_LIGHTS_KEY = "discovery.group.all-lights.label";
+    public static final String AUX_CHANNEL_PREFIX_KEY = "auxiliary.channel.label.prefix";
 
     public static final String CHANNEL_GROUP_AUTOMATION = "automation";
     public static final ChannelTypeUID CHANNEL_TYPE_AUTOMATION = new ChannelTypeUID(BINDING_ID, "automation-enable");
+
+    public static final Set<ResourceType> LIGHT_TYPES = Set.of(ResourceType.LIGHT, ResourceType.GROUPED_LIGHT);
+
+    public static final int MAX_LIGHTS = 5;
+
+    private static final String LIGHT_GROUP = "light";
+    private static final String LIGHT_GROUP_REGEX = "^" + LIGHT_GROUP + "([2-5])$"; // 2-5 auxiliary lights max
+
+    public static final String LIGHT_GROUP_FORMAT = LIGHT_GROUP + "%d";
+    public static final Pattern LIGHT_GROUP_PATTERN = Pattern.compile(LIGHT_GROUP_REGEX);
+
+    // light service archetypes for dual light devices
+    public static final Set<Archetype> BACK_ARCHETYPES = Set.of(Archetype.TWILIGHT_BACK, Archetype.UP_AND_DOWN_UP);
+    public static final Set<Archetype> FRONT_ARCHETYPES = Set.of(Archetype.TWILIGHT, Archetype.TWILIGHT_FRONT,
+            Archetype.UP_AND_DOWN_DOWN, Archetype.HUE_CENTRIS);
 }

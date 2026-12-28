@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,6 +12,7 @@
  */
 package org.openhab.binding.lutron.internal.protocol.leap.dto;
 
+import com.google.gson.JsonElement;
 import com.google.gson.annotations.SerializedName;
 
 /**
@@ -22,6 +23,7 @@ import com.google.gson.annotations.SerializedName;
 public class Header {
     public static final String STATUS_NO_CONTENT = "204 NoContent";
     public static final String STATUS_OK = "200 OK";
+    public static final String STATUS_PROCESSING_CODE = "102";
 
     @SerializedName("MessageBodyType")
     public String messageBodyType;
@@ -29,6 +31,10 @@ public class Header {
     public String statusCode;
     @SerializedName("Url")
     public String url;
+    @SerializedName("ClientTag")
+    public String clientTag;
+    @SerializedName("Paging")
+    public JsonElement paging;
 
     public Header() {
     }

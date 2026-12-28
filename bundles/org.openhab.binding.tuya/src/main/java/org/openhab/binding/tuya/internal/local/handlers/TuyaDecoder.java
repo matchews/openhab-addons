@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -14,13 +14,12 @@ package org.openhab.binding.tuya.internal.local.handlers;
 
 import static org.openhab.binding.tuya.internal.local.CommandType.BROADCAST_LPV34;
 import static org.openhab.binding.tuya.internal.local.CommandType.DP_QUERY;
-import static org.openhab.binding.tuya.internal.local.CommandType.DP_QUERY_NOT_SUPPORTED;
+import static org.openhab.binding.tuya.internal.local.CommandType.DP_QUERY_NEW;
 import static org.openhab.binding.tuya.internal.local.CommandType.HEART_BEAT;
 import static org.openhab.binding.tuya.internal.local.CommandType.SESS_KEY_NEG_RESPONSE;
 import static org.openhab.binding.tuya.internal.local.CommandType.STATUS;
 import static org.openhab.binding.tuya.internal.local.CommandType.UDP;
 import static org.openhab.binding.tuya.internal.local.CommandType.UDP_NEW;
-import static org.openhab.binding.tuya.internal.local.ProtocolVersion.V3_3;
 import static org.openhab.binding.tuya.internal.local.ProtocolVersion.V3_4;
 import static org.openhab.binding.tuya.internal.local.ProtocolVersion.V3_5;
 import static org.openhab.binding.tuya.internal.local.TuyaDevice.*;
@@ -29,7 +28,6 @@ import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -37,6 +35,7 @@ import org.openhab.binding.tuya.internal.local.CommandType;
 import org.openhab.binding.tuya.internal.local.MessageWrapper;
 import org.openhab.binding.tuya.internal.local.ProtocolVersion;
 import org.openhab.binding.tuya.internal.local.dto.DiscoveryMessage;
+import org.openhab.binding.tuya.internal.local.dto.RequestRefusal;
 import org.openhab.binding.tuya.internal.local.dto.TcpStatusPayload;
 import org.openhab.binding.tuya.internal.util.CryptoUtil;
 import org.openhab.core.util.HexUtils;
@@ -184,14 +183,18 @@ public class TuyaDecoder extends ByteToMessageDecoder {
             return;
         }
 
-        if (Arrays.equals(Arrays.copyOfRange(payload, 0, protocol.getBytes().length), protocol.getBytes())) {
-            if (protocol == V3_3) {
-                // Remove 3.3 header
-                payload = Arrays.copyOfRange(payload, 15, payload.length);
-            } else {
-                payload = Base64.getDecoder().decode(Arrays.copyOfRange(payload, 19, payload.length));
-            }
-        }
+        boolean versionHeader = Arrays.equals(Arrays.copyOfRange(payload, 0, protocol.getBytes().length),
+                protocol.getBytes());
+        payload = switch (protocol) {
+            // "3.1", 16 bytes MD5 digest, then the Base64 encoded payload
+            case V3_1 ->
+                versionHeader ? Base64.getDecoder().decode(Arrays.copyOfRange(payload, 19, payload.length)) : payload;
+            // "3.3" and 12 bytes, then the binary payload
+            case V3_3 -> versionHeader ? Arrays.copyOfRange(payload, 15, payload.length) : payload;
+            // The version header is part of the encrypted payload and removed after decryption. The raw payload is
+            // ciphertext (3.4) or starts with the GCM nonce (3.5), so it can start with the version bytes by chance.
+            case V3_4, V3_5 -> payload;
+        };
 
         MessageWrapper<?> m;
         String decodedString;
@@ -205,6 +208,9 @@ public class TuyaDecoder extends ByteToMessageDecoder {
             byte[] decodedMessage = switch (protocol) {
                 case V3_5 -> CryptoUtil.decryptAesGcm(payload, sessionKey, header, null);
                 case V3_4 -> CryptoUtil.decryptAesEcb(payload, sessionKey, true);
+                case V3_1 -> (payload[0] == '{' && payload[payload.length - 1] == '}' //
+                        ? payload //
+                        : CryptoUtil.decryptAesEcb(payload, sessionKey, false));
                 default -> CryptoUtil.decryptAesEcb(payload, sessionKey, false);
             };
             if (decodedMessage == null) {
@@ -232,14 +238,10 @@ public class TuyaDecoder extends ByteToMessageDecoder {
             decodedString = new String(decodedMessage).trim();
 
             try {
-                if (commandType == DP_QUERY && "json obj data unvalid".equals(decodedString)) {
-                    // "json obj data unvalid" would also result in a JSONSyntaxException but is a known error when
-                    // DP_QUERY is not supported by the device. Using a CONTROL message with null values is a known
-                    // workaround, cf. https://github.com/codetheweb/tuyapi/blob/master/index.js#L156
-                    logger.info("{}{}: DP_QUERY not supported. Trying to request with CONTROL.", deviceId,
-                            Objects.requireNonNullElse(ctx.channel().remoteAddress(), ""));
-                    m = new MessageWrapper<>(DP_QUERY_NOT_SUPPORTED, Map.of());
-                } else if (commandType == STATUS || commandType == DP_QUERY) {
+                if ("json obj data unvalid".equals(decodedString) || "data format error".equals(decodedString)) {
+                    // Some devices don't handle DP_QUERY and reply with plain text instead
+                    m = new MessageWrapper<>(commandType, new RequestRefusal(decodedString));
+                } else if (commandType == STATUS || commandType == DP_QUERY || commandType == DP_QUERY_NEW) {
                     m = new MessageWrapper<>(commandType,
                             Objects.requireNonNull(gson.fromJson(decodedString, TcpStatusPayload.class)));
                 } else if (commandType == UDP_NEW || commandType == BROADCAST_LPV34) {
@@ -251,8 +253,9 @@ public class TuyaDecoder extends ByteToMessageDecoder {
                     m = new MessageWrapper<>(commandType, decodedString);
                 }
             } catch (JsonSyntaxException e) {
-                logger.warn("{}{} failed to parse JSON: {}", deviceId,
-                        Objects.requireNonNullElse(ctx.channel().remoteAddress(), ""), e.getMessage());
+                logger.warn("{}{} failed to parse JSON command={} json={}: {}", deviceId, //
+                        Objects.requireNonNullElse(ctx.channel().remoteAddress(), ""), //
+                        commandType, decodedString, e.getMessage());
                 return;
             }
         }

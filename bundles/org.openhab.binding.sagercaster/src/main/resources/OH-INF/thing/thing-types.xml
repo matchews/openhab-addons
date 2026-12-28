@@ -13,6 +13,10 @@
 			<channel-group id="output" typeId="output"/>
 		</channel-groups>
 
+		<properties>
+			<property name="thingTypeVersion">1</property>
+		</properties>
+
 		<representation-property>location</representation-property>
 
 		<config-description>
@@ -21,12 +25,6 @@
 				<label>@text/locationLabel</label>
 				<context>location</context>
 				<description>@text/locationDescription</description>
-			</parameter>
-
-			<parameter name="observation-period" type="integer" min="0" max="6" required="true">
-				<label>@text/observationLabel</label>
-				<description>@text/observationDescription</description>
-				<default>6</default>
 			</parameter>
 
 		</config-description>
@@ -73,6 +71,7 @@
 				<description>@text/tempTrendDescription</description>
 			</channel>
 			<channel id="timestamp" typeId="timestamp"/>
+			<channel id="reliability" typeId="reliability"/>
 		</channels>
 	</channel-group-type>
 
@@ -127,8 +126,8 @@
 		<item-type>String</item-type>
 		<label>@text/windVelocity</label>
 		<tags>
-			<tag>Status</tag>
-			<tag>Speed</tag>
+			<point>Status</point>
+			<property>Speed</property>
 		</tags>
 		<state readOnly="true" pattern="%s">
 			<options>
@@ -149,8 +148,8 @@
 		<label>@text/windDirectionLabel</label>
 		<category>Wind</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Wind</tag>
+			<point>Measurement</point>
+			<property>Wind</property>
 		</tags>
 		<state readOnly="true" pattern="%s"/>
 	</channel-type>
@@ -190,8 +189,8 @@
 		<description>@text/timestampChannelDescription</description>
 		<category>Time</category>
 		<tags>
-			<tag>Status</tag>
-			<tag>Timestamp</tag>
+			<point>Status</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true"/>
 	</channel-type>
@@ -210,8 +209,8 @@
 		<description>@text/rainQttyDescription</description>
 		<category>Rain</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Rain</tag>
+			<point>Measurement</point>
+			<property>Rain</property>
 		</tags>
 		<state pattern="%.2f %unit%"/>
 	</channel-type>
@@ -222,8 +221,8 @@
 		<description>@text/rainingDescription</description>
 		<category>Rain</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Rain</tag>
+			<point>Measurement</point>
+			<property>Rain</property>
 		</tags>
 	</channel-type>
 
@@ -233,10 +232,21 @@
 		<description>@text/beaufortDescription</description>
 		<category>Wind</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Wind</tag>
+			<point>Measurement</point>
+			<property>Wind</property>
 		</tags>
 		<state min="0" max="12" pattern="%d"/>
+	</channel-type>
+
+	<channel-type id="reliability" advanced="true">
+		<item-type unitHint="%">Number:Dimensionless</item-type>
+		<label>@text/reliabilityLabel</label>
+		<description>@text/reliabilityDescription</description>
+		<tags>
+			<point>Calculation</point>
+		</tags>
+		<state min="0" step="0.1" max="100" pattern="%.0f %unit%" readOnly="true"/>
+		<autoUpdatePolicy>veto</autoUpdatePolicy>
 	</channel-type>
 
 </thing:thing-descriptions>

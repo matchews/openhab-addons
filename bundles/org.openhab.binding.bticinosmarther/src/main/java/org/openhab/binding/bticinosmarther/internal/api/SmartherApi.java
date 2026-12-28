@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -17,7 +17,6 @@ import static org.openhab.binding.bticinosmarther.internal.SmartherBindingConsta
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,10 +28,10 @@ import javax.measure.quantity.Temperature;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.StringContentProvider;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.StringRequestContent;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
 import org.openhab.binding.bticinosmarther.internal.api.dto.Chronothermostat;
@@ -257,7 +256,7 @@ public class SmartherApi {
                     ModuleStatus.class);
 
             final Chronothermostat chronothermostat = moduleStatus.toChronothermostat();
-            return (chronothermostat != null) ? chronothermostat.getPrograms() : Collections.emptyList();
+            return (chronothermostat != null) ? chronothermostat.getPrograms() : List.of();
         } catch (JsonSyntaxException e) {
             throw new SmartherGatewayException(e.getMessage());
         }
@@ -444,9 +443,15 @@ public class SmartherApi {
     private ContentResponse request(HttpMethod method, String url, @Nullable String requestData)
             throws SmartherGatewayException {
         logger.debug("Request: ({}) {} - {}", method, url, StringUtil.defaultString(requestData));
-        Function<HttpClient, Request> call = httpClient -> httpClient.newRequest(url).method(method)
-                .header(HEADER_ACCEPT, CONTENT_TYPE)
-                .content(new StringContentProvider(StringUtil.defaultString(requestData)), CONTENT_TYPE);
+        Function<HttpClient, Request> call = httpClient -> {
+            final Request request = httpClient.newRequest(url).method(method)
+                    .body(new StringRequestContent(StringUtil.defaultString(requestData)));
+            request.headers(headers -> {
+                headers.put(HEADER_ACCEPT, CONTENT_TYPE);
+                headers.put("Content-Type", CONTENT_TYPE);
+            });
+            return request;
+        };
 
         try {
             final AccessTokenResponse accessTokenResponse = oAuthClientService.getAccessTokenResponse();

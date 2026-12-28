@@ -20,10 +20,11 @@
 			<channel id="irCommand" typeId="irCommand"/>
 			<channel id="kbdCommand" typeId="kbdCommand"/>
 			<channel id="dvrStatus" typeId="dvrStatus"/>
+			<channel id="search" typeId="search"/>
 		</channels>
 
 		<properties>
-			<property name="thingTypeVersion">1</property>
+			<property name="thingTypeVersion">2</property>
 		</properties>
 
 		<representation-property>host</representation-property>
@@ -91,8 +92,8 @@
 			a recording is in progress on all available tuners). The TiVo must be in Live TV mode for this command to work. Type:
 			Number (1-9999) [Decimals allowed for OTA sub-channels], DisplayFormat: %d</description>
 		<tags>
-			<tag>Control</tag>
-			<tag>Channel</tag>
+			<point>Control</point>
+			<property>Channel</property>
 		</tags>
 		<state min="1" max="9999" step="0.1" pattern="%d"/>
 	</channel-type>
@@ -104,8 +105,8 @@
 			in Live TV mode for this command to work. Type: Number (1-9999) [Decimals allowed for OTA sub-channels],
 			DisplayFormat: %d</description>
 		<tags>
-			<tag>Control</tag>
-			<tag>Channel</tag>
+			<point>Control</point>
+			<property>Channel</property>
 		</tags>
 		<state min="1" max="9999" step="0.1" pattern="%d"></state>
 	</channel-type>
@@ -208,7 +209,13 @@
 	<channel-type id="dvrStatus">
 		<item-type>String</item-type>
 		<label>TiVo Status</label>
-		<description>Action return code / channel information returned by the TiVo. Type: String {ReadOnly)</description>
+		<description>Action return code / channel information returned by the TiVo. Type: String (read-only)</description>
 		<state readOnly="true" pattern="%s"/>
+	</channel-type>
+	<channel-type id="search">
+		<item-type>String</item-type>
+		<label>Search</label>
+		<description>Executes a search in the TiVo menu for the given string (write-only)</description>
+		<autoUpdatePolicy>veto</autoUpdatePolicy>
 	</channel-type>
 </thing:thing-descriptions>

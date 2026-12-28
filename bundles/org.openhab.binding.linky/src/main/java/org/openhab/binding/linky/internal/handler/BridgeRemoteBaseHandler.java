@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -38,10 +38,10 @@ import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.binding.BaseBridgeHandler;
 import org.openhab.core.types.Command;
+import org.ops4j.pax.web.service.http.HttpService;
 import org.osgi.framework.BundleContext;
 import org.osgi.service.component.ComponentContext;
 import org.osgi.service.component.annotations.Reference;
-import org.osgi.service.http.HttpService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -76,7 +76,7 @@ public abstract class BridgeRemoteBaseHandler extends BaseBridgeHandler {
             ComponentContext componentContext, Gson gson) {
         super(bridge);
 
-        SslContextFactory sslContextFactory = new SslContextFactory.Client();
+        SslContextFactory.Client sslContextFactory = new SslContextFactory.Client();
         try {
             SSLContext sslContext = SSLContext.getInstance("SSL");
             sslContext.init(null, new TrustManager[] { TrustAllTrustManager.getInstance() }, null);
@@ -118,11 +118,11 @@ public abstract class BridgeRemoteBaseHandler extends BaseBridgeHandler {
                     connectionInit();
                     updateStatus(ThingStatus.ONLINE);
                 } catch (LinkyException e) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
                 }
             } catch (Exception e) {
                 logger.warn("Unable to start Jetty HttpClient {}", e.getMessage());
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
             }
         });
     }
@@ -153,11 +153,6 @@ public abstract class BridgeRemoteBaseHandler extends BaseBridgeHandler {
         super.dispose();
     }
 
-    @Override
-    protected void updateStatus(ThingStatus status, ThingStatusDetail statusDetail, @Nullable String description) {
-        super.updateStatus(status, statusDetail, description);
-    }
-
     public abstract String getToken(ThingBaseRemoteHandler handler) throws LinkyException;
 
     @Override
@@ -177,6 +172,8 @@ public abstract class BridgeRemoteBaseHandler extends BaseBridgeHandler {
     public abstract String getAddressUrl();
 
     public abstract String getDailyConsumptionUrl();
+
+    public abstract String getDailyIndexUrl();
 
     public abstract String getMaxPowerUrl();
 

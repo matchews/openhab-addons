@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -24,6 +24,7 @@ import org.openhab.binding.ring.internal.handler.ChimeHandler;
 import org.openhab.binding.ring.internal.handler.DoorbellHandler;
 import org.openhab.binding.ring.internal.handler.OtherDeviceHandler;
 import org.openhab.binding.ring.internal.handler.StickupcamHandler;
+import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.io.net.http.HttpClientFactory;
 import org.openhab.core.net.HttpServiceUtil;
 import org.openhab.core.net.NetworkAddressService;
@@ -62,23 +63,22 @@ public class RingHandlerFactory extends BaseThingHandlerFactory {
 
     private final HttpClient httpClient;
     private final RingVideoServlet servlet;
-    private int httpPort;
+    private TimeZoneProvider timeZoneProvider;
+    private final int httpPort;
+    private final int httpsPort;
 
     public final Gson gson = new Gson();
 
     @Activate
     public RingHandlerFactory(@Reference NetworkAddressService networkAddressService,
             @Reference RingVideoServlet servlet, @Reference HttpClientFactory httpClientFactory,
-            ComponentContext componentContext) throws Exception {
+            @Reference TimeZoneProvider timeZoneProvider, ComponentContext componentContext) throws Exception {
         super.activate(componentContext);
         httpPort = HttpServiceUtil.getHttpServicePort(componentContext.getBundleContext());
-        if (httpPort == -1) {
-            httpPort = 8080;
-        }
+        httpsPort = HttpServiceUtil.getHttpServicePortSecure(componentContext.getBundleContext());
         this.servlet = servlet;
         this.networkAddressService = networkAddressService;
-
-        logger.debug("Using OH HTTP port {}", httpPort);
+        this.timeZoneProvider = timeZoneProvider;
 
         httpClient = httpClientFactory.createHttpClient("ring", new SslContextFactory.Client());
         httpClient.start();
@@ -101,19 +101,19 @@ public class RingHandlerFactory extends BaseThingHandlerFactory {
         logger.info("createHandler thingType: {}", thingTypeUID);
         if (thingTypeUID.equals(THING_TYPE_ACCOUNT)) {
             if (thing instanceof Bridge bridge) {
-                return new AccountHandler(bridge, networkAddressService, servlet, httpPort, httpClient);
+                return new AccountHandler(bridge, networkAddressService, servlet, httpPort, httpsPort, httpClient);
             } else {
                 logger.warn("Account Bridge configured as legacy Thing");
                 return null;
             }
         } else if (thingTypeUID.equals(THING_TYPE_DOORBELL)) {
-            return new DoorbellHandler(thing);
+            return new DoorbellHandler(thing, timeZoneProvider);
         } else if (thingTypeUID.equals(THING_TYPE_CHIME)) {
             return new ChimeHandler(thing);
         } else if (thingTypeUID.equals(THING_TYPE_STICKUPCAM)) {
-            return new StickupcamHandler(thing);
+            return new StickupcamHandler(thing, timeZoneProvider);
         } else if (thingTypeUID.equals(THING_TYPE_OTHERDEVICE)) {
-            return new OtherDeviceHandler(thing);
+            return new OtherDeviceHandler(thing, timeZoneProvider);
         }
         return null;
     }

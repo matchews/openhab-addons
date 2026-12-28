@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,14 +12,15 @@
  */
 package org.openhab.binding.matter.internal.client;
 
-import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.math.BigInteger;
 import java.net.URI;
 import java.net.URLEncoder;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -29,6 +30,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -36,9 +38,8 @@ import java.util.stream.Collectors;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.websocket.api.Callback;
 import org.eclipse.jetty.websocket.api.Session;
-import org.eclipse.jetty.websocket.api.WebSocketListener;
-import org.eclipse.jetty.websocket.api.WebSocketPolicy;
 import org.eclipse.jetty.websocket.client.ClientUpgradeRequest;
 import org.eclipse.jetty.websocket.client.WebSocketClient;
 import org.openhab.binding.matter.internal.client.dto.Endpoint;
@@ -52,9 +53,12 @@ import org.openhab.binding.matter.internal.client.dto.ws.BridgeEventMessage;
 import org.openhab.binding.matter.internal.client.dto.ws.BridgeEventTriggered;
 import org.openhab.binding.matter.internal.client.dto.ws.Event;
 import org.openhab.binding.matter.internal.client.dto.ws.EventTriggeredMessage;
+import org.openhab.binding.matter.internal.client.dto.ws.IcdStateMessage;
 import org.openhab.binding.matter.internal.client.dto.ws.Message;
 import org.openhab.binding.matter.internal.client.dto.ws.NodeDataMessage;
 import org.openhab.binding.matter.internal.client.dto.ws.NodeStateMessage;
+import org.openhab.binding.matter.internal.client.dto.ws.OtaUpdateAvailableMessage;
+import org.openhab.binding.matter.internal.client.dto.ws.OtaUpdateStatusMessage;
 import org.openhab.binding.matter.internal.client.dto.ws.Path;
 import org.openhab.binding.matter.internal.client.dto.ws.Request;
 import org.openhab.binding.matter.internal.client.dto.ws.Response;
@@ -84,7 +88,8 @@ import com.google.gson.reflect.TypeToken;
  * @author Dan Cunningham - Initial contribution
  */
 @NonNullByDefault
-public class MatterWebsocketClient implements WebSocketListener, MatterWebsocketService.NodeProcessListener {
+public class MatterWebsocketClient
+        implements Session.Listener.AutoDemanding, MatterWebsocketService.NodeProcessListener {
 
     protected final Logger logger = LoggerFactory.getLogger(getClass());
 
@@ -94,15 +99,18 @@ public class MatterWebsocketClient implements WebSocketListener, MatterWebsocket
     private final ScheduledExecutorService scheduler = ThreadPoolManager
             .getScheduledPool("matter.MatterWebsocketClient");
 
-    protected final Gson gson = new GsonBuilder().registerTypeAdapter(Node.class, new NodeDeserializer())
+    protected final Gson gson = new GsonBuilder().serializeNulls()
+            .registerTypeAdapter(Node.class, new NodeDeserializer())
             .registerTypeAdapter(BigInteger.class, new BigIntegerSerializer())
             .registerTypeHierarchyAdapter(BaseCluster.MatterEnum.class, new MatterEnumDeserializer())
+            .registerTypeHierarchyAdapter(BaseCluster.MatterEnum.class, new MatterEnumSerializer())
             .registerTypeAdapter(AttributeChangedMessage.class, new AttributeChangedMessageDeserializer())
             .registerTypeAdapter(EventTriggeredMessage.class, new EventTriggeredMessageDeserializer())
             .registerTypeAdapter(OctetString.class, new OctetStringDeserializer())
             .registerTypeAdapter(OctetString.class, new OctetStringSerializer()).create();
 
-    protected final WebSocketClient client = new WebSocketClient();
+    private final Object webSocketClientLock = new Object();
+    private @Nullable WebSocketClient webSocketClient;
     protected final ConcurrentHashMap<String, CompletableFuture<JsonElement>> pendingRequests = new ConcurrentHashMap<>();
     protected final CopyOnWriteArrayList<MatterClientListener> clientListeners = new CopyOnWriteArrayList<>();
 
@@ -142,17 +150,13 @@ public class MatterWebsocketClient implements WebSocketListener, MatterWebsocket
             pendingRequests.clear();
 
             if (session != null && session.isOpen()) {
-                session.disconnect();
                 session.close();
                 session = null;
             }
-        } catch (IOException e) {
-            logger.debug("Error trying to disconnect", e);
         } finally {
-            try {
-                client.stop();
-            } catch (Exception e) {
-                logger.debug("Error closing Web Socket", e);
+            synchronized (webSocketClientLock) {
+                stopWebSocketClient(webSocketClient);
+                webSocketClient = null;
             }
             MatterWebsocketService wss = this.wss;
             if (wss != null) {
@@ -227,12 +231,11 @@ public class MatterWebsocketClient implements WebSocketListener, MatterWebsocket
     }
 
     @Override
-    public void onWebSocketConnect(@Nullable Session session) {
+    public void onWebSocketOpen(@Nullable Session session) {
         if (session != null) {
-            final WebSocketPolicy currentPolicy = session.getPolicy();
-            currentPolicy.setInputBufferSize(BUFFER_SIZE);
-            currentPolicy.setMaxTextMessageSize(BUFFER_SIZE);
-            currentPolicy.setMaxBinaryMessageSize(BUFFER_SIZE);
+            session.setInputBufferSize(BUFFER_SIZE);
+            session.setMaxTextMessageSize(BUFFER_SIZE);
+            session.setMaxBinaryMessageSize(BUFFER_SIZE);
             this.session = session;
             for (MatterClientListener listener : clientListeners) {
                 listener.onConnect();
@@ -263,8 +266,8 @@ public class MatterWebsocketClient implements WebSocketListener, MatterWebsocket
                 }
                 logger.debug("result type: {} ", response.type);
                 if (response.type != ResponseType.RESULT_SUCCESS) {
-                    future.completeExceptionally(
-                            new MatterRequestException(response.error, MatterErrorCode.fromErrorId(response.errorId)));
+                    future.completeExceptionally(new MatterRequestException(response.error,
+                            MatterErrorCode.fromErrorId(response.errorId), true));
                 } else {
                     future.complete(response.result);
                 }
@@ -277,8 +280,14 @@ public class MatterWebsocketClient implements WebSocketListener, MatterWebsocket
                 switch (event.type) {
                     case "attributeChanged":
                         logger.debug("attributeChanged message {}", event.data);
-                        AttributeChangedMessage changedMessage = gson.fromJson(event.data,
-                                AttributeChangedMessage.class);
+                        AttributeChangedMessage changedMessage;
+                        try {
+                            changedMessage = gson.fromJson(event.data, AttributeChangedMessage.class);
+                        } catch (JsonParseException e) {
+                            // otherwise lost silently, as nothing reads the result of the submitted task
+                            logger.debug("Could not deserialize AttributeChangedMessage {}", event.data, e);
+                            return;
+                        }
                         if (changedMessage == null) {
                             logger.debug("invalid AttributeChangedMessage");
                             return;
@@ -367,6 +376,53 @@ public class MatterWebsocketClient implements WebSocketListener, MatterWebsocket
                             }
                         }
                         break;
+                    case "updateAvailable":
+                        logger.debug("updateAvailable message {}", event.data);
+                        OtaUpdateAvailableMessage otaMessage = gson.fromJson(event.data,
+                                OtaUpdateAvailableMessage.class);
+                        if (otaMessage == null) {
+                            logger.debug("invalid OtaUpdateAvailableMessage");
+                            return;
+                        }
+                        for (MatterClientListener listener : clientListeners) {
+                            try {
+                                listener.onEvent(otaMessage);
+                            } catch (Exception e) {
+                                logger.debug("Error notifying listener", e);
+                            }
+                        }
+                        break;
+                    case "otaUpdateStatus":
+                        logger.debug("otaUpdateStatus message {}", event.data);
+                        OtaUpdateStatusMessage otaStatusMessage = gson.fromJson(event.data,
+                                OtaUpdateStatusMessage.class);
+                        if (otaStatusMessage == null || otaStatusMessage.status == null) {
+                            logger.debug("invalid OtaUpdateStatusMessage");
+                            return;
+                        }
+                        for (MatterClientListener listener : clientListeners) {
+                            try {
+                                listener.onEvent(otaStatusMessage);
+                            } catch (Exception e) {
+                                logger.debug("Error notifying listener", e);
+                            }
+                        }
+                        break;
+                    case "icdState":
+                        logger.debug("icdState message {}", event.data);
+                        IcdStateMessage icdStateMessage = gson.fromJson(event.data, IcdStateMessage.class);
+                        if (icdStateMessage == null) {
+                            logger.debug("invalid IcdStateMessage");
+                            return;
+                        }
+                        for (MatterClientListener listener : clientListeners) {
+                            try {
+                                listener.onEvent(icdStateMessage);
+                            } catch (Exception e) {
+                                logger.debug("Error notifying listener", e);
+                            }
+                        }
+                        break;
                     case "ready":
                         for (MatterClientListener listener : clientListeners) {
                             listener.onReady();
@@ -393,8 +449,9 @@ public class MatterWebsocketClient implements WebSocketListener, MatterWebsocket
     }
 
     @Override
-    public void onWebSocketBinary(byte @Nullable [] payload, int offset, int len) {
+    public void onWebSocketBinary(@NonNullByDefault({}) ByteBuffer payload, @NonNullByDefault({}) Callback callback) {
         logger.debug("onWebSocketBinary data, not supported");
+        callback.succeed();
     }
 
     protected CompletableFuture<JsonElement> sendMessage(String namespace, String functionName,
@@ -404,14 +461,13 @@ public class MatterWebsocketClient implements WebSocketListener, MatterWebsocket
 
     protected CompletableFuture<JsonElement> sendMessage(String namespace, String functionName, @Nullable Object args[],
             int timeoutSeconds) {
-        if (timeoutSeconds <= 0) {
-            timeoutSeconds = REQUEST_TIMEOUT_SECONDS;
-        }
+        final int effectiveTimeoutSeconds = timeoutSeconds > 0 ? timeoutSeconds : REQUEST_TIMEOUT_SECONDS;
         CompletableFuture<JsonElement> responseFuture = new CompletableFuture<>();
 
         Session session = this.session;
         if (session == null) {
             logger.debug("Could not send {} {} : no valid session", namespace, functionName);
+            responseFuture.completeExceptionally(new MatterRequestException("No valid session", null, false));
             return responseFuture;
         }
         String requestId = UUID.randomUUID().toString();
@@ -419,16 +475,24 @@ public class MatterWebsocketClient implements WebSocketListener, MatterWebsocket
         Request message = new Request(requestId, namespace, functionName, args);
         String jsonMessage = gson.toJson(message);
         logger.debug("sendMessage: {}", jsonMessage);
-        session.getRemote().sendStringByFuture(jsonMessage);
+        session.sendText(jsonMessage, Callback.from(() -> {
+        }, cause -> {
+            logger.debug("Failed to send {} {} with id {}", namespace, functionName, requestId, cause);
+            CompletableFuture<JsonElement> future = pendingRequests.remove(requestId);
+            if (future != null) {
+                future.completeExceptionally(
+                        new MatterRequestException("Failed to send request: " + cause.getMessage(), null, false));
+            }
+        }));
 
         // timeout handling
         scheduler.schedule(() -> {
             CompletableFuture<JsonElement> future = pendingRequests.remove(requestId);
             if (future != null && !future.isDone()) {
                 future.completeExceptionally(new TimeoutException(String.format(
-                        "Request %s:%s timed out after %d seconds", namespace, functionName, REQUEST_TIMEOUT_SECONDS)));
+                        "Request %s:%s timed out after %d seconds", namespace, functionName, effectiveTimeoutSeconds)));
             }
-        }, timeoutSeconds, TimeUnit.SECONDS);
+        }, effectiveTimeoutSeconds, TimeUnit.SECONDS);
 
         return responseFuture;
     }
@@ -445,10 +509,34 @@ public class MatterWebsocketClient implements WebSocketListener, MatterWebsocket
 
         logger.debug("Connecting {}", dest);
         WebSocketClient client = new WebSocketClient();
-        client.setMaxIdleTimeout(Long.MAX_VALUE);
-        client.start();
+        client.setIdleTimeout(Duration.ofSeconds(Long.MAX_VALUE / 1000));
         URI uri = new URI(dest);
-        client.connect(this, uri, new ClientUpgradeRequest()).get();
+        Future<Session> connection;
+        // stop the existing client and atomically swap in the new one
+        // connect() restarts a stopped client, so a disconnect must not stop it until connect() returns
+        synchronized (webSocketClientLock) {
+            stopWebSocketClient(webSocketClient);
+            webSocketClient = client;
+            startWebSocketClient(client);
+            connection = client.connect(this, uri, new ClientUpgradeRequest());
+        }
+        connection.get();
+    }
+
+    void startWebSocketClient(WebSocketClient client) throws Exception {
+        client.start();
+    }
+
+    private void stopWebSocketClient(@Nullable WebSocketClient client) {
+        if (client != null) {
+            scheduler.execute(() -> {
+                try {
+                    client.stop();
+                } catch (Exception e) {
+                    logger.debug("Error closing Web Socket", e);
+                }
+            });
+        }
     }
 
     @NonNullByDefault({})
@@ -574,7 +662,7 @@ public class MatterWebsocketClient implements WebSocketListener, MatterWebsocket
                     // Use reflection to find the field type
                     Field field = getField(clusterClass, path.attributeName);
                     if (field != null) {
-                        value = context.deserialize(valueElement, field.getType());
+                        value = context.deserialize(valueElement, field.getGenericType());
                     }
                 } catch (NoSuchFieldException e) {
                     logger.debug("Field not found for attribute: {}", path.attributeName, e);
@@ -638,10 +726,25 @@ public class MatterWebsocketClient implements WebSocketListener, MatterWebsocket
             if (BaseCluster.MatterEnum.class.isAssignableFrom(rawType) && rawType.isEnum()) {
                 @SuppressWarnings("unchecked")
                 Class<? extends BaseCluster.MatterEnum> enumType = (Class<? extends BaseCluster.MatterEnum>) rawType;
-                return BaseCluster.MatterEnum.fromValue(enumType, value);
+                try {
+                    return BaseCluster.MatterEnum.fromValue(enumType, value);
+                } catch (IllegalArgumentException e) {
+                    // Some devices report values outside the values defined by the Matter spec. Treat these as null
+                    // rather than failing the deserialization of the entire cluster.
+                    logger.debug("Unknown value {} for enum {}, returning null", value, rawType.getSimpleName());
+                    return null;
+                }
             }
 
             throw new JsonParseException("Unable to deserialize " + typeOfT);
+        }
+    }
+
+    @NonNullByDefault({})
+    class MatterEnumSerializer implements JsonSerializer<BaseCluster.MatterEnum> {
+        @Override
+        public JsonElement serialize(BaseCluster.MatterEnum src, Type typeOfSrc, JsonSerializationContext context) {
+            return new JsonPrimitive(src.getValue());
         }
     }
 
@@ -681,7 +784,24 @@ public class MatterWebsocketClient implements WebSocketListener, MatterWebsocket
         @Override
         public OctetString deserialize(JsonElement json, Type typeOfT, JsonDeserializationContext context)
                 throws JsonParseException {
-            return new OctetString(json.getAsString());
+            if (json.isJsonPrimitive()) {
+                // Handle hex string format: "AABBCCDD"
+                return new OctetString(json.getAsString());
+            } else if (json.isJsonObject()) {
+                // Handle Buffer object format: {"type": "Buffer", "data": [170, 187, 204, 221]}
+                JsonObject obj = json.getAsJsonObject();
+                if (obj.has("data")) {
+                    JsonArray dataArray = obj.getAsJsonArray("data");
+                    byte[] bytes = new byte[dataArray.size()];
+                    for (int i = 0; i < dataArray.size(); i++) {
+                        bytes[i] = dataArray.get(i).getAsByte();
+                    }
+                    return new OctetString(bytes);
+                }
+                throw new JsonParseException("OctetString object missing 'data' field: " + json);
+            } else {
+                throw new JsonParseException("Unexpected OctetString format: " + json);
+            }
         }
     }
 

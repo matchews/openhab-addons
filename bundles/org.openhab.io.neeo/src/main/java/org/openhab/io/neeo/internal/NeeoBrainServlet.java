@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -74,7 +74,7 @@ public class NeeoBrainServlet extends AbstractServlet {
         NeeoUtil.requireNotEmpty(brainId, "brainId cannot be empty");
         Objects.requireNonNull(ipAddress, "ipAddress cannot be null");
 
-        final NeeoApi api = new NeeoApi(ipAddress.getHostAddress(), brainId, context, httpClient, httpClientFactory);
+        final NeeoApi api = new NeeoApi(ipAddress, brainId, context, httpClient, httpClientFactory);
         api.start();
 
         return new NeeoBrainServlet(context, servletUrl, api, httpClient, httpClientFactory);

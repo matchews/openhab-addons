@@ -4,10 +4,11 @@ This binding connects Tasmota flashed smart plugs with 1, 2, 3 or 4 relay channe
 The plug must report the status of the relay via the url `http://$PLUG_IP/cm?cmnd=Power` in order for the binding to work.
 The energy monitoring channels can be used if the plug reports energy status via the url `http://$PLUG_IP/cm?cmnd=Status%2010`.
 See the [Tasmota Supported Devices Repository](https://templates.blakadder.com/plug.html) for a list of supported plugs.
+If the binding fails to connect, go to the plug's home page and choose Configuration > Other, check **HTTP API enable**, and then press Save.
 
 ## Supported Things
 
-There is exactly one supported thing type, which represents any supported Tasmota smart plug.
+There is exactly one supported Thing type, which represents any supported Tasmota smart plug.
 It has the `plug` id.
 Multiple Things can be added if more than one plug is to be controlled.
 
@@ -30,7 +31,7 @@ The refresh interval and number of channels can be overridden from the default.
 
 ## Channels
 
-The number of channels depends of on the `numChannels` configuration parameter.
+The number of channels depends on the `numChannels` configuration parameter.
 Channels above the number specified are automatically removed.
 Therefore `numChannels` cannot be changed upward after Thing creation.
 If the number of channels must be increased, delete the Thing and re-create it with the correct number.

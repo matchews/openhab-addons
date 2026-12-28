@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -13,6 +13,7 @@
 package org.openhab.binding.knx.internal.handler;
 
 import java.io.File;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -30,6 +31,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.knx.internal.client.KNXClient;
 import org.openhab.binding.knx.internal.client.StatusUpdateCallback;
+import org.openhab.binding.knx.internal.config.BridgeConfiguration;
 import org.openhab.core.OpenHAB;
 import org.openhab.core.common.ThreadPoolManager;
 import org.openhab.core.thing.Bridge;
@@ -37,18 +39,21 @@ import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.binding.BaseBridgeHandler;
+import org.openhab.core.thing.binding.ThingHandlerService;
 import org.openhab.core.types.Command;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-import tuwien.auto.calimero.GroupAddress;
-import tuwien.auto.calimero.IndividualAddress;
-import tuwien.auto.calimero.KNXFormatException;
-import tuwien.auto.calimero.knxnetip.SecureConnection;
-import tuwien.auto.calimero.secure.Keyring;
-import tuwien.auto.calimero.secure.Keyring.Backbone;
-import tuwien.auto.calimero.secure.Keyring.Interface;
-import tuwien.auto.calimero.secure.KnxSecureException;
-import tuwien.auto.calimero.secure.Security;
-import tuwien.auto.calimero.xml.KNXMLException;
+import io.calimero.GroupAddress;
+import io.calimero.IndividualAddress;
+import io.calimero.KNXFormatException;
+import io.calimero.knxnetip.SecureConnection;
+import io.calimero.secure.Keyring;
+import io.calimero.secure.Keyring.Backbone;
+import io.calimero.secure.Keyring.Interface;
+import io.calimero.secure.KnxSecureException;
+import io.calimero.secure.Security;
+import io.calimero.xml.KNXMLException;
 
 /**
  * The {@link KNXBridgeBaseThingHandler} is responsible for handling commands, which are
@@ -89,9 +94,11 @@ public abstract class KNXBridgeBaseThingHandler extends BaseBridgeHandler implem
     public record CommandExtensionData(SortedMap<String, Long> unknownGA) {
     }
 
+    private final Logger logger = LoggerFactory.getLogger(KNXBridgeBaseThingHandler.class);
     private final ScheduledExecutorService knxScheduler = ThreadPoolManager.getScheduledPool("knx");
     private final ScheduledExecutorService backgroundScheduler = Executors.newSingleThreadScheduledExecutor();
-    protected Optional<Keyring> keyring;
+    @Nullable
+    protected Keyring keyring;
     // password used to protect content of the keyring
     private String keyringPassword = "";
     // backbone key (shared password used for secure router mode)
@@ -103,7 +110,7 @@ public abstract class KNXBridgeBaseThingHandler extends BaseBridgeHandler implem
 
     public KNXBridgeBaseThingHandler(Bridge bridge) {
         super(bridge);
-        keyring = Optional.empty();
+        keyring = null;
         openhabSecurity = Security.newSecurity();
         secureRouting = new SecureRoutingConfig();
         secureTunnel = new SecureTunnelConfig();
@@ -112,8 +119,29 @@ public abstract class KNXBridgeBaseThingHandler extends BaseBridgeHandler implem
 
     protected abstract KNXClient getClient();
 
+    @Override
+    public Collection<Class<? extends ThingHandlerService>> getServices() {
+        return List.of(KNXActions.class);
+    }
+
     public CommandExtensionData getCommandExtensionData() {
         return commandExtensionData;
+    }
+
+    /**
+     * Whether the rule actions writeGroup and readGroup may run. Off by default: thing actions can also be executed
+     * through the REST API with user rights, which would bypass the group addresses the admin configured.
+     */
+    public boolean isGroupActionsEnabled() {
+        return getConfigAs(BridgeConfiguration.class).isEnableGroupActions();
+    }
+
+    protected void warnIfGroupActionsEnabled() {
+        if (isGroupActionsEnabled()) {
+            logger.warn(
+                    "Group actions are enabled on bridge {}. Any client with user access to the REST API can now write to and read from any group address. This is not recommended for daily use, disable 'enableGroupActions' when done.",
+                    thing.getUID());
+        }
     }
 
     /***
@@ -146,7 +174,7 @@ public abstract class KNXBridgeBaseThingHandler extends BaseBridgeHandler implem
     protected boolean initializeSecurity(String cKeyringFile, String cKeyringPassword, String cRouterBackboneGroupKey,
             String cTunnelDevAuth, String cTunnelUser, String cTunnelPassword, String cTunnelSourceAddr)
             throws KnxSecureException {
-        keyring = Optional.empty();
+        keyring = null;
         keyringPassword = "";
         IndividualAddress secureTunnelSourceAddr = null;
         secureRouting = new SecureRoutingConfig();
@@ -203,11 +231,11 @@ public abstract class KNXBridgeBaseThingHandler extends BaseBridgeHandler implem
                 // load keyring file from config dir, folder misc
                 String keyringUri = OpenHAB.getConfigFolder() + File.separator + "misc" + File.separator + cKeyringFile;
                 try {
-                    keyring = Optional.ofNullable(Keyring.load(keyringUri));
+                    keyring = Keyring.load(keyringUri);
                 } catch (KNXMLException e) {
                     throw new KnxSecureException("keyring file configured, but loading failed: ", e);
                 }
-                if (!keyring.isPresent()) {
+                if (keyring == null) {
                     throw new KnxSecureException("keyring file configured, but loading failed: " + keyringUri);
                 }
 
@@ -221,24 +249,24 @@ public abstract class KNXBridgeBaseThingHandler extends BaseBridgeHandler implem
                 // We use a specific Security instance instead of default Calimero static instance
                 // Security.defaultInstallation().
                 // This necessary as it seems there is no possibility to clear the global instance on config changes.
-                openhabSecurity.useKeyring(keyring.get(), keyringPassword.toCharArray());
+                openhabSecurity.useKeyring(keyring, keyringPassword.toCharArray());
 
                 securityInitialized = true;
             } catch (KnxSecureException e) {
-                keyring = Optional.empty();
+                keyring = null;
                 keyringPassword = "";
                 throw e;
             } catch (Exception e) {
                 // load() may throw KnxSecureException or other undeclared exceptions, e.g. UncheckedIOException when
                 // file is not found
-                keyring = Optional.empty();
+                keyring = null;
                 keyringPassword = "";
                 throw new KnxSecureException("keyring file configured, but loading failed", e);
             }
         }
 
         // step 4: router: load backboneGroupKey from keyring if not manually specified
-        if ((secureRouting.backboneGroupKey.length == 0) && (keyring.isPresent())) {
+        if ((secureRouting.backboneGroupKey.length == 0) && (keyring != null)) {
             // backbone group key is only available if secure routers are present
             final Optional<byte[]> key = secHelperReadBackboneKey(keyring, keyringPassword);
             if (key.isPresent()) {
@@ -251,9 +279,9 @@ public abstract class KNXBridgeBaseThingHandler extends BaseBridgeHandler implem
         // default to 2000ms
         // this parameter is currently not exposed in config, in case it must be set by using the keyring
         secureRouting.latencyToleranceMs = 2000;
-        if (keyring.isPresent()) {
+        if (keyring != null) {
             // backbone latency is only relevant if secure routers are present
-            final Optional<Backbone> bb = keyring.get().backbone();
+            final Optional<Backbone> bb = keyring.backbone();
             if (bb.isPresent()) {
                 final long toleranceMs = bb.get().latencyTolerance().toMillis();
                 secureRouting.latencyToleranceMs = toleranceMs;
@@ -263,7 +291,7 @@ public abstract class KNXBridgeBaseThingHandler extends BaseBridgeHandler implem
         // step 6: tunnel: load data from keyring
         if (secureTunnelSourceAddr != null) {
             // requires a valid keyring
-            if (!keyring.isPresent()) {
+            if (keyring == null) {
                 throw new KnxSecureException("valid keyring specification required for secure tunnel mode");
             }
             // other parameters will not be accepted, since all is read from keyring in this case
@@ -304,16 +332,15 @@ public abstract class KNXBridgeBaseThingHandler extends BaseBridgeHandler implem
         return parsed;
     }
 
-    public static Optional<byte[]> secHelperReadBackboneKey(Optional<Keyring> keyring, String keyringPassword) {
-        if (keyring.isEmpty()) {
+    public static Optional<byte[]> secHelperReadBackboneKey(@Nullable Keyring keyring, String keyringPassword) {
+        if (keyring == null) {
             throw new KnxSecureException("keyring not available, cannot read backbone key");
         }
-        final Optional<Backbone> bb = keyring.get().backbone();
+        final Optional<Backbone> bb = keyring.backbone();
         if (bb.isPresent()) {
             final Optional<byte[]> gk = bb.get().groupKey();
             if (gk.isPresent()) {
-                byte[] secureRoutingBackboneGroupKey = keyring.get().decryptKey(gk.get(),
-                        keyringPassword.toCharArray());
+                byte[] secureRoutingBackboneGroupKey = keyring.decryptKey(gk.get(), keyringPassword.toCharArray());
                 if (secureRoutingBackboneGroupKey.length != 16) {
                     throw new KnxSecureException("backbone key found, unexpected length != 16");
                 }
@@ -323,14 +350,14 @@ public abstract class KNXBridgeBaseThingHandler extends BaseBridgeHandler implem
         return Optional.empty();
     }
 
-    public static Optional<SecureTunnelConfig> secHelperReadTunnelConfig(Optional<Keyring> keyring,
+    public static Optional<SecureTunnelConfig> secHelperReadTunnelConfig(@Nullable Keyring keyring,
             String keyringPassword, IndividualAddress secureTunnelSourceAddr) {
-        if (keyring.isEmpty()) {
+        if (keyring == null) {
             throw new KnxSecureException("keyring not available, cannot read tunnel config");
         }
         // iterate all interfaces to find matching secureTunnelSourceAddr
         SecureTunnelConfig secureTunnel = new SecureTunnelConfig();
-        Iterator<List<Interface>> itInterface = keyring.get().interfaces().values().iterator();
+        Iterator<List<Interface>> itInterface = keyring.interfaces().values().iterator();
         boolean complete = false;
         while (!complete && itInterface.hasNext()) {
             List<Interface> eInterface = itInterface.next();
@@ -343,14 +370,14 @@ public abstract class KNXBridgeBaseThingHandler extends BaseBridgeHandler implem
                     String pw = "";
                     final Optional<byte[]> pwBytes = eTunnel.password();
                     if (pwBytes.isPresent()) {
-                        pw = new String(keyring.get().decryptPassword(pwBytes.get(), keyringPassword.toCharArray()));
+                        pw = new String(keyring.decryptPassword(pwBytes.get(), keyringPassword.toCharArray()));
                         secureTunnel.userKey = SecureConnection.hashUserPassword(pw.toCharArray());
                     }
 
                     String au = "";
                     final Optional<byte[]> auBytes = eTunnel.authentication();
                     if (auBytes.isPresent()) {
-                        au = new String(keyring.get().decryptPassword(auBytes.get(), keyringPassword.toCharArray()));
+                        au = new String(keyring.decryptPassword(auBytes.get(), keyringPassword.toCharArray()));
                         secureTunnel.devKey = SecureConnection.hashDeviceAuthenticationPassword(au.toCharArray())
                                 .clone();
                     }
@@ -414,7 +441,7 @@ public abstract class KNXBridgeBaseThingHandler extends BaseBridgeHandler implem
     }
 
     @Override
-    public void updateStatus(ThingStatus status, ThingStatusDetail statusDetail, @Nullable String description) {
-        super.updateStatus(status, statusDetail, description);
+    public void updateStatus(ThingStatusDetail statusDetail, @Nullable String description) {
+        super.updateStatus(statusDetail, description);
     }
 }

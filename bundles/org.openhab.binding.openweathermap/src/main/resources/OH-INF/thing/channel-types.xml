@@ -124,6 +124,22 @@
 		</channels>
 	</channel-group-type>
 
+	<channel-group-type id="airPollutionHourlyTimeSeries">
+		<label>Air Pollution Hourly Forecast</label>
+		<description>Hourly air pollution forecast.</description>
+		<channels>
+			<channel id="airQualityIndex" typeId="air-quality-index"/>
+			<channel id="particulateMatter2dot5" typeId="particulate-matter-2dot5"/>
+			<channel id="particulateMatter10" typeId="particulate-matter-10"/>
+			<channel id="carbonMonoxide" typeId="carbon-monoxide"/>
+			<channel id="nitrogenMonoxide" typeId="nitrogen-monoxide"/>
+			<channel id="nitrogenDioxide" typeId="nitrogen-dioxide"/>
+			<channel id="ozone" typeId="ozone"/>
+			<channel id="sulphurDioxide" typeId="sulphur-dioxide"/>
+			<channel id="ammonia" typeId="ammonia"/>
+		</channels>
+	</channel-group-type>
+
 	<channel-group-type id="oneCallCurrent">
 		<label>One Call API Current Weather</label>
 		<description>Current weather data from the One Call API.</description>
@@ -181,6 +197,7 @@
 			<channel id="pressure" typeId="system.barometric-pressure"/>
 			<channel id="humidity" typeId="system.atmospheric-humidity"/>
 			<channel id="dew-point" typeId="dew-point"/>
+			<channel id="uvindex" typeId="uvindex"/>
 			<channel id="wind-speed" typeId="system.wind-speed"/>
 			<channel id="wind-direction" typeId="system.wind-direction"/>
 			<channel id="gust-speed" typeId="gust-speed"/>
@@ -356,6 +373,32 @@
 		</channels>
 	</channel-group-type>
 
+	<channel-group-type id="oneCallForecast">
+		<label>One Call Forecast</label>
+		<description>Unified 5-day weather forecast TimeSeries merging One Call API 3.0 hourly data (0–48 h) with Forecast5
+			3-hourly data (48–120 h). The dew-point and uvindex channels are only populated for the 0–48 h window.</description>
+		<channels>
+			<channel id="condition" typeId="condition"/>
+			<channel id="condition-id" typeId="condition-id"/>
+			<channel id="icon" typeId="condition-icon"/>
+			<channel id="icon-id" typeId="condition-icon-id"/>
+			<channel id="temperature" typeId="system.outdoor-temperature"/>
+			<channel id="apparent-temperature" typeId="apparent-temperature"/>
+			<channel id="pressure" typeId="system.barometric-pressure"/>
+			<channel id="humidity" typeId="system.atmospheric-humidity"/>
+			<channel id="dew-point" typeId="dew-point"/>
+			<channel id="uvindex" typeId="uvindex"/>
+			<channel id="wind-speed" typeId="system.wind-speed"/>
+			<channel id="wind-direction" typeId="system.wind-direction"/>
+			<channel id="gust-speed" typeId="gust-speed"/>
+			<channel id="cloudiness" typeId="cloudiness"/>
+			<channel id="precip-probability" typeId="precip-probability"/>
+			<channel id="rain" typeId="rain"/>
+			<channel id="snow" typeId="snow"/>
+			<channel id="visibility" typeId="visibility"/>
+		</channels>
+	</channel-group-type>
+
 	<!-- Channels for OpenWeatherMap Binding -->
 	<channel-type id="station-id">
 		<item-type>String</item-type>
@@ -377,8 +420,8 @@
 		<description>Time of data observation.</description>
 		<category>Time</category>
 		<tags>
-			<tag>Status</tag>
-			<tag>Timestamp</tag>
+			<point>Status</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tY-%1$tm-%1$td %1$tH:%1$tM:%1$tS"/>
 	</channel-type>
@@ -389,8 +432,8 @@
 		<description>Time of sunrise for the given day.</description>
 		<category>Time</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Timestamp</tag>
+			<point>Forecast</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tY-%1$tm-%1$td %1$tH:%1$tM:%1$tS"/>
 	</channel-type>
@@ -401,8 +444,8 @@
 		<description>Time of sunset for the given day.</description>
 		<category>Time</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Timestamp</tag>
+			<point>Forecast</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tY-%1$tm-%1$td %1$tH:%1$tM:%1$tS"/>
 	</channel-type>
@@ -413,8 +456,8 @@
 		<description>Time of moonrise for the given day.</description>
 		<category>Time</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Timestamp</tag>
+			<point>Forecast</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tY-%1$tm-%1$td %1$tH:%1$tM:%1$tS"/>
 	</channel-type>
@@ -425,8 +468,8 @@
 		<description>Time of moonset for the given day.</description>
 		<category>Time</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Timestamp</tag>
+			<point>Forecast</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tY-%1$tm-%1$td %1$tH:%1$tM:%1$tS"/>
 	</channel-type>
@@ -435,11 +478,11 @@
 		<item-type>Number</item-type>
 		<label>Moon Phase</label>
 		<description>Moon phase for the given day. 0 and 1 are 'new moon', 0.25 is 'first quarter moon', 0.5 is 'full moon'
-			and 0.75 is 'last quarter moon'. The periods in between are called 'waxing crescent', 'waxing gibous', 'waning
-			gibous', and 'waning crescent', respectively.</description>
+			and 0.75 is 'last quarter moon'. The periods in between are called 'waxing crescent', 'waxing gibbous', 'waning
+			gibbous', and 'waning crescent', respectively.</description>
 		<category>Moon</category>
 		<tags>
-			<tag>Forecast</tag>
+			<point>Forecast</point>
 		</tags>
 		<state readOnly="true" pattern="%.2f"/>
 	</channel-type>
@@ -450,8 +493,8 @@
 		<description>Time of data forecasted.</description>
 		<category>Time</category>
 		<tags>
-			<tag>Status</tag>
-			<tag>Timestamp</tag>
+			<point>Status</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tY-%1$tm-%1$td %1$tH:%1$tM:%1$tS"/>
 	</channel-type>
@@ -462,8 +505,8 @@
 		<description>Date of data forecasted.</description>
 		<category>Time</category>
 		<tags>
-			<tag>Status</tag>
-			<tag>Timestamp</tag>
+			<point>Status</point>
+			<property>Timestamp</property>
 		</tags>
 		<state readOnly="true" pattern="%1$tY-%1$tm-%1$td"/>
 	</channel-type>
@@ -474,7 +517,7 @@
 		<description>Current weather condition.</description>
 		<category>Sun_Clouds</category>
 		<tags>
-			<tag>Forecast</tag>
+			<point>Forecast</point>
 		</tags>
 		<state readOnly="true"/>
 	</channel-type>
@@ -485,7 +528,7 @@
 		<description>Forecasted weather condition.</description>
 		<category>Sun_Clouds</category>
 		<tags>
-			<tag>Forecast</tag>
+			<point>Forecast</point>
 		</tags>
 		<state readOnly="true"/>
 	</channel-type>
@@ -517,8 +560,8 @@
 		<description>Forecasted outdoor temperature.</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Temperature</tag>
+			<point>Forecast</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -529,8 +572,8 @@
 		<description>Minimum forecasted outdoor temperature.</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Temperature</tag>
+			<point>Forecast</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -541,8 +584,8 @@
 		<description>Maximum forecasted outdoor temperature.</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Temperature</tag>
+			<point>Forecast</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -553,8 +596,8 @@
 		<description>Forecasted outdoor temperature for the day.</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Temperature</tag>
+			<point>Forecast</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -565,8 +608,8 @@
 		<description>Forecasted outdoor temperature for the morning.</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Temperature</tag>
+			<point>Forecast</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -577,8 +620,8 @@
 		<description>Forecasted outdoor temperature for the evening.</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Temperature</tag>
+			<point>Forecast</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -589,8 +632,8 @@
 		<description>Forecasted outdoor temperature for the night.</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Temperature</tag>
+			<point>Forecast</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -601,8 +644,8 @@
 		<description>Current apparent temperature.</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Temperature</tag>
+			<point>Forecast</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -613,8 +656,8 @@
 		<description>Forecasted apparent temperature in the morning.</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Temperature</tag>
+			<point>Forecast</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -625,8 +668,8 @@
 		<description>Forecasted apparent temperature during the day.</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Temperature</tag>
+			<point>Forecast</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -637,8 +680,8 @@
 		<description>Forecasted apparent temperature at the evening.</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Temperature</tag>
+			<point>Forecast</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -657,8 +700,8 @@
 		<description>Forecasted dew-point temperature.</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Temperature</tag>
+			<point>Forecast</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -669,8 +712,8 @@
 		<description>Precipitation volume of the related timespan.</description>
 		<category>Rain</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Rain</tag>
+			<point>Measurement</point>
+			<property>Rain</property>
 		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
@@ -681,8 +724,8 @@
 		<description>Forecasted apparent temperature.</description>
 		<category>Temperature</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Temperature</tag>
+			<point>Forecast</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -693,8 +736,8 @@
 		<description>Forecasted barometric pressure.</description>
 		<category>Pressure</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Pressure</tag>
+			<point>Forecast</point>
+			<property>Pressure</property>
 		</tags>
 		<state readOnly="true" pattern="%.3f %unit%"/>
 	</channel-type>
@@ -705,8 +748,8 @@
 		<description>Forecasted atmospheric relative humidity.</description>
 		<category>Humidity</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Humidity</tag>
+			<point>Forecast</point>
+			<property>Humidity</property>
 		</tags>
 		<state readOnly="true" pattern="%.0f %%"/>
 	</channel-type>
@@ -717,8 +760,8 @@
 		<description>Forecasted wind speed.</description>
 		<category>Wind</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Wind</tag>
+			<point>Forecast</point>
+			<property>Wind</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -729,8 +772,8 @@
 		<description>Forecasted wind direction expressed as an angle.</description>
 		<category>Wind</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Wind</tag>
+			<point>Forecast</point>
+			<property>Wind</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -741,8 +784,8 @@
 		<description>Current gust speed.</description>
 		<category>Wind</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Wind</tag>
+			<point>Measurement</point>
+			<property>Wind</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -753,8 +796,8 @@
 		<description>Forecasted gust speed.</description>
 		<category>Wind</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Wind</tag>
+			<point>Forecast</point>
+			<property>Wind</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -765,7 +808,7 @@
 		<description>Current cloudiness.</description>
 		<category>Sun_Clouds</category>
 		<tags>
-			<tag>Measurement</tag>
+			<point>Measurement</point>
 		</tags>
 		<state readOnly="true" pattern="%d %unit%"/>
 	</channel-type>
@@ -776,7 +819,7 @@
 		<description>Forecasted cloudiness.</description>
 		<category>Sun_Clouds</category>
 		<tags>
-			<tag>Forecast</tag>
+			<point>Forecast</point>
 		</tags>
 		<state readOnly="true" pattern="%d %unit%"/>
 	</channel-type>
@@ -787,8 +830,8 @@
 		<description>Rain volume of the last hour.</description>
 		<category>Rain</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Rain</tag>
+			<point>Measurement</point>
+			<property>Rain</property>
 		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
@@ -799,8 +842,8 @@
 		<description>Forecasted rain volume.</description>
 		<category>Rain</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Rain</tag>
+			<point>Forecast</point>
+			<property>Rain</property>
 		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
@@ -811,8 +854,8 @@
 		<description>Snow volume of the last hour.</description>
 		<category>Snow</category>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Precipitation</tag>
+			<point>Measurement</point>
+			<property>Precipitation</property>
 		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
@@ -823,8 +866,8 @@
 		<description>Forecasted snow volume.</description>
 		<category>Snow</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Precipitation</tag>
+			<point>Forecast</point>
+			<property>Precipitation</property>
 		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
@@ -834,8 +877,8 @@
 		<label>UV Index</label>
 		<description>Current UV Index.</description>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Ultraviolet</tag>
+			<point>Measurement</point>
+			<property>Ultraviolet</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f"/>
 	</channel-type>
@@ -845,8 +888,8 @@
 		<label>Forecasted UV Index</label>
 		<description>Forecasted UV Index.</description>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Ultraviolet</tag>
+			<point>Forecast</point>
+			<property>Ultraviolet</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f"/>
 	</channel-type>
@@ -856,8 +899,8 @@
 		<label>Air Quality Index</label>
 		<description>Current air quality index.</description>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>AQI</tag>
+			<point>Measurement</point>
+			<property>AQI</property>
 		</tags>
 		<state readOnly="true" pattern="%.0f">
 			<options>
@@ -875,8 +918,8 @@
 		<label>Forecasted Air Quality Index</label>
 		<description>Forecasted air quality index.</description>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>AQI</tag>
+			<point>Forecast</point>
+			<property>AQI</property>
 		</tags>
 		<state readOnly="true" pattern="%.0f">
 			<options>
@@ -890,169 +933,169 @@
 	</channel-type>
 
 	<channel-type id="particulate-matter-2dot5">
-		<item-type>Number:Density</item-type>
+		<item-type unitHint="µg/m³">Number:Density</item-type>
 		<label>Particulate Matter - PM2.5</label>
 		<description>Current density of particles less than 2.5 µm in diameter.</description>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>ParticulateMatter</tag>
+			<point>Measurement</point>
+			<property>ParticulateMatter</property>
 		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
 
 	<channel-type id="forecasted-particulate-matter-2dot5">
-		<item-type>Number:Density</item-type>
+		<item-type unitHint="µg/m³">Number:Density</item-type>
 		<label>Forecasted Particulate Matter - PM2.5</label>
 		<description>Forecasted density of particles less than 2.5 µm in diameter.</description>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>ParticulateMatter</tag>
+			<point>Forecast</point>
+			<property>ParticulateMatter</property>
 		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
 
 	<channel-type id="forecasted-particulate-matter-10">
-		<item-type>Number:Density</item-type>
-		<label>Particulate Matter - PM10</label>
-		<description>Current density of particles less than 10 µm in diameter.</description>
+		<item-type unitHint="µg/m³">Number:Density</item-type>
+		<label>Forecasted Particulate Matter - PM10</label>
+		<description>Forecasted density of particles less than 10 µm in diameter.</description>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>ParticulateMatter</tag>
+			<point>Forecast</point>
+			<property>ParticulateMatter</property>
 		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
 
 	<channel-type id="particulate-matter-10">
-		<item-type>Number:Density</item-type>
-		<label>Forecasted Particulate Matter - PM10</label>
-		<description>Forecasted density of particles less than 10 µm in diameter.</description>
+		<item-type unitHint="µg/m³">Number:Density</item-type>
+		<label>Particulate Matter - PM10</label>
+		<description>Current density of particles less than 10 µm in diameter.</description>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>ParticulateMatter</tag>
+			<point>Measurement</point>
+			<property>ParticulateMatter</property>
 		</tags>
 		<state readOnly="true" pattern="%.2f %unit%"/>
 	</channel-type>
 
 	<channel-type id="carbon-monoxide">
-		<item-type>Number:Density</item-type>
+		<item-type unitHint="µg/m³">Number:Density</item-type>
 		<label>Carbon Monoxide</label>
 		<description>Current concentration of carbon monoxide.</description>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>CO</tag>
+			<point>Measurement</point>
+			<property>CO</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
 
 	<channel-type id="forecasted-carbon-monoxide">
-		<item-type>Number:Density</item-type>
+		<item-type unitHint="µg/m³">Number:Density</item-type>
 		<label>Forecasted Carbon Monoxide</label>
 		<description>Forecasted concentration of carbon monoxide.</description>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>CO</tag>
+			<point>Forecast</point>
+			<property>CO</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
 
 	<channel-type id="nitrogen-monoxide">
-		<item-type>Number:Density</item-type>
+		<item-type unitHint="µg/m³">Number:Density</item-type>
 		<label>Nitrogen Monoxide</label>
 		<description>Current concentration of nitrogen monoxide.</description>
 		<tags>
-			<tag>Measurement</tag>
+			<point>Measurement</point>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
 
 	<channel-type id="forecasted-nitrogen-monoxide">
-		<item-type>Number:Density</item-type>
+		<item-type unitHint="µg/m³">Number:Density</item-type>
 		<label>Forecasted Nitrogen Monoxide</label>
 		<description>Forecasted concentration of nitrogen monoxide.</description>
 		<tags>
-			<tag>Forecast</tag>
+			<point>Forecast</point>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
 
 	<channel-type id="nitrogen-dioxide">
-		<item-type>Number:Density</item-type>
+		<item-type unitHint="µg/m³">Number:Density</item-type>
 		<label>Nitrogen Dioxide</label>
 		<description>Current concentration of nitrogen dioxide.</description>
 		<tags>
-			<tag>Measurement</tag>
+			<point>Measurement</point>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
 
 	<channel-type id="forecasted-nitrogen-dioxide">
-		<item-type>Number:Density</item-type>
+		<item-type unitHint="µg/m³">Number:Density</item-type>
 		<label>Forecasted Nitrogen Dioxide</label>
 		<description>Forecasted concentration of nitrogen dioxide.</description>
 		<tags>
-			<tag>Forecast</tag>
+			<point>Forecast</point>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
 
 	<channel-type id="ozone">
-		<item-type>Number:Density</item-type>
+		<item-type unitHint="µg/m³">Number:Density</item-type>
 		<label>Ozone</label>
 		<description>Current concentration of ozone.</description>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Ozone</tag>
+			<point>Measurement</point>
+			<property>Ozone</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
 
 	<channel-type id="forecasted-ozone">
-		<item-type>Number:Density</item-type>
+		<item-type unitHint="µg/m³">Number:Density</item-type>
 		<label>Forecasted Ozone</label>
 		<description>Forecasted concentration of ozone.</description>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Ozone</tag>
+			<point>Forecast</point>
+			<property>Ozone</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
 
 	<channel-type id="sulphur-dioxide">
-		<item-type>Number:Density</item-type>
+		<item-type unitHint="µg/m³">Number:Density</item-type>
 		<label>Sulphur Dioxide</label>
 		<description>Current concentration of sulphur dioxide.</description>
 		<tags>
-			<tag>Measurement</tag>
+			<point>Measurement</point>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
 
 	<channel-type id="forecasted-sulphur-dioxide">
-		<item-type>Number:Density</item-type>
+		<item-type unitHint="µg/m³">Number:Density</item-type>
 		<label>Forecasted Sulphur Dioxide</label>
 		<description>Forecasted concentration of sulphur dioxide.</description>
 		<tags>
-			<tag>Forecast</tag>
+			<point>Forecast</point>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
 
 	<channel-type id="ammonia">
-		<item-type>Number:Density</item-type>
+		<item-type unitHint="µg/m³">Number:Density</item-type>
 		<label>Ammonia</label>
 		<description>Current concentration of ammonia.</description>
 		<tags>
-			<tag>Measurement</tag>
+			<point>Measurement</point>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
 
 	<channel-type id="forecasted-ammonia">
-		<item-type>Number:Density</item-type>
+		<item-type unitHint="µg/m³">Number:Density</item-type>
 		<label>Forecasted Ammonia</label>
 		<description>Forecasted concentration of ammonia.</description>
 		<tags>
-			<tag>Forecast</tag>
+			<point>Forecast</point>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -1062,7 +1105,7 @@
 		<label>Visibility</label>
 		<description>Current visibility.</description>
 		<tags>
-			<tag>Measurement</tag>
+			<point>Measurement</point>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>
@@ -1073,8 +1116,8 @@
 		<description>Forecasted precipitation probability.</description>
 		<category>Rain</category>
 		<tags>
-			<tag>Forecast</tag>
-			<tag>Rain</tag>
+			<point>Forecast</point>
+			<property>Rain</property>
 		</tags>
 		<state readOnly="true" pattern="%.1f %unit%"/>
 	</channel-type>

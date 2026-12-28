@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -38,14 +38,11 @@ public class PressureChannelHelper extends ChannelHelper {
 
     @Override
     protected @Nullable State internalGetDashboard(String channelId, Dashboard dashboard) {
-        switch (channelId) {
-            case CHANNEL_VALUE:
-                return toQuantityType(dashboard.getPressure(), MeasureClass.PRESSURE);
-            case CHANNEL_ABSOLUTE_PRESSURE:
-                return toQuantityType(dashboard.getAbsolutePressure(), MeasureClass.PRESSURE);
-            case CHANNEL_TREND:
-                return toStringType(dashboard.getPressureTrend());
-        }
-        return null;
+        return switch (channelId) {
+            case CHANNEL_VALUE -> toQuantityType(dashboard.getPressure(), MeasureClass.PRESSURE);
+            case CHANNEL_ABSOLUTE_PRESSURE -> toQuantityType(dashboard.getAbsolutePressure(), MeasureClass.PRESSURE);
+            case CHANNEL_TREND -> toStringType(dashboard.getPressureTrend());
+            default -> super.internalGetDashboard(channelId, dashboard);
+        };
     }
 }

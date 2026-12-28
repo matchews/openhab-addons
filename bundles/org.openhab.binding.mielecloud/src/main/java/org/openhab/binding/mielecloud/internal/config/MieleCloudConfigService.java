@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -14,8 +14,6 @@ package org.openhab.binding.mielecloud.internal.config;
 
 import java.util.Hashtable;
 import java.util.Map;
-
-import javax.servlet.ServletException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -36,17 +34,19 @@ import org.openhab.core.common.ThreadPoolManager;
 import org.openhab.core.config.discovery.inbox.Inbox;
 import org.openhab.core.i18n.LocaleProvider;
 import org.openhab.core.thing.ThingRegistry;
+import org.ops4j.pax.web.service.http.HttpContext;
+import org.ops4j.pax.web.service.http.HttpService;
+import org.ops4j.pax.web.service.http.NamespaceException;
 import org.osgi.framework.BundleContext;
 import org.osgi.service.component.ComponentContext;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
-import org.osgi.service.http.HttpContext;
-import org.osgi.service.http.HttpService;
-import org.osgi.service.http.NamespaceException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import jakarta.servlet.ServletException;
 
 /**
  * Handles the lifecycle of the Miele Cloud binding's configuration UI.
@@ -68,8 +68,9 @@ public final class MieleCloudConfigService {
     private static final String IMG_ALIAS = ROOT_ALIAS + "/assets/img";
 
     private static final String WEBSITE_RESOURCE_BASE_PATH = "org/openhab/binding/mielecloud/internal/config";
-    private static final String WEBSITE_CSS_RESOURCE_PATH = WEBSITE_RESOURCE_BASE_PATH + "/assets/css";
-    private static final String WEBSITE_JS_RESOURCE_PATH = WEBSITE_RESOURCE_BASE_PATH + "/assets/js";
+    private static final String WEBSITE_3RD_PARTY_RESOURCE_BASE_PATH = "3rdparty";
+    private static final String WEBSITE_CSS_RESOURCE_PATH = WEBSITE_3RD_PARTY_RESOURCE_BASE_PATH + "/assets/css";
+    private static final String WEBSITE_JS_RESOURCE_PATH = WEBSITE_3RD_PARTY_RESOURCE_BASE_PATH + "/assets/js";
     private static final String WEBSITE_IMG_RESOURCE_PATH = WEBSITE_RESOURCE_BASE_PATH + "/assets/img";
 
     private final Logger logger = LoggerFactory.getLogger(MieleCloudConfigService.class);

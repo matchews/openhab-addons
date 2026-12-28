@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -61,6 +61,11 @@ public class PostOAuth2Response {
 
     public boolean isRefreshTokenExpired() {
         return Instant.now().isAfter(refreshTokenValidity);
+    }
+
+    // OAuth client_credentials responses may not include a refresh_token.
+    public boolean needsNewToken(boolean accessTokenExpired) {
+        return isRefreshTokenExpired() || (accessTokenExpired && (refreshToken == null || refreshToken.isBlank()));
     }
 
     @Override

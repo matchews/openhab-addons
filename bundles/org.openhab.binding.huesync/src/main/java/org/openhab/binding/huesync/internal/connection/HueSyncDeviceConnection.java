@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -44,13 +44,13 @@ import org.openhab.core.types.RefreshType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+import tools.jackson.core.JacksonException;
 
 /**
  * Handles the connection to a Hue HDMI Sync Box using the official API.
  * 
  * @author Patrik Gfeller - Initial Contribution
- * @author Patrik Gfeller - Issue #18376, Fix/improve log message and exception handling
+ * @author Patrik Gfeller - Issue #18376, Exception message is not resolved using language resource strings
  */
 @NonNullByDefault
 public class HueSyncDeviceConnection {
@@ -182,8 +182,8 @@ public class HueSyncDeviceConnection {
 
                     return registration;
                 }
-            } catch (JsonProcessingException e) {
-                this.logger.warn("{}", e.getMessage());
+            } catch (JacksonException e) {
+                this.logger.warn("Unable to parse registration response: {}", e.getMessage(), e);
             }
         }
         return null;
@@ -197,7 +197,7 @@ public class HueSyncDeviceConnection {
         try {
             this.connection.unregisterDevice();
         } catch (HueSyncConnectionException e) {
-            this.logger.warn("{}", e.getMessage());
+            this.logger.warn("Error while unregistering device: {}", e.getMessage(), e);
         }
     }
 

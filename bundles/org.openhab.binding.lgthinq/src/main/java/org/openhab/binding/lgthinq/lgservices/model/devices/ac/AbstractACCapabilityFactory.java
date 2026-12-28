@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -33,7 +33,7 @@ import org.openhab.binding.lgthinq.lgservices.model.MonitoringResultFormat;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 /**
  * The {@link AbstractACCapabilityFactory}
@@ -60,7 +60,7 @@ public abstract class AbstractACCapabilityFactory extends AbstractCapabilityFact
         }
         FeatureDefinition fd = new FeatureDefinition();
         fd.setName(featureName);
-        fd.setDataType(FeatureDataType.fromValue(featureNode.path(getDataTypeFeatureNodeName()).asText()));
+        fd.setDataType(FeatureDataType.fromValue(featureNode.path(getDataTypeFeatureNodeName()).asString("")));
         JsonNode options = featureNode.path(getOptionsMapNodeName());
         if (options.isMissingNode()) {
             return FeatureDefinition.NULL_DEFINITION;
@@ -76,8 +76,8 @@ public abstract class AbstractACCapabilityFactory extends AbstractCapabilityFact
             throw new LGThinqApiException("Error extracting options supported by the device");
         } else {
             List<String> values = new ArrayList<>();
-            optionsNode.fields().forEachRemaining(e -> {
-                values.add(e.getValue().asText());
+            optionsNode.properties().forEach(e -> {
+                values.add(e.getValue().asString(""));
             });
             return values;
         }
@@ -89,11 +89,11 @@ public abstract class AbstractACCapabilityFactory extends AbstractCapabilityFact
             return Collections.emptyMap();
         } else {
             Map<String, String> modes = new HashMap<String, String>();
-            optionsNode.fields().forEachRemaining(e -> {
+            optionsNode.properties().forEach(e -> {
                 if (invertKeyValue) {
-                    modes.put(e.getValue().asText(), e.getKey());
+                    modes.put(e.getValue().asString(""), e.getKey());
                 } else {
-                    modes.put(e.getKey(), e.getValue().asText());
+                    modes.put(e.getKey(), e.getValue().asString(""));
                 }
             });
             return modes;
@@ -145,14 +145,14 @@ public abstract class AbstractACCapabilityFactory extends AbstractCapabilityFact
 
         JsonNode supRacSubModeOps = valuesNode.path(getSupSubRacModeNodeName()).path(getOptionsMapNodeName());
         if (!supRacSubModeOps.isMissingNode()) {
-            supRacSubModeOps.fields().forEachRemaining(f -> {
-                if (CAP_AC_SUB_MODE_COOL_JET.equals(f.getValue().asText())) {
+            supRacSubModeOps.properties().forEach(f -> {
+                if (CAP_AC_SUB_MODE_COOL_JET.equals(f.getValue().asString(""))) {
                     acCap.setJetModeAvailable(true);
                 }
-                if (CAP_AC_SUB_MODE_STEP_UP_DOWN.equals(f.getValue().asText())) {
+                if (CAP_AC_SUB_MODE_STEP_UP_DOWN.equals(f.getValue().asString(""))) {
                     acCap.setStepUpDownAvailable(true);
                 }
-                if (CAP_AC_SUB_MODE_STEP_LEFT_RIGHT.equals(f.getValue().asText())) {
+                if (CAP_AC_SUB_MODE_STEP_LEFT_RIGHT.equals(f.getValue().asString(""))) {
                     acCap.setStepLeftRightAvailable(true);
                 }
             });
@@ -162,8 +162,8 @@ public abstract class AbstractACCapabilityFactory extends AbstractCapabilityFact
         if (acCap.isJetModeAvailable()) {
             JsonNode jetModeOps = valuesNode.path(getJetModeNodeName()).path(getOptionsMapNodeName());
             if (!jetModeOps.isMissingNode()) {
-                jetModeOps.fields().forEachRemaining(j -> {
-                    String value = j.getValue().asText();
+                jetModeOps.properties().forEach(j -> {
+                    String value = j.getValue().asString("");
                     if (CAP_AC_COOL_JET.containsKey(value)) {
                         acCap.setCoolJetModeCommandOn(j.getKey());
                     } else if (CAP_AC_COMMAND_OFF.equals(value)) {
@@ -194,8 +194,8 @@ public abstract class AbstractACCapabilityFactory extends AbstractCapabilityFact
         JsonNode supRACModeOps = valuesNode.path(getSupRacModeNodeName()).path(getOptionsMapNodeName());
 
         if (!supRACModeOps.isMissingNode()) {
-            supRACModeOps.fields().forEachRemaining(r -> {
-                String racOpValue = r.getValue().asText();
+            supRACModeOps.properties().forEach(r -> {
+                String racOpValue = r.getValue().asString("");
                 switch (racOpValue) {
                     case CAP_AC_AUTODRY:
                         Map<String, String> dryStates = extractOptions(
@@ -238,21 +238,17 @@ public abstract class AbstractACCapabilityFactory extends AbstractCapabilityFact
                 }
             });
         }
-        if (HEAT_PUMP.equals(acCap.getDeviceType())) {
-            JsonNode supHpAirSwitchNode = valuesNode.path(getHpAirWaterSwitchNodeName()).path(getOptionsMapNodeName());
-            if (!supHpAirSwitchNode.isMissingNode()) {
-                supHpAirSwitchNode.fields().forEachRemaining(r -> {
-                    r.getValue().asText();
-                });
-            }
-        }
+        // NOTE: the Heat Pump air/water temperature selector (awhpTempSwitch) has a fixed two-value domain
+        // (0 = air, 1 = water) and is exposed as a read-only channel. Its labels are declared statically as
+        // <options> on the "hp-air-water-switch" channel-type (see channels.xml), keyed by the DecimalType
+        // representation "0.0"/"1.0", so no per-device dynamic state options are extracted here.
 
         JsonNode infoNode = rootNode.get("Info");
         if (infoNode.isMissingNode()) {
             logger.warn("No info session defined in the cap data.");
         } else {
             // try to find monitoring result format
-            MonitoringResultFormat format = MonitoringResultFormat.getFormatOf(infoNode.path("model").asText());
+            MonitoringResultFormat format = MonitoringResultFormat.getFormatOf(infoNode.path("model").asString(""));
             if (!MonitoringResultFormat.UNKNOWN_FORMAT.equals(format)) {
                 acCap.setMonitoringDataFormat(format);
             }
@@ -290,7 +286,4 @@ public abstract class AbstractACCapabilityFactory extends AbstractCapabilityFact
     }
 
     protected abstract String getValuesNodeName();
-
-    // ===== For HP only ====
-    protected abstract String getHpAirWaterSwitchNodeName();
 }

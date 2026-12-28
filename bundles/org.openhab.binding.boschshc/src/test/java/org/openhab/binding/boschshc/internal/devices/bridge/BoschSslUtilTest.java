@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -96,7 +96,7 @@ class BoschSslUtilTest {
         assertNotNull(keyStore2);
 
         // basic test if a SSL factory instance can be created
-        SslContextFactory factory = sslUtil2.getSslContextFactory();
+        SslContextFactory.Client factory = sslUtil2.getSslContextFactory();
         assertNotNull(factory);
     }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -11,8 +11,6 @@
  * SPDX-License-Identifier: EPL-2.0
  */
 package org.openhab.binding.lametrictime.internal.api;
-
-import javax.ws.rs.client.ClientBuilder;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -39,6 +37,8 @@ import org.openhab.binding.lametrictime.internal.api.local.dto.Bluetooth;
 import org.openhab.binding.lametrictime.internal.api.local.dto.Display;
 import org.openhab.binding.lametrictime.internal.api.local.dto.UpdateAction;
 import org.openhab.binding.lametrictime.internal.api.local.dto.Widget;
+
+import jakarta.ws.rs.client.ClientBuilder;
 
 /**
  * Interface for LaMetric Time devices.

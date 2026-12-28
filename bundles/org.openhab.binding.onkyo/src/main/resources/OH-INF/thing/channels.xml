@@ -10,8 +10,8 @@
 		<label>Power</label>
 		<description>Power on/off your device</description>
 		<tags>
-			<tag>Switch</tag>
-			<tag>Power</tag>
+			<point>Switch</point>
+			<property>Power</property>
 		</tags>
 	</channel-type>
 	<channel-type id="input">
@@ -55,8 +55,8 @@
 		<label>Mute</label>
 		<description>Mute/unmute your device</description>
 		<tags>
-			<tag>Switch</tag>
-			<tag>SoundVolume</tag>
+			<point>Switch</point>
+			<property>SoundVolume</property>
 		</tags>
 	</channel-type>
 	<channel-type id="volume">
@@ -64,8 +64,8 @@
 		<label>Volume</label>
 		<description>Volume of your device</description>
 		<tags>
-			<tag>Control</tag>
-			<tag>SoundVolume</tag>
+			<point>Control</point>
+			<property>SoundVolume</property>
 		</tags>
 		<state min="0" max="100" pattern="%d %%">
 		</state>
@@ -73,7 +73,7 @@
 	<channel-type id="control" advanced="true">
 		<item-type>Player</item-type>
 		<label>Control</label>
-		<description>Control the Zone Player, e.g. start/stop/next/previous/ffward/rewind</description>
+		<description>Control the Zone Player, e.g. start/stop/next/previous/fast-forward/rewind</description>
 		<category>Player</category>
 	</channel-type>
 	<channel-type id="listenmode" advanced="true">
@@ -176,8 +176,8 @@
 		<label>Title</label>
 		<description>Title of the current song</description>
 		<tags>
-			<tag>Status</tag>
-			<tag>Info</tag>
+			<point>Status</point>
+			<property>Info</property>
 		</tags>
 		<state readOnly="true" pattern="%s"></state>
 	</channel-type>
@@ -186,8 +186,8 @@
 		<label>Album</label>
 		<description>Album name of the current song</description>
 		<tags>
-			<tag>Status</tag>
-			<tag>Info</tag>
+			<point>Status</point>
+			<property>Info</property>
 		</tags>
 		<state readOnly="true" pattern="%s"></state>
 	</channel-type>
@@ -199,11 +199,11 @@
 	</channel-type>
 	<channel-type id="albumArtUrl" advanced="true">
 		<item-type>String</item-type>
-		<label>Album Art Url</label>
-		<description>Url to the image of cover art of the current song</description>
+		<label>Album Art URL</label>
+		<description>URL to the image of cover art of the current song</description>
 		<tags>
-			<tag>Status</tag>
-			<tag>Info</tag>
+			<point>Status</point>
+			<property>Info</property>
 		</tags>
 		<state readOnly="true"></state>
 	</channel-type>
@@ -212,8 +212,8 @@
 		<label>Artist</label>
 		<description>Artist name of the current song</description>
 		<tags>
-			<tag>Status</tag>
-			<tag>Info</tag>
+			<point>Status</point>
+			<property>Info</property>
 		</tags>
 		<state readOnly="true" pattern="%s"></state>
 	</channel-type>

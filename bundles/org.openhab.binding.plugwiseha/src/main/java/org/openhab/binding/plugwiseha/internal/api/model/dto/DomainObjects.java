@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -35,6 +35,12 @@ public class DomainObjects {
 
     public GatewayInfo getGatewayInfo() {
         return gatewayInfo;
+    }
+
+    public void mergeGatewayInfo(GatewayInfo updatedGatewayInfo) {
+        if (updatedGatewayInfo != null) {
+            gatewayInfo = updatedGatewayInfo;
+        }
     }
 
     public Appliances getAppliances() {

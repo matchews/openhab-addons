@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -9,9 +9,8 @@
  * http://www.eclipse.org/legal/epl-2.0
  *
  * SPDX-License-Identifier: EPL-2.0
- *
- * ----------------------------------------------------------------------------
- *
+ */
+/**
  *	This application listening data from various Nibe heat pumps (RS485 bus)
  *	and send valid frames to configurable IP/port address by UDP packets.
  *	Application also acknowledge the valid packets to heat pump.
@@ -300,7 +299,7 @@ int checkMessage(const unsigned char* const data, int len)
 			{
 				// check special case, if checksum is 0x5C (start character), 
 				// heat pump seems to send 0xC5 checksum
-				if (calc_checksum != 0x5C && msg_checksum != 0xC5)
+				if (calc_checksum != 0x5C || msg_checksum != 0xC5)
 				{
 					if (verbose) printf("ERROR)\n");
 					return -2;

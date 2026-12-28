@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -19,14 +19,13 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-import javax.ws.rs.core.MediaType;
-
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.StringContentProvider;
+import org.eclipse.jetty.client.HttpResponseException;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.StringRequestContent;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
@@ -52,6 +51,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonSyntaxException;
 
+import jakarta.ws.rs.core.MediaType;
+
 /**
  * The {@link ElectroluxGroupAPI} class defines the Elextrolux Group API
  *
@@ -72,7 +73,9 @@ public class ElectroluxGroupAPI {
     private final HttpClient httpClient;
     private final ElectroluxApplianceBridgeConfiguration configuration;
     private String accessToken = "";
-    private Instant tokenExpiry = Instant.MAX;
+    // Force a token refresh on the first API call after startup, so the (possibly rotated) refresh token is validated
+    // with a clean token request instead of relying on an empty-Bearer request that returns 401.
+    private Instant tokenExpiry = Instant.MIN;
     private final TokenUpdateListener tokenUpdateListener;
     private final TranslationProvider translationProvider;
     private final LocaleProvider localeProvider;
@@ -328,10 +331,11 @@ public class ElectroluxGroupAPI {
     }
 
     private Request createRequest(String uri, HttpMethod httpMethod) {
-        Request request = httpClient.newRequest(uri).method(httpMethod);
-        request.timeout(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS);
-        request.header(HttpHeader.ACCEPT, MediaType.APPLICATION_JSON);
-        request.header(HttpHeader.CONTENT_TYPE, MediaType.APPLICATION_JSON);
+        Request request = httpClient.newRequest(uri).method(httpMethod)
+                .timeout(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS).headers(h -> {
+                    h.add(HttpHeader.ACCEPT, MediaType.APPLICATION_JSON);
+                    h.add(HttpHeader.CONTENT_TYPE, MediaType.APPLICATION_JSON);
+                });
 
         logger.trace("HTTP Request {}.", request.toString());
 
@@ -342,12 +346,13 @@ public class ElectroluxGroupAPI {
         try {
             String json = "{\"refreshToken\": \"" + this.configuration.refreshToken + "\"}";
             Request request = createRequest(TOKEN_URL, HttpMethod.POST);
-            request.content(new StringContentProvider(json), MediaType.APPLICATION_JSON);
+            request.body(new StringRequestContent(MediaType.APPLICATION_JSON, json));
             logger.debug("HTTP POST Request {}.", request.toString());
             ContentResponse httpResponse;
             httpResponse = request.send();
             if (httpResponse.getStatus() != HttpStatus.OK_200) {
-                throw new ElectroluxApplianceException("Failed to refresh tokens" + httpResponse.getContentAsString());
+                throw new ElectroluxApplianceException("Failed to refresh tokens, HTTP status: "
+                        + httpResponse.getStatus() + ", response: " + httpResponse.getContentAsString());
             }
             json = httpResponse.getContentAsString();
             logger.trace("Tokens: {}", json);
@@ -360,7 +365,17 @@ public class ElectroluxGroupAPI {
             logger.debug("Token expires in: {}s", expiresIn);
             this.tokenExpiry = Instant.now().plusSeconds(expiresIn);
             logger.debug("Token expires: {}", this.tokenExpiry);
-        } catch (InterruptedException | TimeoutException | ExecutionException e) {
+        } catch (InterruptedException | TimeoutException e) {
+            throw new ElectroluxApplianceException(e);
+        } catch (ExecutionException e) {
+            // The Electrolux token endpoint returns HTTP 401 without a WWW-Authenticate header (a violation of
+            // RFC 7235), which makes Jetty throw an HttpResponseException wrapped in an ExecutionException instead of
+            // returning the response. Extract the status from the cause so a 401 can be reported explicitly.
+            if (e.getCause() instanceof HttpResponseException httpResponseException
+                    && httpResponseException.getResponse().getStatus() == HttpStatus.UNAUTHORIZED_401) {
+                throw new ElectroluxApplianceException(
+                        "Failed to refresh token, refresh token is invalid or expired (HTTP 401)");
+            }
             throw new ElectroluxApplianceException(e);
         }
     }
@@ -370,8 +385,10 @@ public class ElectroluxGroupAPI {
             for (int i = 0; i < MAX_RETRIES; i++) {
                 try {
                     Request request = createRequest(uri, HttpMethod.GET);
-                    request.header("x-api-key", this.configuration.apiKey);
-                    request.header(HttpHeader.AUTHORIZATION, "Bearer " + this.accessToken);
+                    request.headers(h -> {
+                        h.add("x-api-key", this.configuration.apiKey);
+                        h.add(HttpHeader.AUTHORIZATION, "Bearer " + this.accessToken);
+                    });
                     logger.trace("Request header {}", request);
 
                     ContentResponse response = request.send();
@@ -386,10 +403,20 @@ public class ElectroluxGroupAPI {
                     }
                 } catch (TimeoutException e) {
                     logger.debug("TimeoutException error in get: {}", e.getMessage());
+                } catch (ExecutionException e) {
+                    // A 401 is thrown as an HttpResponseException because the API omits the WWW-Authenticate
+                    // header. Refresh the token so the next retry uses a valid access token.
+                    if (e.getCause() instanceof HttpResponseException httpResponseException
+                            && httpResponseException.getResponse().getStatus() == HttpStatus.UNAUTHORIZED_401) {
+                        logger.debug("getFromApi unauthorized (HTTP 401), refreshing token");
+                        refreshToken();
+                    } else {
+                        logger.debug("ExecutionException error in get: {}", e.getMessage());
+                    }
                 }
             }
             throw new ElectroluxApplianceException("Failed to fetch from API!");
-        } catch (JsonSyntaxException | ElectroluxApplianceException | ExecutionException e) {
+        } catch (JsonSyntaxException | ElectroluxApplianceException e) {
             throw new ElectroluxApplianceException(e);
         }
     }
@@ -423,16 +450,18 @@ public class ElectroluxGroupAPI {
             for (int i = 0; i < MAX_RETRIES; i++) {
                 try {
                     Request request = createRequest(APPLIANCES_URL + "/" + applianceId + "/command", HttpMethod.PUT);
-                    request.header(HttpHeader.AUTHORIZATION, "Bearer " + this.accessToken);
-                    request.header("x-api-key", this.configuration.apiKey);
-                    request.content(new StringContentProvider(commandJSON), MediaType.APPLICATION_JSON);
+                    request.headers(h -> {
+                        h.add(HttpHeader.AUTHORIZATION, "Bearer " + this.accessToken);
+                        h.add("x-api-key", this.configuration.apiKey);
+                    });
+                    request.body(new StringRequestContent(MediaType.APPLICATION_JSON, commandJSON));
                     logger.trace("Command JSON: {}", commandJSON);
 
                     ContentResponse response = request.send();
                     String content = response.getContentAsString();
                     logger.trace("API response: {}", content);
 
-                    if (response.getStatus() != HttpStatus.OK_200) {
+                    if (!HttpStatus.isSuccess(response.getStatus())) {
                         logger.debug("sendCommand failed, HTTP status: {}", response.getStatus());
                         refreshToken();
                     } else {
@@ -440,9 +469,19 @@ public class ElectroluxGroupAPI {
                     }
                 } catch (TimeoutException | InterruptedException e) {
                     logger.warn("{}", getLocalizedText("error.electroluxappliance.api.get-timeout"));
+                } catch (ExecutionException e) {
+                    // A 401 is thrown as an HttpResponseException because the API omits the WWW-Authenticate
+                    // header. Refresh the token so the next retry uses a valid access token.
+                    if (e.getCause() instanceof HttpResponseException httpResponseException
+                            && httpResponseException.getResponse().getStatus() == HttpStatus.UNAUTHORIZED_401) {
+                        logger.debug("sendCommand unauthorized (HTTP 401), refreshing token");
+                        refreshToken();
+                    } else {
+                        logger.debug("ExecutionException error in sendCommand: {}", e.getMessage());
+                    }
                 }
             }
-        } catch (JsonSyntaxException | ElectroluxApplianceException | ExecutionException e) {
+        } catch (JsonSyntaxException | ElectroluxApplianceException e) {
             throw new ElectroluxApplianceException(e);
         }
         return false;

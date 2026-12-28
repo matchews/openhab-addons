@@ -12,6 +12,9 @@
 			<channel-group id="control" typeId="controlGroup"/>
 			<channel-group id="event" typeId="eventGroup"/>
 		</channel-groups>
+		<properties>
+			<property name="thingTypeVersion">2</property>
+		</properties>
 		<config-description>
 			<parameter name="username" type="text" required="false">
 				<label>User Name</label>
@@ -26,8 +29,8 @@
 			</parameter>
 			<parameter name="twofactorCode" type="text" required="false">
 				<context>password</context>
-				<label>2 factor authentication code</label>
-				<description>Enter the 2 factor authentication code, if enabled</description>
+				<label>Two-factor authentication code</label>
+				<description>Enter the two-factor authentication code, if enabled</description>
 			</parameter>
 			<parameter name="hardwareId" type="text">
 				<label>A unique hardware id</label>
@@ -40,8 +43,14 @@
 			</parameter>
 			<parameter name="videoStoragePath" type="text">
 				<label>Video Download Path</label>
-				<description>The folder path to save video .mp4 files in when downloaded from ring.com. Note: the openhab user must
-					have rights to save to this location</description>
+				<description>The folder for video .mp4 files downloaded from ring.com. Use a directory outside openHAB's public HTML
+					folder that openHAB can write to. Leave empty to use the private default.</description>
+			</parameter>
+			<parameter name="useHttpsForVideoUrls" type="boolean">
+				<label>Use HTTPS for Video URLs</label>
+				<description>Publish HTTPS recording links. Enable this when access to recordings requires credentials.</description>
+				<default>false</default>
+				<advanced>true</advanced>
 			</parameter>
 			<parameter name="videoRetentionCount" type="integer">
 				<label>Number of videos to keep</label>
@@ -51,7 +60,7 @@
 			</parameter>
 			<parameter name="limitToOwner" type="boolean">
 				<label>Limit To Owner</label>
-				<description>By default all accessible devices are discovered. When enabled, disocovery is limited to devices you
+				<description>By default all accessible devices are discovered. When enabled, discovery is limited to devices you
 					own.</description>
 				<default>false</default>
 				<advanced>true</advanced>
@@ -69,6 +78,7 @@
 			<channel-group id="control" typeId="controlGroup"/>
 			<channel-group id="status" typeId="deviceStatus"/>
 		</channel-groups>
+		<representation-property>id</representation-property>
 		<config-description>
 			<parameter name="id" type="text">
 				<label>ID</label>
@@ -96,6 +106,7 @@
 		<channel-groups>
 			<channel-group id="control" typeId="controlGroup"/>
 		</channel-groups>
+		<representation-property>id</representation-property>
 		<config-description>
 			<parameter name="id" type="text">
 				<label>ID</label>
@@ -124,6 +135,10 @@
 			<channel-group id="control" typeId="controlGroup"/>
 			<channel-group id="status" typeId="deviceStatus"/>
 		</channel-groups>
+		<properties>
+			<property name="thingTypeVersion">1</property>
+		</properties>
+		<representation-property>id</representation-property>
 		<config-description>
 			<parameter name="id" type="text">
 				<label>ID</label>
@@ -152,6 +167,10 @@
 			<channel-group id="control" typeId="controlGroup"/>
 			<channel-group id="status" typeId="deviceStatus"/>
 		</channel-groups>
+		<properties>
+			<property name="thingTypeVersion">1</property>
+		</properties>
+		<representation-property>id</representation-property>
 		<config-description>
 			<parameter name="id" type="text">
 				<label>ID</label>
@@ -184,6 +203,8 @@
 		<description>Device Status Information</description>
 		<channels>
 			<channel id="battery" typeId="battery"/>
+			<channel id="snapshot" typeId="snapshot"/>
+			<channel id="snapshot-timestamp" typeId="snapshot-timestamp"/>
 		</channels>
 	</channel-group-type>
 
@@ -196,6 +217,7 @@
 			<channel id="kind" typeId="kind"/>
 			<channel typeId="doorbotId" id="doorbotId"></channel>
 			<channel typeId="doorbotDescription" id="doorbotDescription"></channel>
+			<channel id="extendedDescription" typeId="extendedDescription"/>
 		</channels>
 	</channel-group-type>
 
@@ -205,17 +227,17 @@
 		<label>URL to recorded video</label>
 		<description>The URL to a recorded video (only when subscribed)</description>
 		<tags>
-			<tag>Status</tag>
-			<tag>Info</tag>
+			<point>Status</point>
+			<property>Info</property>
 		</tags>
 	</channel-type>
 	<channel-type id="doorbotId">
 		<item-type>String</item-type>
 		<label>Event Device ID</label>
-		<description>The id of the Ring device (doorbell, chime, etc) that generated the currently selected event</description>
+		<description>The ID of the Ring device (doorbell, chime, etc.) that generated the currently selected event</description>
 		<tags>
-			<tag>Status</tag>
-			<tag>Info</tag>
+			<point>Status</point>
+			<property>Info</property>
 		</tags>
 	</channel-type>
 	<channel-type id="doorbotDescription">
@@ -223,8 +245,8 @@
 		<label>Event Device Name</label>
 		<description>The description of the Ring device (doorbell, chime, etc) that generated the currently selected event</description>
 		<tags>
-			<tag>Status</tag>
-			<tag>Info</tag>
+			<point>Status</point>
+			<property>Info</property>
 		</tags>
 	</channel-type>
 	<channel-type id="createdAt">
@@ -232,8 +254,8 @@
 		<label>Event DateTime</label>
 		<description>The date and time the event was created</description>
 		<tags>
-			<tag>Status</tag>
-			<tag>Timestamp</tag>
+			<point>Status</point>
+			<property>Timestamp</property>
 		</tags>
 		<state pattern="%1$tF %1$tR" readOnly="true"/>
 	</channel-type>
@@ -242,8 +264,17 @@
 		<label>Event Type</label>
 		<description>The kind of event, usually 'motion' or 'ding'</description>
 		<tags>
-			<tag>Status</tag>
-			<tag>Info</tag>
+			<point>Status</point>
+			<property>Info</property>
+		</tags>
+	</channel-type>
+	<channel-type id="extendedDescription">
+		<item-type>String</item-type>
+		<label>Extended Description</label>
+		<description>Extended description, similar to notifications from the Ring app</description>
+		<tags>
+			<point>Status</point>
+			<property>Info</property>
 		</tags>
 	</channel-type>
 	<channel-type id="enabled">
@@ -251,8 +282,44 @@
 		<label>Enable Polling</label>
 		<description>Account Polling Enabled (on=yes, off=no)</description>
 		<tags>
-			<tag>Switch</tag>
-			<tag>Info</tag>
+			<point>Switch</point>
+			<property>Info</property>
+		</tags>
+	</channel-type>
+	<channel-type id="opendoor">
+		<item-type>Switch</item-type>
+		<label>Open Door</label>
+		<description>Open Door linked to Intercom</description>
+		<tags>
+			<point>Switch</point>
+			<property>Opening</property>
+		</tags>
+	</channel-type>
+	<channel-type id="light">
+		<item-type>Switch</item-type>
+		<label>Light Status</label>
+		<description>Current status of the light</description>
+		<tags>
+			<point>Switch</point>
+			<property>Light</property>
+		</tags>
+	</channel-type>
+	<channel-type id="motionDetection">
+		<item-type>Switch</item-type>
+		<label>Motion Detection Status</label>
+		<description>Current status of Motion Detection (ON=Enabled, OFF=Disabled)</description>
+		<tags>
+			<point>Switch</point>
+			<property>Info</property>
+		</tags>
+	</channel-type>
+	<channel-type id="siren">
+		<item-type>Switch</item-type>
+		<label>Siren Status</label>
+		<description>Current status of the siren</description>
+		<tags>
+			<point>Switch</point>
+			<property>Noise</property>
 		</tags>
 	</channel-type>
 	<channel-type id="battery">
@@ -260,9 +327,29 @@
 		<label>Battery Level</label>
 		<description>Battery level in %</description>
 		<tags>
-			<tag>Status</tag>
-			<tag>Level</tag>
+			<point>Status</point>
+			<property>Level</property>
 		</tags>
 		<state readOnly="true"></state>
+	</channel-type>
+	<channel-type id="snapshot">
+		<item-type>Image</item-type>
+		<label>Snapshot</label>
+		<description>Snapshot image from camera</description>
+		<tags>
+			<point>Status</point>
+			<property>Info</property>
+		</tags>
+		<state readOnly="true"></state>
+	</channel-type>
+	<channel-type id="snapshot-timestamp">
+		<item-type>DateTime</item-type>
+		<label>Snapshot DateTime</label>
+		<description>The date and time the snapshot was created</description>
+		<tags>
+			<point>Status</point>
+			<property>Timestamp</property>
+		</tags>
+		<state pattern="%1$tF %1$tR" readOnly="true"/>
 	</channel-type>
 </thing:thing-descriptions>

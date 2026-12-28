@@ -22,9 +22,15 @@ After the ojcloud bridge is successfully initialized all thermostats will be dis
 | userName              | user name from the OJElectronics App (required)                          |
 | password              | password from the OJElectronics App (required)                           |
 | apiKey                | API key. You get the key from your local distributor.                    |
-| apiUrl                | URL of the API endpoint. Optional, the default value should always work. |
-| customerId            | Customer ID. Optional, the default value should always work.             |
+| cloudVendor           | Cloud vendor preset. Optional, the default value should always work.     |
+| apiUrl                | URL of the API endpoint. Only used when `cloudVendor` is `CUSTOM`.       |
+| customerId            | Customer ID. Only used when `cloudVendor` is `CUSTOM`.                   |
 | softwareVersion       | Software version. Optional, the default value should always work.        |
+
+`cloudVendor` accepts `OJELECTRONICS` (default), `SWATT`, `SCHLUETER`, `MICROTEMP` or `CUSTOM`.
+For all but `CUSTOM`, `apiUrl` and `customerId` are set automatically and the two fields above are
+ignored. Choose `CUSTOM` to configure `apiUrl`/`customerId` manually. `apiKey` must always be
+provided by the user, regardless of the selected vendor.
 
 ### OJ Electronics OWD5/MWD5 Thermostat configuration (owd5)
 
@@ -37,25 +43,25 @@ After the ojcloud bridge is successfully initialized all thermostats will be dis
 | Channel            | Type               | Description                                                                        |
 |--------------------|--------------------|------------------------------------------------------------------------------------|
 | floorTemperature   | Number:Temperature | Floor temperature                                                                  |
-| groupName          | Text               | Group name                                                                         |
+| groupName          | String             | Group name                                                                         |
 | groupId            | Number             | Group Id                                                                           |
 | online             | Contact            | Online                                                                             |
 | heating            | Contact            | Heating                                                                            |
 | roomTemperature    | Number:Temperature | Room temperature                                                                   |
-| thermostatName     | Text               | Thermostat name                                                                    |
-| regulationMode     | Text               | Regulation mode                                                                    |
-| serialNumber       | Text               | Serial number                                                                      |
+| thermostatName     | String             | Thermostat name                                                                    |
+| regulationMode     | String             | Regulation mode                                                                    |
+| serialNumber       | String             | Serial number                                                                      |
 | comfortSetpoint    | Number:Temperature | Target comfort temperature                                                         |
-| comfortEndTime     | Date time          | Date and time when the thermostat switchs back from comfort mode to automatic mode |
-| boostEndTime       | Date time          | Date and time when the thermostat switchs back from boost mode to automatic mode   |
-| manualModeSetpoint | Number:Temperature | Target temperature of the manual mode                                              |
-| vacationEnabled    | Contact            | Vacation is enabled                                                                |
-| vacationBeginDay   | Date time          | Vacation start date                                                                |
-| vacationEndDay     | Date time          | Vacation end date                                                                  |
+| comfortEndTime     | DateTime           | Date and time when the thermostat switches back from comfort mode to automatic mode |
+| boostEndTime       | DateTime           | Date and time when the thermostat switches back from boost mode to automatic mode   |
+| manualSetpoint     | Number:Temperature | Target temperature of the manual mode                                              |
+| vacationEnabled    | Switch             | Vacation is enabled                                                                |
+| vacationBeginDay   | DateTime           | Vacation start date                                                                |
+| vacationEndDay     | DateTime           | Vacation end date                                                                  |
 
 ## Example
 
-This example shows how to configure the OJElecttronics binding.
+This example shows how to configure the OJElectronics binding.
 
 ### `demo.things` Example
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -126,7 +126,7 @@ public class XiaomiBridgeHandler extends ConfigStatusBridgeHandler implements Xi
             port = getConfigInteger(config, PORT);
         } catch (UnknownHostException e) {
             logger.warn("Bridge IP/PORT config is not set or not valid");
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR);
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR);
             return;
         }
         logger.debug("Init socket on Port: {}", port);

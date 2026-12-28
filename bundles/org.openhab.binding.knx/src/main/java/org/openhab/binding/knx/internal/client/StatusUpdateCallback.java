@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -39,9 +39,8 @@ public interface StatusUpdateCallback {
      *
      * see {@link org.openhab.core.thing.binding.BaseThingHandler}
      * 
-     * @param status the status
      * @param statusDetail the detail of the status
      * @param description the description of the status
      */
-    void updateStatus(ThingStatus status, ThingStatusDetail statusDetail, String description);
+    void updateStatus(ThingStatusDetail statusDetail, String description);
 }

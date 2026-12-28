@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -16,19 +16,27 @@ import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.Closeable;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.Reader;
+import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyManagementException;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
@@ -39,18 +47,16 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.regex.Pattern;
 
-import javax.ws.rs.core.MediaType;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.StringContentProvider;
 import org.eclipse.jetty.http.HttpFields;
 import org.eclipse.jetty.http.HttpHeader;
-import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
 import org.eclipse.jetty.http.HttpURI;
 import org.eclipse.jetty.http.HttpVersion;
@@ -66,22 +72,24 @@ import org.eclipse.jetty.http2.frames.HeadersFrame;
 import org.eclipse.jetty.http2.frames.PingFrame;
 import org.eclipse.jetty.http2.frames.ResetFrame;
 import org.eclipse.jetty.util.Callback;
+import org.eclipse.jetty.util.Promise;
 import org.eclipse.jetty.util.Promise.Completable;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
+import org.openhab.binding.hue.internal.api.dto.clip1.BridgeConfig;
 import org.openhab.binding.hue.internal.api.dto.clip1.CreateUserRequest;
 import org.openhab.binding.hue.internal.api.dto.clip1.SuccessResponse;
-import org.openhab.binding.hue.internal.api.dto.clip2.BridgeConfig;
 import org.openhab.binding.hue.internal.api.dto.clip2.Event;
 import org.openhab.binding.hue.internal.api.dto.clip2.Resource;
 import org.openhab.binding.hue.internal.api.dto.clip2.ResourceReference;
 import org.openhab.binding.hue.internal.api.dto.clip2.Resources;
 import org.openhab.binding.hue.internal.api.dto.clip2.enums.ResourceType;
+import org.openhab.binding.hue.internal.api.dto.clip2.enums.UpdateStatusV2;
 import org.openhab.binding.hue.internal.api.serialization.InstantDeserializer;
 import org.openhab.binding.hue.internal.exceptions.ApiException;
 import org.openhab.binding.hue.internal.exceptions.HttpUnauthorizedException;
 import org.openhab.binding.hue.internal.handler.Clip2BridgeHandler;
 import org.openhab.core.io.net.http.HttpClientFactory;
-import org.openhab.core.io.net.http.HttpUtil;
+import org.openhab.core.io.net.http.TrustAllTrustManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -93,6 +101,8 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonSyntaxException;
 
+import jakarta.ws.rs.core.MediaType;
+
 /**
  * This class handles HTTP and SSE connections to/from a Hue Bridge running CLIP 2.
  *
@@ -100,8 +110,8 @@ import com.google.gson.JsonSyntaxException;
  *
  * <ul>
  * <li>The primary communication uses HTTP 2 streams over a shared permanent HTTP 2 session.</li>
- * <li>The 'registerApplicationKey()' method uses HTTP/1.1 over the OH common Jetty client.</li>
- * <li>The 'isClip2Supported()' static method uses HTTP/1.1 over the OH common Jetty client via 'HttpUtil'.</li>
+ * <li>The registerApplicationKey(), getBridgeConfig(), and putBridgeConfig() methods use HTTP(S)/1.1 over
+ * {@link java.net.HttpURLConnection} or {@link javax.net.ssl.HttpsURLConnection} connections respectively.</li>
  * </ul>
  *
  * @author Andrew Fiddian-Green - Initial Contribution
@@ -119,7 +129,8 @@ public class Clip2Bridge implements Closeable {
      *
      * <li>onHeaders() HTTP unauthorized codes</li>
      */
-    private abstract class BaseStreamListenerAdapter<T> extends Stream.Listener.Adapter {
+    @NonNullByDefault({})
+    private abstract class BaseStreamListenerAdapter<T> implements Stream.Listener {
         protected final CompletableFuture<T> completable = new CompletableFuture<>();
         private String contentType = "UNDEFINED";
         private int status;
@@ -167,13 +178,14 @@ public class Clip2Bridge implements Closeable {
          * Check the reply headers to see whether the request was authorised.
          */
         @Override
-        public void onHeaders(@Nullable Stream stream, @Nullable HeadersFrame frame) {
-            Objects.requireNonNull(stream);
-            Objects.requireNonNull(frame);
+        public void onHeaders(Stream stream, HeadersFrame frame) {
             MetaData metaData = frame.getMetaData();
             if (metaData.isResponse()) {
                 Response responseMetaData = (Response) metaData;
-                contentType = responseMetaData.getFields().get(HttpHeader.CONTENT_TYPE).toLowerCase();
+                String headerContentType = responseMetaData.getHttpFields().get(HttpHeader.CONTENT_TYPE);
+                if (headerContentType != null) {
+                    contentType = headerContentType.toLowerCase();
+                }
                 status = responseMetaData.getStatus();
                 switch (status) {
                     case HttpStatus.UNAUTHORIZED_401:
@@ -182,6 +194,7 @@ public class Clip2Bridge implements Closeable {
                     default:
                 }
             }
+            stream.demand();
         }
     }
 
@@ -197,34 +210,42 @@ public class Clip2Bridge implements Closeable {
      * <li>onIdleTimeout()</li>
      * <li>onTimeout()</li>
      */
+    @NonNullByDefault({})
     private class ContentStreamListenerAdapter extends BaseStreamListenerAdapter<String> {
         private final DataFrameCollector content = new DataFrameCollector();
 
         @Override
-        public void onData(@Nullable Stream stream, @Nullable DataFrame frame, @Nullable Callback callback) {
-            Objects.requireNonNull(frame);
-            Objects.requireNonNull(callback);
+        public void onDataAvailable(Stream stream) {
+            boolean endStream = false;
             synchronized (this) {
-                content.append(frame.getData());
-                if (frame.isEndStream() && !completable.isDone()) {
-                    completable.complete(content.contentAsString().trim());
-                    content.reset();
+                while (true) {
+                    Stream.Data data = stream.readData();
+                    if (data == null) {
+                        break;
+                    }
+                    try {
+                        DataFrame frame = data.frame();
+                        content.append(frame.getByteBuffer());
+                        endStream = frame.isEndStream();
+                    } finally {
+                        data.release();
+                    }
+                    if (endStream) {
+                        if (!completable.isDone()) {
+                            completable.complete(content.contentAsString().trim());
+                            content.reset();
+                        }
+                        return;
+                    }
                 }
             }
-            callback.succeeded();
+            stream.demand();
         }
 
         @Override
-        public boolean onIdleTimeout(@Nullable Stream stream, @Nullable Throwable x) {
-            Objects.requireNonNull(stream);
+        public void onIdleTimeout(Stream stream, TimeoutException x, Promise<Boolean> promise) {
             handleHttp2Error(Http2Error.IDLE, stream.getSession());
-            return true;
-        }
-
-        @Override
-        public void onTimeout(@Nullable Stream stream, @Nullable Throwable x) {
-            Objects.requireNonNull(stream);
-            handleHttp2Error(Http2Error.TIMEOUT, stream.getSession());
+            promise.succeeded(Boolean.TRUE);
         }
     }
 
@@ -236,13 +257,14 @@ public class Clip2Bridge implements Closeable {
         private int usedSize = 0;
 
         public void append(ByteBuffer data) {
-            int dataCapacity = data.capacity();
+            ByteBuffer copy = data.slice();
+            int dataCapacity = copy.remaining();
             int neededSize = usedSize + dataCapacity;
             if (neededSize > buffer.length) {
                 int newSize = (dataCapacity < 4096) ? neededSize : Math.max(2 * buffer.length, neededSize);
                 buffer = Arrays.copyOf(buffer, newSize);
             }
-            data.get(buffer, usedSize, dataCapacity);
+            copy.get(buffer, usedSize, dataCapacity);
             usedSize += dataCapacity;
         }
 
@@ -275,59 +297,89 @@ public class Clip2Bridge implements Closeable {
      * <li>onClosed()</li>
      * <li>onReset()</li>
      */
+    @NonNullByDefault({})
     private class EventStreamListenerAdapter extends BaseStreamListenerAdapter<Boolean> {
         private final DataFrameCollector eventData = new DataFrameCollector();
 
         @Override
-        public void onClosed(@Nullable Stream stream) {
-            Objects.requireNonNull(stream);
+        public void onClosed(Stream stream) {
+            if (bridgeHandler.isUpdatingOwnFirmware()) {
+                // stream closes if firmware is updating; this is no error so just complete the future silently
+                if (!completable.isDone()) {
+                    completable.complete(Boolean.FALSE);
+                }
+                return;
+            }
             handleHttp2Error(Http2Error.CLOSED, stream.getSession());
         }
 
         @Override
-        public void onData(@Nullable Stream stream, @Nullable DataFrame frame, @Nullable Callback callback) {
-            Objects.requireNonNull(frame);
-            Objects.requireNonNull(callback);
+        public void onDataAvailable(Stream stream) {
+            boolean endStream = false;
             synchronized (this) {
-                eventData.append(frame.getData());
-                BufferedReader reader = new BufferedReader(eventData.contentStreamReader());
-                @SuppressWarnings("null")
-                List<String> receivedLines = reader.lines().toList();
-
-                // a blank line marks the end of an SSE message
-                boolean endOfMessage = !receivedLines.isEmpty()
-                        && receivedLines.get(receivedLines.size() - 1).isBlank();
-
-                if (endOfMessage) {
-                    eventData.reset();
-                    // receipt of ANY message means the event stream is established
-                    if (!completable.isDone()) {
-                        completable.complete(Boolean.TRUE);
+                while (true) {
+                    Stream.Data data = stream.readData();
+                    if (data == null) {
+                        break;
                     }
-                    // append any 'data' field values to the event message
-                    StringBuilder eventContent = new StringBuilder();
-                    for (String receivedLine : receivedLines) {
-                        if (receivedLine.startsWith("data:")) {
-                            eventContent.append(receivedLine.substring(5).stripLeading());
+                    try {
+                        DataFrame frame = data.frame();
+                        eventData.append(frame.getByteBuffer());
+                        endStream = frame.isEndStream();
+                    } finally {
+                        data.release();
+                    }
+
+                    BufferedReader reader = new BufferedReader(eventData.contentStreamReader());
+                    List<String> receivedLines = reader.lines().toList();
+
+                    // a blank line marks the end of an SSE message
+                    boolean endOfMessage = !receivedLines.isEmpty()
+                            && receivedLines.get(receivedLines.size() - 1).isBlank();
+
+                    if (endOfMessage) {
+                        eventData.reset();
+                        // receipt of ANY message means the event stream is established
+                        if (!completable.isDone()) {
+                            completable.complete(Boolean.TRUE);
+                        }
+                        // append any 'data' field values to the event message
+                        StringBuilder eventContent = new StringBuilder();
+                        for (String receivedLine : receivedLines) {
+                            if (receivedLine.startsWith("data:")) {
+                                eventContent.append(receivedLine.substring(5).stripLeading());
+                            }
+                        }
+                        if (eventContent.length() > 0) {
+                            onEventData(eventContent.toString().trim());
                         }
                     }
-                    if (eventContent.length() > 0) {
-                        onEventData(eventContent.toString().trim());
+
+                    if (endStream) {
+                        return;
                     }
                 }
             }
-            callback.succeeded();
+            stream.demand();
         }
 
         @Override
-        public boolean onIdleTimeout(@Nullable Stream stream, @Nullable Throwable x) {
-            return false;
+        public void onIdleTimeout(Stream stream, TimeoutException x, Promise<Boolean> promise) {
+            promise.succeeded(Boolean.FALSE);
         }
 
         @Override
-        public void onReset(@Nullable Stream stream, @Nullable ResetFrame frame) {
-            Objects.requireNonNull(stream);
+        public void onReset(Stream stream, ResetFrame frame, Callback callback) {
+            if (bridgeHandler.isUpdatingOwnFirmware()) {
+                // stream closes if firmware is updating; this is no error so just complete the future silently
+                if (!completable.isDone()) {
+                    completable.complete(Boolean.FALSE);
+                }
+                callback.succeeded();
+                return;
+            }
             handleHttp2Error(Http2Error.RESET, stream.getSession());
+            callback.succeeded();
         }
     }
 
@@ -372,18 +424,29 @@ public class Clip2Bridge implements Closeable {
      * <li>onGoAway()</li>
      * <li>onReset()</li>
      */
-    private class SessionListenerAdapter extends Session.Listener.Adapter {
+    @NonNullByDefault({})
+    private class SessionListenerAdapter implements Session.Listener {
 
         @Override
-        public void onClose(@Nullable Session session, @Nullable GoAwayFrame frame) {
-            Objects.requireNonNull(session);
+        public void onClose(Session session, GoAwayFrame frame, Callback callback) {
+            if (bridgeHandler.isUpdatingOwnFirmware()) {
+                // stream closes if firmware is updating; this is no error so return silently
+                callback.succeeded();
+                return;
+            }
             fatalErrorDelayed(this, new Http2Exception(Http2Error.CLOSED), session);
+            callback.succeeded();
         }
 
         @Override
-        public void onFailure(@Nullable Session session, @Nullable Throwable failure) {
-            Objects.requireNonNull(session);
+        public void onFailure(Session session, Throwable failure, Callback callback) {
+            if (bridgeHandler.isUpdatingOwnFirmware()) {
+                // stream closes if firmware is updating; this is no error so return silently
+                callback.succeeded();
+                return;
+            }
             fatalErrorDelayed(this, new Http2Exception(Http2Error.FAILURE), session);
+            callback.succeeded();
         }
 
         /**
@@ -392,8 +455,7 @@ public class Clip2Bridge implements Closeable {
          * session.
          */
         @Override
-        public void onGoAway(@Nullable Session session, @Nullable GoAwayFrame frame) {
-            Objects.requireNonNull(session);
+        public void onGoAway(Session session, GoAwayFrame frame) {
             if (session.equals(http2Session)) {
                 Thread recreateThread = new Thread(() -> recreateSession(),
                         "OH-binding-" + bridgeHandler.getThing().getUID() + "-RecreateSession");
@@ -403,14 +465,12 @@ public class Clip2Bridge implements Closeable {
         }
 
         @Override
-        public boolean onIdleTimeout(@Nullable Session session) {
+        public boolean onIdleTimeout(Session session) {
             return false;
         }
 
         @Override
-        public void onPing(@Nullable Session session, @Nullable PingFrame frame) {
-            Objects.requireNonNull(session);
-            Objects.requireNonNull(frame);
+        public void onPing(Session session, PingFrame frame) {
             if (session.equals(http2Session)) {
                 checkAliveOk();
                 if (!frame.isReply()) {
@@ -420,8 +480,7 @@ public class Clip2Bridge implements Closeable {
         }
 
         @Override
-        public void onReset(@Nullable Session session, @Nullable ResetFrame frame) {
-            Objects.requireNonNull(session);
+        public void onReset(Session session, ResetFrame frame) {
             fatalErrorDelayed(this, new Http2Exception(Http2Error.RESET), session);
         }
     }
@@ -508,9 +567,9 @@ public class Clip2Bridge implements Closeable {
     private static final String APPLICATION_KEY = "hue-application-key";
 
     private static final String EVENT_STREAM_ID = "eventStream";
-    private static final String FORMAT_URL_CONFIG = "http://%s/api/0/config";
+    private static final String FORMAT_URL_CONFIG = "%s://%s/api/%s/config";
     private static final String FORMAT_URL_RESOURCE = "https://%s/clip/v2/resource/";
-    private static final String FORMAT_URL_REGISTER = "http://%s/api";
+    private static final String FORMAT_URL_REGISTER = "%s://%s/api";
     private static final String FORMAT_URL_EVENTS = "https://%s/eventstream/clip/v2";
 
     private static final long CLIP2_MINIMUM_VERSION = 1948086000L;
@@ -523,23 +582,191 @@ public class Clip2Bridge implements Closeable {
     private static final ResourceReference BRIDGE = new ResourceReference().setType(ResourceType.BRIDGE);
 
     /**
-     * Static method to attempt to connect to a Hue Bridge, get its software version, and check if it is high enough to
-     * support the CLIP 2 API.
+     * Enum of HTTP protocols.
+     */
+    private enum HttpProtocol {
+        HTTP,
+        HTTPS
+    }
+
+    /**
+     * Execute an HTTP(S) request.
+     * 
+     * @param method e.g. GET, PUT, POST
+     * @param url the target URL
+     * @param request the optional JSON content body to send
+     * @param sslContext the SSL context to use if the connection gets redirected to HTTPS
+     * 
+     * @return a JSON string response
+     * @throws IOException if an error occurs
+     */
+    private static String doHTTP(String method, String url, @Nullable String request, SSLContext sslContext)
+            throws IOException {
+        HttpProtocol protocol = url.toLowerCase().startsWith("https://") ? HttpProtocol.HTTPS : HttpProtocol.HTTP;
+        return doHTTP(protocol, method, url, request, sslContext);
+    }
+
+    /**
+     * Inner method to execute an HTTP request via the given HTTP/HTTPS protocol.
+     * If the response is a redirect to HTTPS it automatically follows it.
+     * 
+     * @param protocol the HTTP / HTTPS protocol to use
+     * @param method e.g. GET, PUT, POST
+     * @param url the target URL
+     * @param request the optional JSON content body to send
+     * @param sslContext the SSL context to use if the connection gets redirected to HTTPS
+     * 
+     * @return a JSON string response
+     * @throws IOException if an error occurs
+     */
+    private static String doHTTP(HttpProtocol protocol, String method, String url, @Nullable String request,
+            SSLContext sslContext) throws IOException {
+        HttpURLConnection connection = null;
+        try {
+            URL destination = new URI(url).toURL();
+            connection = (HttpURLConnection) destination.openConnection();
+            connection.setConnectTimeout(TIMEOUT_SECONDS * 1000);
+            connection.setReadTimeout(TIMEOUT_SECONDS * 1000);
+            connection.setRequestMethod(method);
+
+            switch (protocol) {
+                case HTTP:
+                    connection.setInstanceFollowRedirects(false);
+                    break;
+                case HTTPS:
+                    ((HttpsURLConnection) connection).setSSLSocketFactory(sslContext.getSocketFactory());
+                    String host = connection.getURL().getHost();
+                    // don't verify host name when using an IP address since Hue certificates don't contain IP SANs
+                    if (IPV4_PATTERN.matcher(host).matches()) {
+                        ((HttpsURLConnection) connection).setHostnameVerifier((h, s) -> true);
+                    }
+            }
+
+            if (request != null) {
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", MediaType.APPLICATION_JSON);
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(request.getBytes(StandardCharsets.UTF_8));
+                }
+            }
+
+            int status = connection.getResponseCode();
+
+            switch (protocol) {
+                case HTTP:
+                    if (HttpURLConnection.HTTP_MOVED_PERM == status || HttpURLConnection.HTTP_MOVED_TEMP == status) {
+                        String redirectUrl = connection.getHeaderField("Location");
+                        if (redirectUrl != null && redirectUrl.startsWith("https://")) {
+                            return doHTTP(HttpProtocol.HTTPS, method, redirectUrl, request, sslContext);
+                        }
+                    }
+                    break;
+                case HTTPS:
+            }
+
+            LOGGER.trace("{} {} {}/1.1{}", method, url, protocol, request == null ? "" : " >> " + request);
+
+            if (HttpURLConnection.HTTP_OK != status) {
+                LOGGER.debug("{}/1.1 {} {}", protocol, status, connection.getResponseMessage());
+                throw new IOException("HTTP error " + status);
+            }
+
+            try (InputStream in = connection.getInputStream()) {
+                String response = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                LOGGER.trace("{}/1.1 {} (Content-Type: {}) << {}", protocol, status, connection.getContentType(),
+                        response);
+                return response;
+            }
+
+        } catch (URISyntaxException e) {
+            throw new IOException("Invalid URL %s".formatted(url), e);
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    /**
+     * Execute an HTTP(S) request via HTTPS first, and only if that fails via plain HTTP. A Hue Bridge in TLS-only mode
+     * rejects plain HTTP requests, whereas a bridge without HTTPS support (older firmware) does not answer HTTPS.
+     *
+     * @param method e.g. GET, PUT, POST
+     * @param httpsUrl the target URL using the HTTPS scheme
+     * @param httpUrl the target URL using the HTTP scheme
+     * @param request the optional JSON content body to send
+     * @param sslContext the SSL context to use for the HTTPS request
+     *
+     * @return a JSON string response
+     * @throws IOException if both the HTTPS and the HTTP request fail
+     */
+    private static String doHTTPSWithFallbackHTTP(String method, String httpsUrl, String httpUrl,
+            @Nullable String request, SSLContext sslContext) throws IOException {
+        try {
+            return doHTTP(HttpProtocol.HTTPS, method, httpsUrl, request, sslContext);
+        } catch (IOException e) {
+            LOGGER.debug("{} HTTPS request failed, retrying via HTTP: {}", method, e.getMessage());
+            return doHTTP(HttpProtocol.HTTP, method, httpUrl, request, sslContext);
+        }
+    }
+
+    /**
+     * Parse the BridgeConfig JSON.
+     *
+     * @param json the JSON string returned by the bridge.
+     * @return the bridge configuration (may be null if the JSON is empty).
+     * @throws IOException if the JSON cannot be parsed.
+     */
+    private static @Nullable BridgeConfig parseBridgeConfig(String json) throws IOException {
+        try {
+            return new Gson().fromJson(json, BridgeConfig.class);
+        } catch (JsonParseException e) {
+            throw new IOException("Error parsing BridgeConfig JSON", e);
+        }
+    }
+
+    /**
+     * GET the BridgeConfig via HTTPS.
+     *
+     * @param hostName the bridge IP address.
+     * @param applicationKey the application key (it must be '0' when the bridge is not yet paired).
+     * @return the bridge configuration (with limited fields if application key is '0').
+     * @throws IOException if unable to communicate with the bridge.
+     */
+    private static @Nullable BridgeConfig getBridgeConfig(String hostName, String applicationKey, SSLContext sslContext)
+            throws IOException {
+        String url = FORMAT_URL_CONFIG.formatted("https", hostName, applicationKey);
+        return parseBridgeConfig(doHTTP("GET", url, null, sslContext));
+    }
+
+    /**
+     * PUT the BridgeConfig via HTTPS.
+     * 
+     * @param hostName the bridge IP address.
+     * @param applicationKey the application key (it must be '0' when the bridge is not yet paired).
+     * @param bridgeConfig the bridge configuration to be sent.
+     * @throws IOException if unable to communicate with the bridge.
+     */
+    public static void putBridgeConfig(String hostName, String applicationKey, BridgeConfig bridgeConfig,
+            SSLContext sslContext) throws IOException {
+        String url = FORMAT_URL_CONFIG.formatted("https", hostName, applicationKey);
+        String json = new Gson().toJson(bridgeConfig);
+        doHTTP("PUT", url, json, sslContext);
+    }
+
+    /**
+     * Get the bridge software version, and check if it is high enough to support the CLIP 2 API.
      *
      * @param hostName the bridge IP address.
      * @return true if bridge is online and it supports CLIP 2, or false if it is online and does not support CLIP 2.
      * @throws IOException if unable to communicate with the bridge.
-     * @throws NumberFormatException if the bridge firmware version is invalid.
      */
     public static boolean isClip2Supported(String hostName) throws IOException {
-        String response;
-        Properties headers = new Properties();
-        headers.put(HttpHeader.ACCEPT, MediaType.APPLICATION_JSON);
-        response = HttpUtil.executeUrl("GET", String.format(FORMAT_URL_CONFIG, hostName), headers, null, null,
-                TIMEOUT_SECONDS * 1000);
-        BridgeConfig config = new Gson().fromJson(response, BridgeConfig.class);
-        if (Objects.nonNull(config)) {
-            String swVersion = config.swversion;
+        String json = doHTTPSWithFallbackHTTP("GET", FORMAT_URL_CONFIG.formatted("https", hostName, "0"),
+                FORMAT_URL_CONFIG.formatted("http", hostName, "0"), null, TRUST_ALL_CONTEXT);
+        BridgeConfig bridgeConfig = parseBridgeConfig(json);
+        if (Objects.nonNull(bridgeConfig)) {
+            String swVersion = bridgeConfig.getSoftwareVersion();
             if (Objects.nonNull(swVersion)) {
                 try {
                     if (Long.parseLong(swVersion) >= CLIP2_MINIMUM_VERSION) {
@@ -553,12 +780,10 @@ public class Clip2Bridge implements Closeable {
         return false;
     }
 
-    private final HttpClient httpClient;
     private final HTTP2Client http2Client;
     private final String hostName;
     private final String baseUrl;
     private final String eventUrl;
-    private final String registrationUrl;
     private final String applicationKey;
     private final Clip2BridgeHandler bridgeHandler;
     private final Gson jsonParser = new GsonBuilder().registerTypeAdapter(Instant.class, new InstantDeserializer())
@@ -577,20 +802,60 @@ public class Clip2Bridge implements Closeable {
     private @Nullable Thread recreateThread;
     private @Nullable Future<?> checkAliveTask;
 
+    private static final String IPV4_PART = "(25[0-5]|2[0-4]\\d|1\\d{2}|[1-9]?\\d)";
+    private static final String IPV4_REGEX = "^(" + IPV4_PART + "\\.){3}" + IPV4_PART + "(?::\\d{1,5})?$";
+    private static final Pattern IPV4_PATTERN = Pattern.compile(IPV4_REGEX);
+
+    /**
+     * In case the class has been instantiated we use the instance SSL context for the static doHTTP() method,
+     * otherwise we fall back to a static trust all SSL context. This allows the static doHTTP() method to be
+     * used for the initial registration call before the instance is created and the SSL context is configured,
+     * and to use the instance SSL context for all subsequent calls.
+     */
+    private static final SSLContext TRUST_ALL_CONTEXT = createTrustAllSslContext();
+    private final SSLContext hueContext;
+
+    /**
+     * Create a permanent (static) trust all SSL context.
+     */
+    private static SSLContext createTrustAllSslContext() {
+        try {
+            SSLContext ctx = SSLContext.getInstance("TLS");
+            ctx.init(null, new TrustAllTrustManager[] { TrustAllTrustManager.getInstance() }, null);
+            return ctx;
+        } catch (Exception e) {
+            throw new IllegalStateException("Unable to initialize SSL context", e);
+        }
+    }
+
     /**
      * Constructor.
      *
      * @param httpClientFactory the OH core HttpClientFactory.
      * @param bridgeHandler the bridge handler.
+     * @param trustManagerProvider the Hue TLS trust manager provider
      * @param hostName the host name (ip address) of the Hue bridge
      * @param applicationKey the application key.
      * @throws ApiException if unable to open Jetty HTTP/2 client.
      */
-    public Clip2Bridge(HttpClientFactory httpClientFactory, Clip2BridgeHandler bridgeHandler, String hostName,
-            String applicationKey) throws ApiException {
+    public Clip2Bridge(HttpClientFactory httpClientFactory, Clip2BridgeHandler bridgeHandler,
+            HueTlsTrustManagerProvider trustManagerProvider, String hostName, String applicationKey)
+            throws ApiException {
         LOGGER.debug("Clip2Bridge()");
-        httpClient = httpClientFactory.getCommonHttpClient();
-        http2Client = httpClientFactory.createHttp2Client("hue-clip2", httpClient.getSslContextFactory());
+        SslContextFactory.Client sslContextFactory = new SslContextFactory.Client();
+        try {
+            SSLContext sslContext = SSLContext.getInstance("TLS");
+            sslContext.init(null, new TrustManager[] { trustManagerProvider.getTrustManager() }, null);
+            sslContextFactory.setSslContext(sslContext);
+            hueContext = sslContext;
+        } catch (NoSuchAlgorithmException | KeyManagementException e) {
+            throw new ApiException("Could not initialize Hue SSL Context", e);
+        }
+        // don't verify host name when using an IP address since Hue certificates don't contain IP SANs
+        if (IPV4_PATTERN.matcher(hostName).matches()) {
+            sslContextFactory.setEndpointIdentificationAlgorithm("");
+        }
+        http2Client = httpClientFactory.createHttp2Client("hue-clip2", sslContextFactory);
         http2Client.setConnectTimeout(Clip2Bridge.TIMEOUT_SECONDS * 1000);
         http2Client.setIdleTimeout(-1);
         startHttp2Client();
@@ -599,7 +864,6 @@ public class Clip2Bridge implements Closeable {
         this.applicationKey = applicationKey;
         baseUrl = String.format(FORMAT_URL_RESOURCE, hostName);
         eventUrl = String.format(FORMAT_URL_EVENTS, hostName);
-        registrationUrl = String.format(FORMAT_URL_REGISTER, hostName);
     }
 
     /**
@@ -816,9 +1080,9 @@ public class Clip2Bridge implements Closeable {
                 SessionSynchronizer sessionSynchronizer = new SessionSynchronizer(false)) {
             Session session = getSession();
             String url = getUrl(reference);
-            LOGGER.trace("GET {} HTTP/2", url);
+            LOGGER.trace("GET {} {}/2", url, HttpProtocol.HTTPS);
             HeadersFrame headers = prepareHeaders(url, MediaType.APPLICATION_JSON);
-            Completable<@Nullable Stream> streamPromise = new Completable<>();
+            Completable<Stream> streamPromise = new Completable<>();
             ContentStreamListenerAdapter contentStreamListener = new ContentStreamListenerAdapter();
             session.newStream(headers, streamPromise, contentStreamListener);
             // wait for stream to be opened
@@ -827,7 +1091,7 @@ public class Clip2Bridge implements Closeable {
             String contentJson = contentStreamListener.awaitResult();
             String contentType = contentStreamListener.getContentType();
             int status = contentStreamListener.getStatus();
-            LOGGER.trace("HTTP/2 {} (Content-Type: {}) << {}", status, contentType, contentJson);
+            LOGGER.trace("{}/2 {} (Content-Type: {}) << {}", HttpProtocol.HTTPS, status, contentType, contentJson);
             if (status != HttpStatus.OK_200) {
                 throw new ApiException(String.format("Unexpected HTTP status '%d'", status));
             }
@@ -990,7 +1254,7 @@ public class Clip2Bridge implements Closeable {
         Stream stream = null;
         try {
             HeadersFrame headers = prepareHeaders(eventUrl, MediaType.SERVER_SENT_EVENTS);
-            Completable<@Nullable Stream> streamPromise = new Completable<>();
+            Completable<Stream> streamPromise = new Completable<>();
             EventStreamListenerAdapter eventStreamListener = new EventStreamListenerAdapter();
             session.newStream(headers, streamPromise, eventStreamListener);
             // wait for stream to be opened
@@ -1038,8 +1302,10 @@ public class Clip2Bridge implements Closeable {
         try {
             InetSocketAddress address = new InetSocketAddress(hostName, 443);
             SessionListenerAdapter sessionListener = new SessionListenerAdapter();
-            Completable<@Nullable Session> sessionPromise = new Completable<>();
-            http2Client.connect(http2Client.getBean(SslContextFactory.class), address, sessionListener, sessionPromise);
+            Completable<Session> sessionPromise = new Completable<>();
+            SslContextFactory.Client sslContextFactory = Objects
+                    .requireNonNull(http2Client.getBean(SslContextFactory.Client.class));
+            http2Client.connect(sslContextFactory, address, sessionListener, sessionPromise);
             // wait for the (SSL) session to be opened
             session = Objects.requireNonNull(sessionPromise.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
             LOGGER.debug("openSession() sessionId:{}", session.hashCode());
@@ -1073,16 +1339,16 @@ public class Clip2Bridge implements Closeable {
      */
     private HeadersFrame prepareHeaders(String url, String acceptContentType, String method, long contentLength,
             @Nullable String contentType) {
-        HttpFields fields = new HttpFields();
+        HttpFields.Mutable fields = HttpFields.build();
         fields.put(HttpHeader.ACCEPT, acceptContentType);
         if (contentType != null) {
             fields.put(HttpHeader.CONTENT_TYPE, contentType);
         }
         if (contentLength >= 0) {
-            fields.putLongField(HttpHeader.CONTENT_LENGTH, contentLength);
+            fields.put(HttpHeader.CONTENT_LENGTH, contentLength);
         }
         fields.put(APPLICATION_KEY, applicationKey);
-        return new HeadersFrame(new MetaData.Request(method, new HttpURI(url), HttpVersion.HTTP_2, fields), null,
+        return new HeadersFrame(new MetaData.Request(method, HttpURI.from(url), HttpVersion.HTTP_2, fields), null,
                 contentLength <= 0);
     }
 
@@ -1106,8 +1372,8 @@ public class Clip2Bridge implements Closeable {
             String url = getUrl(new ResourceReference().setId(resource.getId()).setType(resource.getType()));
             HeadersFrame headers = prepareHeaders(url, MediaType.APPLICATION_JSON, "PUT", requestBytes.capacity(),
                     MediaType.APPLICATION_JSON);
-            LOGGER.trace("PUT {} HTTP/2 >> {}", url, requestJson);
-            Completable<@Nullable Stream> streamPromise = new Completable<>();
+            LOGGER.trace("PUT {} {}/2 >> {}", url, HttpProtocol.HTTPS, requestJson);
+            Completable<Stream> streamPromise = new Completable<>();
             ContentStreamListenerAdapter contentStreamListener = new ContentStreamListenerAdapter();
             session.newStream(headers, streamPromise, contentStreamListener);
             // wait for stream to be opened
@@ -1117,7 +1383,7 @@ public class Clip2Bridge implements Closeable {
             String contentJson = contentStreamListener.awaitResult();
             String contentType = contentStreamListener.getContentType();
             int status = contentStreamListener.getStatus();
-            LOGGER.trace("HTTP/2 {} (Content-Type: {}) << {}", status, contentType, contentJson);
+            LOGGER.trace("{}/2 {} (Content-Type: {}) << {}", HttpProtocol.HTTPS, status, contentType, contentJson);
             if (!HttpStatus.isSuccess(status)) {
                 throw new ApiException(String.format("Unexpected HTTP status '%d'", status));
             }
@@ -1188,24 +1454,11 @@ public class Clip2Bridge implements Closeable {
         String json = jsonParser.toJson((Objects.isNull(oldApplicationKey) || oldApplicationKey.isEmpty())
                 ? new CreateUserRequest(APPLICATION_ID)
                 : new CreateUserRequest(oldApplicationKey, APPLICATION_ID));
-        Request httpRequest = httpClient.newRequest(registrationUrl).method(HttpMethod.POST)
-                .timeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-                .content(new StringContentProvider(json), MediaType.APPLICATION_JSON);
-        ContentResponse contentResponse;
+        String responseJson = null;
         try {
-            LOGGER.trace("POST {} HTTP/1.1 >> {}", registrationUrl, json);
-            contentResponse = httpRequest.send();
-        } catch (TimeoutException | ExecutionException e) {
-            throw new ApiException("HTTP processing error", e);
-        }
-        int httpStatus = contentResponse.getStatus();
-        json = contentResponse.getContentAsString().trim();
-        LOGGER.trace("HTTP/1.1 {} {} << {}", httpStatus, contentResponse.getReason(), json);
-        if (httpStatus != HttpStatus.OK_200) {
-            throw new ApiException(String.format("HTTP bad response '%d'", httpStatus));
-        }
-        try {
-            List<SuccessResponse> entries = jsonParser.fromJson(json, SuccessResponse.GSON_TYPE);
+            responseJson = doHTTPSWithFallbackHTTP("POST", FORMAT_URL_REGISTER.formatted("https", hostName),
+                    FORMAT_URL_REGISTER.formatted("http", hostName), json, hueContext);
+            List<SuccessResponse> entries = jsonParser.fromJson(responseJson, SuccessResponse.GSON_TYPE);
             if (Objects.nonNull(entries) && !entries.isEmpty()) {
                 SuccessResponse response = entries.get(0);
                 Map<String, Object> responseSuccess = response.success;
@@ -1216,8 +1469,11 @@ public class Clip2Bridge implements Closeable {
                     }
                 }
             }
+        } catch (IOException e) {
+            LOGGER.debug("registerApplicationKey() HTTP processing error", e);
+            throw new ApiException("HTTP processing error", e);
         } catch (JsonParseException e) {
-            LOGGER.debug("registerApplicationKey() parsing error json:{}", json, e);
+            LOGGER.debug("registerApplicationKey() parsing error json:{}", responseJson, e);
         }
         throw new HttpUnauthorizedException("Application key registration failed");
     }
@@ -1255,5 +1511,32 @@ public class Clip2Bridge implements Closeable {
             close2();
             throw e;
         }
+    }
+
+    /**
+     * Get the bridge update status.
+     *
+     * @return a map of the update status of 'any' devices and the bridge itself, or an empty map if unable
+     *         to determine them.
+     */
+    public Map<String, @Nullable UpdateStatusV2> getUpdateStatusMap() {
+        try {
+            BridgeConfig config = getBridgeConfig(hostName, applicationKey, hueContext);
+            if (config != null) {
+                return config.getUpdateStatusMap();
+            }
+        } catch (IOException e) {
+            LOGGER.debug("getUpdateStatusMap() error '{}'", e.getMessage());
+        }
+        return new HashMap<>();
+    }
+
+    /**
+     * Send a PUT request to trigger the bridge to update its software.
+     * 
+     * @throws IOException if there was a communications error.
+     */
+    public void installUpdate() throws IOException {
+        putBridgeConfig(hostName, applicationKey, new BridgeConfig().setInstallUpdate(), hueContext);
     }
 }

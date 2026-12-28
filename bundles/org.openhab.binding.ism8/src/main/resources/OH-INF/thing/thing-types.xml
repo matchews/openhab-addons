@@ -22,16 +22,16 @@
 		<item-type>Switch</item-type>
 		<label>Digital DataPoint</label>
 		<tags>
-			<tag>Switch</tag>
+			<point>Switch</point>
 		</tags>
 		<config-description>
 			<parameter name="id" type="integer" required="true">
 				<label>DP ID</label>
-				<description>Put the number of the DataPoint ID to be mapped from the heating sytem.</description>
+				<description>Put the number of the DataPoint ID to be mapped from the heating system.</description>
 			</parameter>
 			<parameter name="type" type="text" required="true">
 				<label>Type</label>
-				<description>Put the KNX-type of the DataPoint (e.g. DPT_Switch / 1.001)</description>
+				<description>Put the KNX type of the data point (e.g., DPT_Switch / 1.001)</description>
 				<options>
 					<option value="1.001">DPT_Switch</option>
 					<option value="1.002">DPT_Bool</option>
@@ -46,18 +46,18 @@
 		<item-type>Switch</item-type>
 		<label>Digital Readonly DataPoint</label>
 		<tags>
-			<tag>Status</tag>
+			<point>Status</point>
 		</tags>
 		<state readOnly="true"/>
 		<autoUpdatePolicy>veto</autoUpdatePolicy>
 		<config-description>
 			<parameter name="id" type="integer" required="true">
 				<label>DP ID</label>
-				<description>Put the number of the DataPoint ID to be mapped from the heating sytem.</description>
+				<description>Put the number of the DataPoint ID to be mapped from the heating system.</description>
 			</parameter>
 			<parameter name="type" type="text" required="true">
 				<label>Type</label>
-				<description>Put the KNX-type of the DataPoint (e.g. DPT_Switch / 1.001)</description>
+				<description>Put the KNX type of the data point (e.g., DPT_Switch / 1.001)</description>
 				<options>
 					<option value="1.001">DPT_Switch</option>
 					<option value="1.002">DPT_Bool</option>
@@ -72,18 +72,18 @@
 		<item-type>Number:Dimensionless</item-type>
 		<label>Percentage Readonly DataPoint</label>
 		<tags>
-			<tag>Measurement</tag>
+			<point>Measurement</point>
 		</tags>
 		<state readOnly="true"/>
 		<autoUpdatePolicy>veto</autoUpdatePolicy>
 		<config-description>
 			<parameter name="id" type="integer" required="true">
 				<label>DP ID</label>
-				<description>Put the number of the DataPoint ID to be mapped from the heating sytem.</description>
+				<description>Put the number of the DataPoint ID to be mapped from the heating system.</description>
 			</parameter>
 			<parameter name="type" type="text" required="true">
 				<label>Type</label>
-				<description>Put the KNX-type of the DataPoint (e.g. DPT_Value_Temp / 9.001)</description>
+				<description>Put the KNX type of the data point (e.g., DPT_Value_Temp / 9.001)</description>
 				<options>
 					<option value="5.001">DPT_Scaling</option>
 				</options>
@@ -95,16 +95,16 @@
 		<item-type>Number:Dimensionless</item-type>
 		<label>Percentage DataPoint</label>
 		<tags>
-			<tag>Setpoint</tag>
+			<point>Setpoint</point>
 		</tags>
 		<config-description>
 			<parameter name="id" type="integer" required="true">
 				<label>DP ID</label>
-				<description>Put the number of the DataPoint ID to be mapped from the heating sytem.</description>
+				<description>Put the number of the DataPoint ID to be mapped from the heating system.</description>
 			</parameter>
 			<parameter name="type" type="text" required="true">
 				<label>Type</label>
-				<description>Put the KNX-type of the DataPoint (e.g. DPT_Value_Temp / 9.001)</description>
+				<description>Put the KNX type of the data point (e.g., DPT_Value_Temp / 9.001)</description>
 				<options>
 					<option value="5.001">DPT_Scaling</option>
 				</options>
@@ -116,18 +116,18 @@
 		<item-type>Number:Dimensionless</item-type>
 		<label>Numeric Readonly DataPoint</label>
 		<tags>
-			<tag>Measurement</tag>
+			<point>Measurement</point>
 		</tags>
 		<state readOnly="true"/>
 		<autoUpdatePolicy>veto</autoUpdatePolicy>
 		<config-description>
 			<parameter name="id" type="integer" required="true">
 				<label>DP ID</label>
-				<description>Put the number of the DataPoint ID to be mapped from the heating sytem.</description>
+				<description>Put the number of the DataPoint ID to be mapped from the heating system.</description>
 			</parameter>
 			<parameter name="type" type="text" required="true">
 				<label>Type</label>
-				<description>Put the KNX-type of the DataPoint (e.g. DPT_Value_Temp / 9.001)</description>
+				<description>Put the KNX type of the data point (e.g., DPT_Value_Temp / 9.001)</description>
 				<options>
 					<option value="5.010">DPT_Value_1_Ucount</option>
 					<option value="7.001">DPT_Value_2_Ucount</option>
@@ -140,19 +140,19 @@
 		<item-type>Number:Temperature</item-type>
 		<label>Temperature Readonly DataPoint</label>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Temperature</tag>
+			<point>Measurement</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true"/>
 		<autoUpdatePolicy>veto</autoUpdatePolicy>
 		<config-description>
 			<parameter name="id" type="integer" required="true">
 				<label>DP ID</label>
-				<description>Put the number of the DataPoint ID to be mapped from the heating sytem.</description>
+				<description>Put the number of the DataPoint ID to be mapped from the heating system.</description>
 			</parameter>
 			<parameter name="type" type="text" required="true">
 				<label>Type</label>
-				<description>Put the KNX-type of the DataPoint (e.g. DPT_Value_Temp / 9.001)</description>
+				<description>Put the KNX type of the data point (e.g., DPT_Value_Temp / 9.001)</description>
 				<options>
 					<option value="9.001">DPT_Value_Temp</option>
 					<option value="9.002">DPT_Value_Tempd</option>
@@ -165,18 +165,18 @@
 		<item-type>Number:Temperature</item-type>
 		<label>Temperature DataPoint</label>
 		<tags>
-			<tag>Setpoint</tag>
-			<tag>Temperature</tag>
+			<point>Setpoint</point>
+			<property>Temperature</property>
 		</tags>
 		<state readOnly="true"/>
 		<config-description>
 			<parameter name="id" type="integer" required="true">
 				<label>DP ID</label>
-				<description>Put the number of the DataPoint ID to be mapped from the heating sytem.</description>
+				<description>Put the number of the DataPoint ID to be mapped from the heating system.</description>
 			</parameter>
 			<parameter name="type" type="text" required="true">
 				<label>Type</label>
-				<description>Put the KNX-type of the DataPoint (e.g. DPT_Value_Temp / 9.001)</description>
+				<description>Put the KNX type of the data point (e.g., DPT_Value_Temp / 9.001)</description>
 				<options>
 					<option value="9.001">DPT_Value_Temp</option>
 					<option value="9.002">DPT_Value_Tempd</option>
@@ -189,19 +189,19 @@
 		<item-type>Number:Pressure</item-type>
 		<label>Pressure Readonly DataPoint</label>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Pressure</tag>
+			<point>Measurement</point>
+			<property>Pressure</property>
 		</tags>
 		<state readOnly="true"/>
 		<autoUpdatePolicy>veto</autoUpdatePolicy>
 		<config-description>
 			<parameter name="id" type="integer" required="true">
 				<label>DP ID</label>
-				<description>Put the number of the DataPoint ID to be mapped from the heating sytem.</description>
+				<description>Put the number of the DataPoint ID to be mapped from the heating system.</description>
 			</parameter>
 			<parameter name="type" type="text" required="true">
 				<label>Type</label>
-				<description>Put the KNX-type of the DataPoint (e.g. DPT_Value_Temp / 9.001)</description>
+				<description>Put the KNX type of the data point (e.g., DPT_Value_Temp / 9.001)</description>
 				<options>
 					<option value="9.006">DPT_Value_Pres</option>
 				</options>
@@ -213,19 +213,19 @@
 		<item-type>Number:Power</item-type>
 		<label>Power Readonly DataPoint</label>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Power</tag>
+			<point>Measurement</point>
+			<property>Power</property>
 		</tags>
 		<state readOnly="true"/>
 		<autoUpdatePolicy>veto</autoUpdatePolicy>
 		<config-description>
 			<parameter name="id" type="integer" required="true">
 				<label>DP ID</label>
-				<description>Put the number of the DataPoint ID to be mapped from the heating sytem.</description>
+				<description>Put the number of the DataPoint ID to be mapped from the heating system.</description>
 			</parameter>
 			<parameter name="type" type="text" required="true">
 				<label>Type</label>
-				<description>Put the KNX-type of the DataPoint (e.g. DPT_Value_Temp / 9.001)</description>
+				<description>Put the KNX type of the data point (e.g., DPT_Value_Temp / 9.001)</description>
 				<options>
 					<option value="9.024">DPT_Power</option>
 				</options>
@@ -237,7 +237,7 @@
 		<item-type>Number:VolumetricFlowRate</item-type>
 		<label>Flowrate Readonly DataPoint</label>
 		<tags>
-			<tag>Measurement</tag>
+			<point>Measurement</point>
 		</tags>
 		<state readOnly="true"/>
 		<autoUpdatePolicy>veto</autoUpdatePolicy>
@@ -261,8 +261,8 @@
 		<item-type>Number:Energy</item-type>
 		<label>Active Energy Readonly DataPoint</label>
 		<tags>
-			<tag>Measurement</tag>
-			<tag>Energy</tag>
+			<point>Measurement</point>
+			<property>Energy</property>
 		</tags>
 		<state readOnly="true"/>
 		<autoUpdatePolicy>veto</autoUpdatePolicy>
@@ -286,8 +286,8 @@
 		<item-type>Number:Dimensionless</item-type>
 		<label>Mode Readonly DataPoint</label>
 		<tags>
-			<tag>Status</tag>
-			<tag>Mode</tag>
+			<point>Status</point>
+			<property>Mode</property>
 		</tags>
 		<state readOnly="true"/>
 		<autoUpdatePolicy>veto</autoUpdatePolicy>
@@ -312,8 +312,8 @@
 		<item-type>Number:Dimensionless</item-type>
 		<label>Mode DataPoint</label>
 		<tags>
-			<tag>Control</tag>
-			<tag>Mode</tag>
+			<point>Control</point>
+			<property>Mode</property>
 		</tags>
 		<config-description>
 			<parameter name="id" type="integer" required="true">

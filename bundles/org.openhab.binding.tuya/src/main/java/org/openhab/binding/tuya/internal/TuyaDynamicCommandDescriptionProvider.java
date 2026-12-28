@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -22,6 +22,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.events.EventPublisher;
 import org.openhab.core.thing.Channel;
+import org.openhab.core.thing.ThingUID;
 import org.openhab.core.thing.binding.BaseDynamicCommandDescriptionProvider;
 import org.openhab.core.thing.i18n.ChannelTypeI18nLocalizationService;
 import org.openhab.core.thing.link.ItemChannelLinkRegistry;
@@ -56,6 +57,10 @@ public class TuyaDynamicCommandDescriptionProvider extends BaseDynamicCommandDes
         this.bundle = FrameworkUtil.getBundle(this.getClass());
     }
 
+    public void removeCommandDescriptions(ThingUID thingUID) {
+        channelOptionsMap.keySet().removeIf(channelUID -> thingUID.equals(channelUID.getThingUID()));
+    }
+
     // N.B. It would be better to override getCommandDescription, parse the channel type and
     // use "range" from the schema here rather than having the Thing handler set the command
     // list to range on every channel. We don't because we want to support old pre-existing
@@ -69,10 +74,9 @@ public class TuyaDynamicCommandDescriptionProvider extends BaseDynamicCommandDes
                 options, channel, locale);
     }
 
-    static public List<CommandOption> localizedCommandOptions(Bundle bundle,
+    public static List<CommandOption> localizedCommandOptions(Bundle bundle,
             @Nullable ChannelTypeI18nLocalizationService channelTypeI18nLocalizationService,
             List<CommandOption> origOptions, Channel channel, @Nullable Locale locale) {
-
         ChannelTypeUID channelTypeUID = channel.getChannelTypeUID();
         if (channelTypeI18nLocalizationService == null || channelTypeUID == null) {
             return origOptions;

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -24,6 +24,7 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.events.EventPublisher;
 import org.openhab.core.thing.Channel;
 import org.openhab.core.thing.ChannelUID;
+import org.openhab.core.thing.ThingUID;
 import org.openhab.core.thing.binding.BaseDynamicStateDescriptionProvider;
 import org.openhab.core.thing.i18n.ChannelTypeI18nLocalizationService;
 import org.openhab.core.thing.link.ItemChannelLinkRegistry;
@@ -60,6 +61,11 @@ public class TuyaDynamicStateDescriptionProvider extends BaseDynamicStateDescrip
         this.bundle = FrameworkUtil.getBundle(this.getClass());
     }
 
+    public synchronized void removeStateDescriptions(ThingUID thingUID) {
+        channelOptionsMap.keySet().removeIf(channelUID -> thingUID.equals(channelUID.getThingUID()));
+        channelPatternMap.keySet().removeIf(channelUID -> thingUID.equals(channelUID.getThingUID()));
+    }
+
     public synchronized void addStateOption(ChannelUID channelUID, String option) {
         List<StateOption> newOptions;
 
@@ -84,7 +90,6 @@ public class TuyaDynamicStateDescriptionProvider extends BaseDynamicStateDescrip
     @Override
     protected List<StateOption> localizedStateOptions(List<StateOption> origOptions, Channel channel,
             @Nullable Locale locale) {
-
         ChannelTypeI18nLocalizationService channelTypeI18nLocalizationService = this.channelTypeI18nLocalizationService;
         ChannelTypeUID channelTypeUID = channel.getChannelTypeUID();
         if (channelTypeI18nLocalizationService == null || channelTypeUID == null) {

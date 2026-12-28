@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,7 +12,7 @@
  */
 package org.openhab.binding.enocean.internal.handler;
 
-import static org.openhab.binding.enocean.internal.EnOceanBindingConstants.*;
+import static org.openhab.binding.enocean.internal.EnOceanBindingConstants.CHANNEL_STATUS_REQUEST_EVENT;
 
 import java.util.AbstractMap.SimpleEntry;
 import java.util.Collection;
@@ -81,7 +81,7 @@ public abstract class EnOceanBaseThingHandler extends ConfigStatusThingHandler {
         this.gateway = null; // reset gateway in case we change the bridge
         Bridge bridge = getBridge();
         if (bridge == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "A bridge is required");
+            logger.debug("Bridge unavailable while initializing Thing: {}", thing.getUID());
         } else {
             initializeThing(bridge.getStatus());
         }
@@ -93,17 +93,19 @@ public abstract class EnOceanBaseThingHandler extends ConfigStatusThingHandler {
         if (getBridgeHandler() != null) {
             if (bridgeStatus == ThingStatus.ONLINE) {
                 initializeConfig();
+                if (applyThingStructureUpdates()) {
+                    return;
+                }
                 if (validateConfig()) {
                     updateStatus(ThingStatus.ONLINE);
                 } else {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                            configurationErrorDescription);
+                    updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, configurationErrorDescription);
                 }
             } else {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE);
+                updateStatus(ThingStatusDetail.BRIDGE_OFFLINE);
             }
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.NONE, "A bridge is required");
+            updateStatus(ThingStatus.OFFLINE, "A bridge is required");
         }
     }
 
@@ -125,6 +127,10 @@ public abstract class EnOceanBaseThingHandler extends ConfigStatusThingHandler {
     }
 
     abstract void initializeConfig();
+
+    protected boolean applyThingStructureUpdates() {
+        return false;
+    }
 
     abstract boolean validateConfig();
 
@@ -196,6 +202,10 @@ public abstract class EnOceanBaseThingHandler extends ConfigStatusThingHandler {
         }
 
         return UnDefType.UNDEF;
+    }
+
+    public void setState(ChannelUID channelUID, State state) {
+        updateState(channelUID, state);
     }
 
     protected State getCurrentState(String channelId) {

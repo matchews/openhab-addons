@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -19,12 +19,12 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.binding.samsungtv.internal.protocol.RemoteControllerWebSocket;
 import org.openhab.core.OpenHAB;
 import org.openhab.core.service.WatchService;
-import org.osgi.service.component.annotations.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -35,7 +35,6 @@ import org.slf4j.LoggerFactory;
  * @author Nick Waterton - Initial contribution
  * @author Nick Waterton - Refactored to new WatchService
  */
-@Component(service = SamsungTvAppWatchService.class)
 @NonNullByDefault
 public class SamsungTvAppWatchService implements WatchService.WatchEventListener {
     private static final String APPS_PATH = OpenHAB.getConfigFolder() + File.separator + "services";
@@ -89,10 +88,8 @@ public class SamsungTvAppWatchService implements WatchService.WatchEventListener
     public void processWatchEvent(WatchService.Kind kind, Path path) {
         if (path.endsWith(APPS_FILE) && kind != WatchService.Kind.DELETE) {
             logger.debug("{}: Updating Apps list from FILE {}", host, path);
-            try {
-                @SuppressWarnings("null")
-                List<String> allLines = Files.lines(path).filter(line -> !line.trim().startsWith("#"))
-                        .collect(Collectors.toList());
+            try (Stream<String> lines = Files.lines(path)) {
+                List<String> allLines = lines.filter(line -> !line.trim().startsWith("#")).collect(Collectors.toList());
                 logger.debug("{}: Updated Apps list, {} apps in list", host, allLines.size());
                 remoteControllerWebSocket.updateAppList(allLines);
             } catch (IOException e) {

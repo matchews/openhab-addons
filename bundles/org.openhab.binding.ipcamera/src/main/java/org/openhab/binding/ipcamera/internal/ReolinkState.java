@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -59,6 +59,10 @@ public class ReolinkState {
                     public AbilityKey supportAiVehicle = new AbilityKey();
                     public AbilityKey supportAiDogCat = new AbilityKey();
                     public AbilityKey supportAiTrackClassify = new AbilityKey();
+                    public AbilityKey ptzType = new AbilityKey();
+                    public AbilityKey ptzPreset = new AbilityKey();
+                    public AbilityKey supportAudioAlarm = new AbilityKey();
+                    public AbilityKey battery = new AbilityKey();
                 }
 
                 public AbilityChn[] abilityChn = new AbilityChn[1];

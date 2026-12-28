@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -11,6 +11,8 @@
  * SPDX-License-Identifier: EPL-2.0
  */
 package org.openhab.binding.hue.internal.api.dto.clip2;
+
+import java.util.Locale;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -42,7 +44,7 @@ public class Button {
         }
 
         try {
-            return ButtonEventType.valueOf(lastEvent.toUpperCase());
+            return ButtonEventType.valueOf(lastEvent.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             return null;
         }

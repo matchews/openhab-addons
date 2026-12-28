@@ -33,7 +33,7 @@ Bridges don't have channels on their own.
 
 ### Discovery
 
-KNX IP bridges, i.e. IP interfaces, routers, and knxd instances, are discovered through mulitcast communication in the local network.
+KNX IP bridges, i.e., IP interfaces, routers, and knxd instances, are discovered through multicast communication in the local network.
 As a KNX setup is typically static, this in only done during startup of the binding.
 Corresponding bridges are added to the inbox.
 Additional configuration might be necessary after adding a bridge.
@@ -69,6 +69,7 @@ At its base, the _ip_ bridge accepts the following configuration parameters:
 | keyringFile         | No           | KNX secure: Keyring file exported from ETS and placed in openHAB config/misc folder. Mandatory to decode secure group addresses. | -                                                         |
 | keyringPassword     | No           | KNX secure: Keyring file password (set during export from ETS)                                                                   | -                                                         |
 | tunnelSourceAddress | No           | KNX secure: Physical KNX address of tunnel in secure mode to identify tunnel. If given, openHAB will read tunnelUserId, tunnelUserPassword, tunnelDeviceAuthentication from keyring.  | -    |
+| enableGroupActions  | No           | Enables the [rule actions](#rule-actions) `writeGroup` and `readGroup`. **Security risk, not recommended for daily use**, see [Rule Actions](#rule-actions). | false |
 
 ### Serial Gateway
 
@@ -84,6 +85,7 @@ The _serial_ bridge accepts the following configuration parameters:
 | useCemi             | N        | Use newer CEMI message format, useful for newer devices like KNX RF sticks, kBerry, etc.                                         | false         |
 | keyringFile         | N        | KNX secure: Keyring file exported from ETS and placed in openHAB config/misc folder. Mandatory to decode secure group addresses. | -             |
 | keyringPassword     | N        | KNX secure: Keyring file password (set during export from ETS)                                                                   | -             |
+| enableGroupActions  | N        | Enables the [rule actions](#rule-actions) `writeGroup` and `readGroup`. **Security risk, not recommended for daily use**, see [Rule Actions](#rule-actions). | false |
 
 ## Things
 
@@ -97,12 +99,12 @@ When _fetch_ is set to true, the binding will read out the memory of the KNX act
 This is just for information and has no effect on the functionality of the binding.
 It can safely be turned off to save bandwidth on the bus or avoid problems with older devices.
 
-| Name         | Required | Description                                                                                                              | Default value                                                               |
-|--------------|----------|--------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------|
-| address      | N        | The individual device address (in 0.0.0 notation)                                                                        | -  |
-| fetch        | N        | Read out the device parameters and address/communication object tables (requires the address)                            | false                                                                       |
-| pingInterval | N        | Interval (in seconds) to contact the device and set the thing status based on the result (requires the address)          | 600                                                                         |
-| readInterval | N        | Interval (in seconds) to actively request reading of values from the bus (0 if they should only be read once at startup) | 0                                                                           |
+| Name           | Required   | Description                                                                                                                                      | Default value   |
+|----------------|------------|--------------------------------------------------------------------------------------------------------------------------------------------------|-----------------|
+| address        | N          | The individual device address (in 0.0.0 notation)                                                                                                | -               |
+| fetch          | N          | Read out the device parameters and address/communication object tables (requires the address)                                                    | false           |
+| pingInterval   | N          | Interval (in seconds) to contact the device and set the Thing status based on the result (requires the address, 0 disables polling)              | 600             |
+| readInterval   | N          | Interval (in seconds) to actively request reading of values from the bus (0 if they should only be read once at startup)                         | 0               |
 
 Different kinds of channels are defined and can be used to group together Group Addresses.
 All channels of a device share one configuration parameter defined at the device level: _readInterval_, an optional parameter that indicates if the 'readable' group addresses of that Channel should be read periodically at the given interval, in seconds.
@@ -146,7 +148,7 @@ This option can be selected using the special DPT 251.60600.
 |-----------|---------------|-------------|
 | ga        | Group address | 1.009       |
 
-_Attention:_ Due to a bug in the original implementation, the states for DPT 1.009 are inverted (i.e., `1` is mapped to `OPEN` instead of `CLOSE`).
+_Attention:_ Due to a bug in the original implementation, the states for DPT 1.009 are inverted (i.e., `1` is mapped to `OPEN` instead of `CLOSED`).
 A change would break all existing installations and is therefore not implemented.
 
 ##### Channel Type `datetime`, `datetime-control`
@@ -236,7 +238,7 @@ When a `GroupValueRead` telegram is sent from the KNX bus to a *-control Channel
 |-----------|---------------|-------------|
 | ga        | Group address | 1.009       |
 
-_Attention:_ Due to a bug in the original implementation, the states for DPT 1.009 are inverted (i.e. `1` is mapped to `OPEN` instead of `CLOSE`).
+_Attention:_ Due to a bug in the original implementation, the states for DPT 1.009 are inverted (i.e., `1` is mapped to `OPEN` instead of `CLOSED`).
 A change would break all existing installations and is therefore not implemented.
 
 ##### Channel Type "number-control"
@@ -340,7 +342,7 @@ Further DPTs and subtypes may be added later once implemented and released in th
 | 8.011           | QuantityType\<> (number) (Number:Angle)            |                                   |
 | 8.012           | QuantityType\<> (number) (Number:Length)           |                                   |
 |                 |                                                     |                                   |
-| 9.xxx           | QuantityType\<> (number) (Number:...)              | See [documentation on UOM](https://www.openhab.org/docs/concepts/units-of-measurement.html) |
+| 9.xxx           | QuantityType\<> (number) (Number:...)              | See [documentation on UOM](/docs/concepts/units-of-measurement.html) |
 | 9.001           | QuantityType\<> (number) (Number:...)              | Lower values than absolute zero will be set to -273 °C |
 | 9.002-9.003     | QuantityType\<> (number) (Number:...)              |                                   |
 | 9.004-9.008     | QuantityType\<> (number) (Number:...)              | No negative values allowed        |
@@ -356,14 +358,14 @@ Further DPTs and subtypes may be added later once implemented and released in th
 | 12.100-12.102   | QuantityType\<> (number) (Number:Time)             |                                   |
 | 12.1200-12.1201 | QuantityType\<> (number) (Number:Volume)           |                                   |
 |                 |                                                     |                                   |
-| 13.xxx          | QuantityType\<> (number) (Number:...)              | See [documentation on UOM](https://www.openhab.org/docs/concepts/units-of-measurement.html) |
+| 13.xxx          | QuantityType\<> (number) (Number:...)              | See [documentation on UOM](/docs/concepts/units-of-measurement.html) |
 | 13.001          | DecimalType (number)                               |                                   |
 | 13.002          | QuantityType\<> (number) (Number:VolumetricFlowRate) |                                 |
 | 13.010-13.016   | QuantityType\<> (number) (Number:...)              |                                   |
 | 13.100          | QuantityType\<> (number) (Number:...)              |                                   |
 | 13.1200-13.1201 | QuantityType\<> (number) (Number:Time)             |                                   |
 |                 |                                                     |                                   |
-| 14.xxx          | QuantityType\<> (number) (Number:...)              | See [documentation on UOM](https://www.openhab.org/docs/concepts/units-of-measurement.html) |
+| 14.xxx          | QuantityType\<> (number) (Number:...)              | See [documentation on UOM](/docs/concepts/units-of-measurement.html) |
 | 14.000-14.080   | QuantityType\<> (number) (Number:...)              |                                   |
 | 14.1200-14.1201 | QuantityType\<> (number) (Number:...)              |                                   |
 |                 |                                                     |                                   |
@@ -441,13 +443,16 @@ Additional DPTs have been introduced to add functionality:
 
 | DPT           | Description                                                 | Remark     |
 |---------------|-------------------------------------------------------------|------------|
+| DPT 0.000     | Raw frame data as Hex String (for unsupported frame formats)| read only  |
 | DPT 232.60000 | DPT 232.600 with HSB instead of RGB data (see below)        | read/write |
 | DPT 235.001   | Composed DPT 235.001, first element ActiveEnergy (Wh)       | read only  |
 | DPT 235.61001 | Composed DPT 235.001, second element Tariff (plain number)  | read only  |
 
 ## KNX Secure
 
-> NOTE: Support for KNX Secure is partly implemented for openHAB and should be considered as experimental.
+> NOTE: Support for KNX Secure is partially implemented.
+KNX IP Secure connections using a secure tunnel work stable.
+All other features should be considered experimental.
 
 ### KNX IP Secure
 
@@ -458,19 +463,19 @@ For _Secure routing_ mode, the so-called `backbone key` needs to be configured i
 It is created by the ETS tool and cannot be changed via the ETS user interface.
 There are two possible ways to provide the key to openHAB:
 
-- The backbone key can be extracted from Security report (ETS, Reports, Security, look for a 32-digit key) and specified in parameter `routerBackboneKey`.
-- The backbone key is included in ETS keyring export (ETS, project settings, export keyring). Keyring file is configured using `keyringFile` (put it in `config\misc` folder of the openHAB installation) and also requires `keyringPassword`.
+- The backbone key can be extracted from the Security report (ETS, Reports, Security, look for a 32-digit key) and specified in parameter `routerBackboneKey`.
+- The backbone key is included in ETS keyring export (ETS, project settings, export keyring). The keyring file is configured using `keyringFile` (put it in `config\misc` folder of the openHAB installation) and also requires `keyringPassword`.
 
 For _Secure tunneling_ with a Secure IP Interface (or a router in tunneling mode), more parameters are required.
 A unique device authentication key, and a specific tunnel identifier and password need to be available.
 It can be provided to openHAB in two different ways:
 
 - All information can be looked up in ETS and provided separately: `tunnelDeviceAuthentication`, `tunnelUserPassword`.
- `tunnelUserId` is a number that is not directly visible in ETS, but can be looked up in keyring export or deduced (typically 2 for the first tunnel of a device, 3 for the second one, ...).
- `tunnelUserPasswort` is set in ETS in the properties of the tunnel (below the IP interface, you will see the different tunnels listed) and denoted as "Password".
+ `tunnelUserId` is a number that is not directly visible in ETS, but can be looked up in the keyring export or deduced (typically 2 for the first tunnel of a device, 3 for the second one, etc.).
+ `tunnelUserPassword` is set in ETS in the properties of the tunnel (below the IP interface, you will see the different tunnels listed) and denoted as "Password".
  `tunnelDeviceAuthentication` is set in the properties of the IP interface itself; check for the tab "IP" and the description "Authentication Code".
 - All necessary information is included in ETS keyring export (ETS, project settings, export keyring).
- Keyring file is configured using `keyringFile` (put it in `config\misc` folder of the openHAB installation) and `keyringPassword`.
+ The keyring file is configured using `keyringFile` (put it in `config\misc` folder of the openHAB installation) and `keyringPassword`.
  In addition, `tunnelSourceAddress` needs to be set to uniquely identify the tunnel in use.
 
 ### KNX Data Secure
@@ -483,10 +488,10 @@ Data Secure does _not_ necessarily require a KNX Secure Router or a Secure IP In
 
 > NOTE: openHAB currently does fully support passive (listening) access to secure group addresses.
 Write access to secure group addresses is currently disabled in openHAB.
-Initial/periodic read will fail, avoid automatic read (< in thing definition).
+Initial/periodic read will fail; avoid automatic read (`<` in Thing definition).
 
 All necessary information to decode secure group addresses is included in ETS keyring export (ETS, project settings, export keyring).
-Keyring file is configured using `keyringFile` (put it in `config\misc` folder of the openHAB installation) and also requires `keyringPassword`.
+The keyring file is configured using `keyringFile` (put it in `config\misc` folder of the openHAB installation) and also requires `keyringPassword`.
 
 ## Examples
 
@@ -643,6 +648,80 @@ Switch        demoSwitch         "Light [%s]"               <light>          { c
 Dimmer        demoDimmer         "Dimmer [%d %%]"           <light>          { channel="hue:0210:bridge:1:color", channel="knx:device:bridge:generic:controlDimmer" }
 ```
 
+## Rule Actions
+
+The bridge offers two actions to reach any group address without defining a channel for it.
+They are meant for development and commissioning, for example to test devices, or to let a script or an AI assistant tune an installation through the REST API.
+They are **disabled by default**.
+
+::: warning Security risk: not recommended for daily use
+Normally, openHAB can only reach the group addresses that an administrator has configured in channels.
+These actions bypass that safeguard: they write to and read from **any** group address, including door openers, alarm systems or heating.
+They also bypass items and channels, so nothing in openHAB shows what was written.
+
+Thing actions are not limited to rules.
+They can also be executed through the REST API by any client with user rights.
+With the default API security settings ("Implicit User Role" enabled), this includes every client in your network, **without any login**.
+
+Enable the actions only while you need them, and disable them again afterwards.
+:::
+
+### Enabling the Actions
+
+Set `enableGroupActions` to `true` in the advanced settings of the bridge, or in a `.things` file:
+
+```java
+Bridge knx:ip:bridge [ type="TUNNEL", ipAddress="192.168.0.10", enableGroupActions=true ] {
+}
+```
+
+Whenever a bridge starts with the actions enabled, a warning is logged.
+While they are disabled, both actions do nothing, return `false` and log a warning.
+
+To reduce the risk while the actions are enabled, turn off "Implicit User Role" in the API Security settings, so that the REST API requires a login or an API token.
+Even then, every user account and every API token can execute the actions.
+
+### Using the Actions
+
+- `writeGroup(groupAddress, dpt, value)` sends a value, given as text like an item command (e.g. `ON`, `21.5 °C`, `50`).
+- `readGroup(groupAddress, dpt)` sends a read request. The answer updates every channel listening to that group address.
+
+Both return `false` when the actions are disabled, the bridge is not connected or an argument is invalid; the reason is logged.
+
+:::: tabs
+
+::: tab JavaScript
+
+```javascript
+const knx = actions.thingActions("knx", "knx:ip:bridge");
+knx.writeGroup("1/2/3", "1.001", "ON");
+knx.readGroup("1/2/4", "9.001");
+```
+
+:::
+
+::: tab DSL
+
+```java
+val knx = getActions("knx", "knx:ip:bridge")
+knx.writeGroup("1/2/3", "1.001", "ON")
+knx.readGroup("1/2/4", "9.001")
+```
+
+:::
+
+::::
+
+To call the actions through the REST API, first list the actions of the bridge with `GET /rest/actions/knx:ip:bridge`.
+Each entry contains an `actionUid`, e.g. `knx.writeGroup#…`.
+Then execute the action with its inputs (in the URL, `#` must be encoded as `%23`):
+
+```shell
+curl -X POST -H "Authorization: Bearer <API token>" -H "Content-Type: application/json" \
+  -d '{"groupAddress": "1/2/3", "dpt": "1.001", "value": "ON"}' \
+  "http://openhab:8080/rest/actions/knx:ip:bridge/knx.writeGroup%23<hash>"
+```
+
 ## Console Commands
 
 The KNX binding provides additional functionality which can be triggered from the openHAB console.
@@ -689,7 +768,7 @@ Uploading an application to the module is not necessary for use with openHAB.
 #### Configuration of the Serial Port
 
 Configuration of the serial port is necessary.
-This is done by editing text files in the folder `/boot/firmware` on the PI (for older distributions, it is `/boot`).
+This is done by editing text files in the folder `/boot/firmware` on the Pi (for older distributions, it is `/boot`).
 This can be done manually or using the tool `raspi-config`.
 
 If something goes wrong, you can also recover using a Windows machine, as this partition is also accessible from Windows when using a micro SD card reader.
@@ -701,17 +780,17 @@ The configuration options have changed over time, depending on the Linux distrib
 
 The following settings might work for you:
 
-For PI 5, add `dtoverlay=disable-bt` and `dtoverlay=uart0`.
+For Pi 5, add `dtoverlay=disable-bt` and `dtoverlay=uart0`.
 
-For PI 4, add `dtoverlay=disable-bt`.
+For Pi 4, add `dtoverlay=disable-bt`.
 
-For PI 3, add `dtoverlay=pi3-miniuart-bt`.
+For Pi 3, add `dtoverlay=pi3-miniuart-bt`.
 
 ##### cmdline.txt
 
 Remove the part that refers to the serial port, e.g. `console=serial0,115200`.
 
-Finally, reboot the PI.
+Finally, reboot the Pi.
 
 #### openHAB Configuration
 

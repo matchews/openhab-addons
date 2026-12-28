@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -30,7 +30,6 @@ import org.openhab.core.storage.StorageService;
 import org.openhab.core.thing.Channel;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
-import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.type.ChannelTypeUID;
 import org.openhab.core.types.Command;
@@ -288,11 +287,11 @@ public abstract class BroadlinkRemoteHandler extends BroadlinkBaseThingHandler {
                         break;
                     }
                     default: {
-                        logger.debug("Thing {} has unknown channel type '{}'", getThing().getLabel(),
-                                channelTypeUID.getId());
+                        logger.debug("Thing {} has unknown RF learning command '{}'", getThing().getLabel(), command);
                         break;
                     }
                 }
+                break;
             }
             default:
                 logger.debug("Thing {} has unknown channel type '{}'", getThing().getLabel(), channelTypeUID.getId());
@@ -318,14 +317,14 @@ public abstract class BroadlinkRemoteHandler extends BroadlinkBaseThingHandler {
         byte code[] = null;
         BroadlinkMappingService mappingService = this.mappingService;
         if (mappingService == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "Mapping service not defined.");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Mapping service not defined.");
             return null;
         }
 
         String value = mappingService.lookupCode(command.toString(), CodeType.IR);
 
         if (value == null || value.isEmpty()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
                     "No entries found for command in map file, or the file is missing.");
             return null;
         }
@@ -341,14 +340,14 @@ public abstract class BroadlinkRemoteHandler extends BroadlinkBaseThingHandler {
 
         BroadlinkMappingService mappingService = this.mappingService;
         if (mappingService == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "Mapping service not defined.");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Mapping service not defined.");
             return null;
         }
 
         String value = mappingService.lookupCode(command.toString(), CodeType.RF);
 
         if (value == null || value.isEmpty()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
                     "No entries found for command " + command + " in RF map file, or the file is missing.");
             return null;
         }
@@ -371,7 +370,7 @@ public abstract class BroadlinkRemoteHandler extends BroadlinkBaseThingHandler {
         HexFormat hex = HexFormat.of();
 
         try {
-            while ((System.currentTimeMillis() < timeout) && (freqFound)) {
+            while ((System.currentTimeMillis() < timeout) && (!freqFound)) {
                 TimeUnit.MILLISECONDS.sleep(500);
                 logger.trace("Checking rf frequency");
                 byte[] resp = (sendCommand(COMMAND_BYTE_CHECK_RF_FREQ_LEARNING, "check rf frequency"));
@@ -384,17 +383,20 @@ public abstract class BroadlinkRemoteHandler extends BroadlinkBaseThingHandler {
                     }
                 }
             }
-        } catch (IOException | InterruptedException e) {
-            logger.warn("RF learning unexpected interrupted:{}", e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            logger.warn("RF learning interrupted: {}", e.getMessage());
+            freqFound = false;
+        } catch (IOException e) {
+            logger.warn("RF learning unexpected interrupted: {}", e.getMessage());
             freqFound = false;
         }
 
-        if (freqFound) {
+        if (!freqFound) {
             sendCommand(COMMAND_BYTE_EXIT_RF_FREQ_LEARNING, "exit remote rf frequency learning mode");
             logger.info("No RF frequency found.");
             updateState(BroadlinkBindingConstants.RF_LEARNING_CONTROL_CHANNEL, new StringType("NULL"));
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "Cannot locate the appropriate RF frequency.");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Cannot locate the appropriate RF frequency.");
             return;
         }
 
@@ -408,7 +410,7 @@ public abstract class BroadlinkRemoteHandler extends BroadlinkBaseThingHandler {
 
         BroadlinkMappingService mappingService = this.mappingService;
         if (mappingService == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "Mapping service not defined.");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Mapping service not defined.");
             return;
         }
 
@@ -470,7 +472,7 @@ public abstract class BroadlinkRemoteHandler extends BroadlinkBaseThingHandler {
 
         BroadlinkMappingService mappingService = this.mappingService;
         if (mappingService == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "Mapping service not defined.");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Mapping service not defined.");
             return;
         }
 

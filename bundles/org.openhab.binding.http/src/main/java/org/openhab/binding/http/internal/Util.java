@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -16,16 +16,12 @@ import java.net.IDN;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.StreamSupport;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.eclipse.jetty.client.api.ContentProvider;
-import org.eclipse.jetty.client.api.Request;
+import org.eclipse.jetty.client.Request;
 import org.eclipse.jetty.http.HttpField;
 
 /**
@@ -39,19 +35,14 @@ public class Util {
     public static final Pattern FORMAT_REPLACE_PATTERN = Pattern.compile("%\\d\\$[^%]+");
 
     /**
-     * Create a log string from a {@link org.eclipse.jetty.client.api.Request}
+     * Create a log string from a {@link org.eclipse.jetty.client.Request}
      *
      * @param request the request to log
      * @return the string representing the request
      */
     public static String requestToLogString(Request request) {
-        ContentProvider contentProvider = request.getContent();
-        String contentString = contentProvider == null ? "null"
-                : StreamSupport.stream(contentProvider.spliterator(), false)
-                        .map(b -> StandardCharsets.UTF_8.decode(b).toString()).collect(Collectors.joining(", "));
         return "Method = {" + request.getMethod() + "}, Headers = {"
-                + request.getHeaders().stream().map(HttpField::toString).collect(Collectors.joining(", "))
-                + "}, Content = {" + contentString + "}";
+                + request.getHeaders().stream().map(HttpField::toString).collect(Collectors.joining(", ")) + "}";
     }
 
     /**
@@ -63,10 +54,39 @@ public class Util {
      * @throws URISyntaxException if parameter could not be converted to a URI
      */
     public static URI uriFromString(String s) throws MalformedURLException, URISyntaxException {
-        URL url = new URL(s);
-        URI uri = new URI(url.getProtocol(), url.getUserInfo(), IDN.toASCII(url.getHost()), url.getPort(),
-                url.getPath(), url.getQuery(), url.getRef());
+        URI uri = parse(s);
         return URI.create(uri.toASCIIString().replace("+", "%2B").replace("%25%25", "%"));
+    }
+
+    private static final Pattern URL_PATTERN = Pattern.compile("^(?:(?<scheme>[a-zA-Z][a-zA-Z0-9+.-]*):)?//"
+            + "(?:(?<userinfo>[^@/?#]*)@)?" + "(?<host>(?:\\[[a-fA-F0-9:]+\\])|(?:[^:/?#]*))(?::(?<port>\\d+))?"
+            + "(?<path>/[^?#]*)?" + "(?:\\?(?<query>[^#]*))?" + "(?:#(?<fragment>.*))?");
+
+    /**
+     * Parses a URL string and returns a {@link URI} object, converting Unicode hostnames to ASCII as needed.
+     *
+     * @param url the URL string to parse
+     * @return a {@link URI} representing the parsed URL
+     * @throws URISyntaxException if the input string is not a valid URL
+     */
+    public static URI parse(String url) throws URISyntaxException {
+        Matcher m = URL_PATTERN.matcher(url.trim());
+        if (!m.matches()) {
+            throw new URISyntaxException(url,
+                    "Invalid URL. Expected format: [scheme]://[host][:port][path][?query][#fragment]. Input: '" + url
+                            + "'");
+        }
+
+        String host = m.group("host");
+        if (host != null) {
+            host = IDN.toASCII(host); // <-- convert Unicode to ASCII
+        }
+
+        String portStr = m.group("port");
+        int port = (portStr != null && !portStr.isEmpty()) ? Integer.parseInt(portStr) : -1;
+
+        return new URI(m.group("scheme"), m.group("userinfo"), host, port, m.group("path"), m.group("query"),
+                m.group("fragment"));
     }
 
     /**

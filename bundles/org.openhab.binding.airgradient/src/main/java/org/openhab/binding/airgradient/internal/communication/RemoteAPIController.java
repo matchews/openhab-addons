@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -19,7 +19,6 @@ import static org.openhab.binding.airgradient.internal.AirGradientBindingConstan
 
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
-import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -27,10 +26,10 @@ import java.util.concurrent.TimeoutException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.StringContentProvider;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.StringRequestContent;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
@@ -85,9 +84,7 @@ public class RemoteAPIController {
                     switch (contentType) {
                         case CONTENTTYPE_JSON:
                             return JsonParserHelper.parseJson(gson, stringResponse);
-                        case CONTENTTYPE_TEXT:
-                            return PrometheusParserHelper.parsePrometheus(stringResponse);
-                        case CONTENTTYPE_OPENMETRICS:
+                        case CONTENTTYPE_TEXT, CONTENTTYPE_OPENMETRICS:
                             return PrometheusParserHelper.parsePrometheus(stringResponse);
                         default:
                             logger.debug("Unhandled content type returned: {}", contentType);
@@ -96,7 +93,7 @@ public class RemoteAPIController {
             }
         }
 
-        return Collections.emptyList();
+        return List.of();
     }
 
     public @Nullable LocalConfiguration getConfig() throws AirGradientCommunicationException {
@@ -117,10 +114,10 @@ public class RemoteAPIController {
         Request request = httpClient.newRequest(RESTHelper.generateConfigUrl(apiConfig));
         request.timeout(REQUEST_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
         request.method(HttpMethod.PUT);
-        request.header(HttpHeader.CONTENT_TYPE, CONTENTTYPE_JSON);
+        request.headers(f -> f.add(HttpHeader.CONTENT_TYPE, CONTENTTYPE_JSON));
         String configJson = gson.toJson(config);
         logger.debug("Setting configuration: {}", configJson);
-        request.content(new StringContentProvider(CONTENTTYPE_JSON, configJson, StandardCharsets.UTF_8));
+        request.body(new StringRequestContent(CONTENTTYPE_JSON, configJson, StandardCharsets.UTF_8));
         sendRequest(request);
     }
 
@@ -128,12 +125,12 @@ public class RemoteAPIController {
         Request request = httpClient.newRequest(RESTHelper.generateGetLedsModeUrl(apiConfig, serialNo));
         request.timeout(REQUEST_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
         request.method(HttpMethod.PUT);
-        request.header(HttpHeader.CONTENT_TYPE, CONTENTTYPE_JSON);
+        request.headers(f -> f.add(HttpHeader.CONTENT_TYPE, CONTENTTYPE_JSON));
         LedMode ledMode = new LedMode();
         ledMode.mode = mode;
         String modeJson = gson.toJson(ledMode);
         logger.debug("Setting LEDS mode for {}: {}", serialNo, modeJson);
-        request.content(new StringContentProvider(CONTENTTYPE_JSON, modeJson, StandardCharsets.UTF_8));
+        request.body(new StringRequestContent(CONTENTTYPE_JSON, modeJson, StandardCharsets.UTF_8));
         sendRequest(request);
     }
 
@@ -149,7 +146,6 @@ public class RemoteAPIController {
             throw new AirGradientCommunicationException("Unable to generate request");
         }
 
-        @Nullable
         ContentResponse response = null;
         try {
             response = request.send();

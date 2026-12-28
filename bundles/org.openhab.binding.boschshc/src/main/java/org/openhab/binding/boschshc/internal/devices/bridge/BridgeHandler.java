@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -20,7 +20,6 @@ import java.lang.reflect.Type;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,9 +32,9 @@ import java.util.concurrent.TimeoutException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.api.Response;
+import org.eclipse.jetty.client.ContentResponse;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.Response;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
@@ -157,26 +156,23 @@ public class BridgeHandler extends BaseBridgeHandler {
 
         String ipAddress = config.ipAddress.trim();
         if (ipAddress.isEmpty()) {
-            this.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/offline.conf-error-empty-ip");
+            this.updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.conf-error-empty-ip");
             return;
         }
 
         String password = config.password.trim();
         if (password.isEmpty()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/offline.conf-error-empty-password");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.conf-error-empty-password");
             return;
         }
 
-        SslContextFactory factory;
+        SslContextFactory.Client factory;
         try {
             // prepare SSL key and certificates
             factory = new BoschSslUtil(ipAddress).getSslContextFactory();
         } catch (PairingFailedException e) {
             logger.debug("Error while obtaining SSL context factory.", e);
-            this.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR,
-                    "@text/offline.conf-error-ssl");
+            this.updateStatus(ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR, "@text/offline.conf-error-ssl");
             return;
         }
 
@@ -187,13 +183,13 @@ public class BridgeHandler extends BaseBridgeHandler {
         try {
             localHttpClient.start();
         } catch (Exception e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
+            updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
                     String.format("Could not create http connection to controller: %s", e.getMessage()));
             return;
         }
 
         // general checks are OK, therefore set the status to unknown and wait for initial access
-        this.updateStatus(ThingStatus.UNKNOWN, ThingStatusDetail.UNKNOWN.NONE);
+        this.updateStatus(ThingStatus.UNKNOWN);
 
         // Initialize bridge in the background.
         // Start initial access the first time
@@ -261,8 +257,7 @@ public class BridgeHandler extends BaseBridgeHandler {
             // check if SCH is offline
             if (!httpClient.isOnline()) {
                 // update status already if access is not possible
-                this.updateStatus(ThingStatus.UNKNOWN, ThingStatusDetail.UNKNOWN.NONE,
-                        "@text/offline.conf-error-offline");
+                this.updateStatus(ThingStatus.UNKNOWN, "@text/offline.conf-error-offline");
                 // restart later initial access
                 scheduleInitialAccess(httpClient);
                 return;
@@ -272,11 +267,9 @@ public class BridgeHandler extends BaseBridgeHandler {
             // check if SHC access is not possible and pairing necessary
             if (!httpClient.isAccessPossible()) {
                 // update status description to show pairing test
-                this.updateStatus(ThingStatus.UNKNOWN, ThingStatusDetail.UNKNOWN.NONE,
-                        "@text/offline.conf-error-pairing");
+                this.updateStatus(ThingStatusDetail.AUTHORIZATION_PENDING, "@text/offline.conf-error-pairing");
                 if (!httpClient.doPairing()) {
-                    this.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR,
-                            "@text/offline.conf-error-pairing");
+                    this.updateStatus(ThingStatusDetail.AUTHORIZATION_PENDING, "@text/offline.conf-error-pairing");
                 }
                 // restart initial access - needed also in case of successful pairing to check access again
                 scheduleInitialAccess(httpClient);
@@ -285,8 +278,7 @@ public class BridgeHandler extends BaseBridgeHandler {
 
             // SHC is online and access should possible
             if (!checkBridgeAccess()) {
-                this.updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
-                        "@text/offline.not-reachable");
+                this.updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, "@text/offline.not-reachable");
                 // restart initial access
                 scheduleInitialAccess(httpClient);
                 return;
@@ -305,7 +297,7 @@ public class BridgeHandler extends BaseBridgeHandler {
             startLongPolling(httpClient);
 
         } catch (InterruptedException e) {
-            this.updateStatus(ThingStatus.UNKNOWN, ThingStatusDetail.UNKNOWN.NONE, "@text/offline.interrupted");
+            this.updateStatus(ThingStatus.UNKNOWN, "@text/offline.interrupted");
             Thread.currentThread().interrupt();
         }
     }
@@ -375,7 +367,7 @@ public class BridgeHandler extends BaseBridgeHandler {
         @Nullable
         BoschHttpClient localHttpClient = this.httpClient;
         if (localHttpClient == null) {
-            return Collections.emptyList();
+            return List.of();
         }
 
         try {
@@ -386,7 +378,7 @@ public class BridgeHandler extends BaseBridgeHandler {
             // check HTTP status code
             if (!HttpStatus.getCode(contentResponse.getStatus()).isSuccess()) {
                 logger.debug("Request devices failed with status code: {}", contentResponse.getStatus());
-                return Collections.emptyList();
+                return List.of();
             }
 
             String content = contentResponse.getContentAsString();
@@ -396,10 +388,10 @@ public class BridgeHandler extends BaseBridgeHandler {
             Type collectionType = new TypeToken<ArrayList<Device>>() {
             }.getType();
             List<Device> nullableDevices = GsonUtils.DEFAULT_GSON_INSTANCE.fromJson(content, collectionType);
-            return nullableDevices != null ? nullableDevices : Collections.emptyList();
+            return nullableDevices != null ? nullableDevices : List.of();
         } catch (TimeoutException | ExecutionException e) {
             logger.debug("Request devices failed because of {}!", e.getMessage(), e);
-            return Collections.emptyList();
+            return List.of();
         }
     }
 
@@ -429,7 +421,7 @@ public class BridgeHandler extends BaseBridgeHandler {
             }.getType();
             List<UserDefinedState> nullableUserStates = GsonUtils.DEFAULT_GSON_INSTANCE.fromJson(content,
                     collectionType);
-            return nullableUserStates != null ? nullableUserStates : Collections.emptyList();
+            return nullableUserStates != null ? nullableUserStates : List.of();
         } catch (TimeoutException | ExecutionException e) {
             logger.debug("Request user-defined states failed because of {}!", e.getMessage(), e);
             return List.of();
@@ -755,13 +747,12 @@ public class BridgeHandler extends BaseBridgeHandler {
         @Nullable
         BoschHttpClient localHttpClient = this.httpClient;
         if (localHttpClient == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
+            updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
                     "@text/offline.long-polling-failed.http-client-null");
             return;
         }
 
-        this.updateStatus(ThingStatus.UNKNOWN, ThingStatusDetail.UNKNOWN.NONE,
-                "@text/offline.long-polling-failed.trying-to-reconnect");
+        this.updateStatus(ThingStatus.UNKNOWN, "@text/offline.long-polling-failed.trying-to-reconnect");
         scheduleInitialAccess(localHttpClient);
     }
 
@@ -899,7 +890,8 @@ public class BridgeHandler extends BaseBridgeHandler {
      */
     protected <T extends BoschSHCServiceState> @Nullable T getState(BoschHttpClient httpClient, String url,
             Class<T> stateClass) throws InterruptedException, TimeoutException, ExecutionException, BoschSHCException {
-        Request request = httpClient.createRequest(url, GET).header("Accept", "application/json");
+        Request request = httpClient.createRequest(url, GET);
+        request.headers(headers -> headers.put("Accept", "application/json"));
 
         ContentResponse contentResponse = request.send();
 
@@ -943,8 +935,8 @@ public class BridgeHandler extends BaseBridgeHandler {
      * @throws ExecutionException
      * @throws TimeoutException
      */
-    public <T extends BoschSHCServiceState> @Nullable Response putState(String deviceId, String serviceName, T state)
-            throws InterruptedException, TimeoutException, ExecutionException {
+    public <T extends BoschSHCServiceState> @Nullable ContentResponse putState(String deviceId, String serviceName,
+            T state) throws InterruptedException, TimeoutException, ExecutionException {
         return sendState(deviceId, serviceName, state, PUT);
     }
 
@@ -963,13 +955,13 @@ public class BridgeHandler extends BaseBridgeHandler {
      * @throws TimeoutException
      * @throws ExecutionException
      */
-    public <T extends BoschSHCServiceState> @Nullable Response postState(String deviceId, String serviceName, T state)
-            throws InterruptedException, TimeoutException, ExecutionException {
+    public <T extends BoschSHCServiceState> @Nullable ContentResponse postState(String deviceId, String serviceName,
+            T state) throws InterruptedException, TimeoutException, ExecutionException {
         return sendState(deviceId, serviceName, state, POST);
     }
 
-    private <T extends BoschSHCServiceState> @Nullable Response sendState(String deviceId, String serviceName, T state,
-            HttpMethod method) throws InterruptedException, TimeoutException, ExecutionException {
+    private <T extends BoschSHCServiceState> @Nullable ContentResponse sendState(String deviceId, String serviceName,
+            T state, HttpMethod method) throws InterruptedException, TimeoutException, ExecutionException {
         @Nullable
         BoschHttpClient localHttpClient = this.httpClient;
         if (localHttpClient == null) {

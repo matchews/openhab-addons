@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -17,17 +17,16 @@ import static org.openhab.binding.airparif.internal.AirParifBindingConstants.*;
 import java.time.Duration;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.openhab.binding.airparif.internal.api.AirParifApi.Pollen;
 import org.openhab.binding.airparif.internal.api.AirParifDto.Concentration;
-import org.openhab.binding.airparif.internal.api.AirParifDto.PollensResponse;
 import org.openhab.binding.airparif.internal.api.AirParifDto.Route;
-import org.openhab.binding.airparif.internal.api.PollenAlertLevel;
 import org.openhab.binding.airparif.internal.api.Pollutant;
 import org.openhab.binding.airparif.internal.config.LocationConfiguration;
 import org.openhab.core.library.types.DecimalType;
@@ -39,6 +38,8 @@ import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.binding.BaseThingHandler;
 import org.openhab.core.types.Command;
+import org.openhab.core.types.State;
+import org.openhab.core.types.UnDefType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -55,7 +56,6 @@ public class LocationHandler extends BaseThingHandler implements HandlerUtils {
     private final Logger logger = LoggerFactory.getLogger(LocationHandler.class);
     private final Map<String, ScheduledFuture<?>> jobs = new HashMap<>();
 
-    private Map<Pollen, PollenAlertLevel> myPollens = Map.of();
     private @Nullable LocationConfiguration config;
 
     public LocationHandler(Thing thing) {
@@ -71,56 +71,39 @@ public class LocationHandler extends BaseThingHandler implements HandlerUtils {
 
     @Override
     public void dispose() {
-        logger.debug("Disposing the AirParif bridge handler.");
+        logger.debug("Disposing the AirParif Location handler.");
         cleanJobs();
-    }
-
-    public void setPollens(PollensResponse pollens) {
-        LocationConfiguration local = config;
-        if (local != null) {
-            updatePollenChannels(pollens.getDepartment(local.department));
-            updateStatus(ThingStatus.ONLINE);
-        }
-    }
-
-    private void updatePollenChannels(Map<Pollen, PollenAlertLevel> pollens) {
-        ChannelGroupUID pollensUID = new ChannelGroupUID(thing.getUID(), GROUP_POLLENS);
-        myPollens = pollens;
-        pollens.forEach((pollen, level) -> updateState(new ChannelUID(pollensUID, pollen.name().toLowerCase()),
-                new DecimalType(level.ordinal())));
     }
 
     private void getConcentrations() {
         AirParifBridgeHandler apiHandler = getBridgeHandler(AirParifBridgeHandler.class);
         LocationConfiguration local = config;
-        long delay = 3600;
+        long delay = 10;
         if (apiHandler != null && local != null) {
-            if (myPollens.isEmpty()) {
-                updatePollenChannels(apiHandler.requestPollens(local.department));
-            }
-
             Route route = apiHandler.getConcentrations(local.location);
             if (route != null) {
-                int maxAlert = route.concentrations().stream().filter(conc -> conc.pollutant().hasUnit())
-                        .map(Concentration::getAlertLevel).max(Comparator.comparing(Integer::valueOf)).get();
+                State maxAlert = route.concentrations().stream().filter(conc -> conc.pollutant().hasUnit())
+                        .map(Concentration::getAlertLevel).filter(Objects::nonNull)
+                        .max(Comparator.comparing(Integer::valueOf)).map(ma -> (State) new DecimalType(ma))
+                        .orElse(UnDefType.NULL);
 
                 route.concentrations().stream().forEach(concentration -> {
                     Pollutant pollutant = concentration.pollutant();
-                    ChannelGroupUID groupUID = new ChannelGroupUID(thing.getUID(), pollutant.name().toLowerCase());
+                    ChannelGroupUID groupUID = new ChannelGroupUID(thing.getUID(),
+                            pollutant.name().toLowerCase(Locale.ROOT));
                     updateState(new ChannelUID(groupUID, CHANNEL_MESSAGE), concentration.getMessage());
                     if (!pollutant.hasUnit()) {
                         updateState(new ChannelUID(groupUID, CHANNEL_TIMESTAMP), concentration.getDate());
-                        updateState(new ChannelUID(groupUID, CHANNEL_ALERT), new DecimalType(maxAlert));
+                        updateState(new ChannelUID(groupUID, CHANNEL_ALERT),
+                                maxAlert != null ? maxAlert : UnDefType.NULL);
                     } else {
                         updateState(new ChannelUID(groupUID, CHANNEL_VALUE), concentration.getQuantity());
-                        updateState(new ChannelUID(groupUID, CHANNEL_ALERT),
-                                new DecimalType(concentration.getAlertLevel()));
+                        updateState(new ChannelUID(groupUID, CHANNEL_ALERT), concentration.getAlertState());
                     }
                 });
                 updateStatus(ThingStatus.ONLINE);
+                delay = 3600;
             }
-        } else {
-            delay = 10;
         }
         schedule(AQ_JOB, this::getConcentrations, Duration.ofSeconds(delay));
     }
@@ -136,8 +119,8 @@ public class LocationHandler extends BaseThingHandler implements HandlerUtils {
     }
 
     @Override
-    public void updateStatus(ThingStatus status, ThingStatusDetail statusDetail, @Nullable String description) {
-        super.updateStatus(status, statusDetail, description);
+    public void updateStatus(ThingStatusDetail statusDetail, @Nullable String description) {
+        super.updateStatus(statusDetail, description);
     }
 
     @Override

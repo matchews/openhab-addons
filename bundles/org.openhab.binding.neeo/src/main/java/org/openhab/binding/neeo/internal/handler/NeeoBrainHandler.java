@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -16,6 +16,8 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.MalformedURLException;
 import java.net.Socket;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.util.HashMap;
 import java.util.Hashtable;
@@ -27,8 +29,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
-
-import javax.servlet.ServletException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -47,12 +47,14 @@ import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.binding.BaseBridgeHandler;
 import org.openhab.core.types.Command;
-import org.osgi.service.http.HttpService;
-import org.osgi.service.http.NamespaceException;
+import org.ops4j.pax.web.service.http.HttpService;
+import org.ops4j.pax.web.service.http.NamespaceException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.google.gson.Gson;
+
+import jakarta.servlet.ServletException;
 
 /**
  * A subclass of {@link BaseBridgeHandler} is responsible for handling commands and discovery for a
@@ -164,8 +166,7 @@ public class NeeoBrainHandler extends BaseBridgeHandler {
 
             final String ipAddress = config.getIpAddress();
             if (ipAddress == null || ipAddress.isEmpty()) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                        "Brain IP Address must be specified");
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Brain IP Address must be specified");
                 return;
             }
             final NeeoBrainApi api = new NeeoBrainApi(ipAddress, httpClient);
@@ -212,10 +213,10 @@ public class NeeoBrainHandler extends BaseBridgeHandler {
                         logger.debug(
                                 "Unable to create a callback URL because there is no primary address specified (please set the primary address in the configuration)");
                     } else {
-                        final URL url = new URL(callbackURL, servletPath);
+                        final URL url = callbackURL.toURI().resolve(servletPath).toURL();
                         api.registerForwardActions(url);
                     }
-                } catch (NamespaceException | ServletException e) {
+                } catch (NamespaceException | ServletException | URISyntaxException e) {
                     logger.debug("Error registering forward actions to {}: {}", servletPath, e.getMessage(), e);
                 }
             }
@@ -235,12 +236,11 @@ public class NeeoBrainHandler extends BaseBridgeHandler {
             }
         } catch (IOException e) {
             logger.debug("Exception occurred connecting to brain: {}", e.getMessage(), e);
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR,
                     "Exception occurred connecting to brain: " + e.getMessage());
         } catch (InterruptedException e) {
             logger.debug("Initialization was interrupted", e);
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.HANDLER_INITIALIZING_ERROR,
-                    "Initialization was interrupted");
+            updateStatus(ThingStatus.UNKNOWN, "Initialization was interrupted");
         } finally {
             writerLock.unlock();
         }
@@ -316,7 +316,7 @@ public class NeeoBrainHandler extends BaseBridgeHandler {
             if (getThing().getStatus() == ThingStatus.ONLINE) {
                 logger.debug("Checking connectivity to {}:{} - unsuccessful - going offline: {}", ipAddress,
                         NeeoConstants.DEFAULT_BRAIN_PORT, e.getMessage(), e);
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR,
                         "Exception occurred connecting to brain: " + e.getMessage());
             } else {
                 logger.debug("Checking connectivity to {}:{} - unsuccessful - still offline", ipAddress,
@@ -371,9 +371,11 @@ public class NeeoBrainHandler extends BaseBridgeHandler {
      * @param config the non-null brain configuration
      * @return the callback URL
      * @throws MalformedURLException if the URL is malformed
+     * @throws URISyntaxException if the URI is malformed
      */
     @Nullable
-    private URL createCallbackUrl(String brainId, NeeoBrainConfig config) throws MalformedURLException {
+    private URL createCallbackUrl(String brainId, NeeoBrainConfig config)
+            throws MalformedURLException, URISyntaxException {
         NeeoUtil.requireNotEmpty(brainId, "brainId cannot be empty");
         Objects.requireNonNull(config, "config cannot be null");
 
@@ -383,6 +385,6 @@ public class NeeoBrainHandler extends BaseBridgeHandler {
             return null;
         }
 
-        return new URL("http://" + ipAddress + ":" + servicePort);
+        return new URI("http", null, ipAddress, servicePort, null, null, null).toURL();
     }
 }

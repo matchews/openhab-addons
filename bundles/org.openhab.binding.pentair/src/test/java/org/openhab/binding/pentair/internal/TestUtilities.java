@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -11,6 +11,8 @@
  * SPDX-License-Identifier: EPL-2.0
  */
 package org.openhab.binding.pentair.internal;
+
+import java.util.HexFormat;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
@@ -26,7 +28,7 @@ public class TestUtilities {
     public static byte[] parsehex(String in) {
         String out = in.replaceAll("\\s", "");
 
-        return javax.xml.bind.DatatypeConverter.parseHexBinary(out);
+        return HexFormat.of().parseHex(out);
     }
 
     private static int hexToBin(byte in) {

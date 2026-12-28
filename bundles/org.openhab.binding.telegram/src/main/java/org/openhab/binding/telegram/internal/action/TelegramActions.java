@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -19,23 +19,24 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.MalformedURLException;
 import java.net.URI;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.Authentication;
+import org.eclipse.jetty.client.AuthenticationStore;
+import org.eclipse.jetty.client.BufferingResponseListener;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.Authentication;
-import org.eclipse.jetty.client.api.AuthenticationStore;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.FutureResponseListener;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.Result;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpMethod;
 import org.openhab.binding.telegram.internal.TelegramHandler;
@@ -52,10 +53,17 @@ import org.slf4j.LoggerFactory;
 
 import com.pengrad.telegrambot.model.request.InlineKeyboardButton;
 import com.pengrad.telegrambot.model.request.InlineKeyboardMarkup;
+import com.pengrad.telegrambot.model.request.InputMedia;
+import com.pengrad.telegrambot.model.request.InputMediaAnimation;
+import com.pengrad.telegrambot.model.request.InputMediaAudio;
+import com.pengrad.telegrambot.model.request.InputMediaDocument;
+import com.pengrad.telegrambot.model.request.InputMediaPhoto;
+import com.pengrad.telegrambot.model.request.InputMediaVideo;
 import com.pengrad.telegrambot.request.AnswerCallbackQuery;
 import com.pengrad.telegrambot.request.DeleteMessage;
 import com.pengrad.telegrambot.request.EditMessageReplyMarkup;
 import com.pengrad.telegrambot.request.SendAnimation;
+import com.pengrad.telegrambot.request.SendMediaGroup;
 import com.pengrad.telegrambot.request.SendMessage;
 import com.pengrad.telegrambot.request.SendPhoto;
 import com.pengrad.telegrambot.request.SendVideo;
@@ -66,6 +74,7 @@ import com.pengrad.telegrambot.response.SendResponse;
  * Provides the actions for the Telegram API.
  *
  * @author Alexander Krasnogolowy - Initial contribution
+ * @author Christoph Pfarrherr - fixing message "Avoid method with implicit default Locale: xxx.toLowerCase()"
  */
 @Component(scope = ServiceScope.PROTOTYPE, service = TelegramActions.class)
 @ThingActionsScope(name = "telegram")
@@ -102,7 +111,7 @@ public class TelegramActions implements ThingActions {
         @Override
         public void apply(@Nullable Request request) {
             if (request != null) {
-                request.header(this.header, this.value);
+                request.headers(h -> h.add(this.header, this.value));
             }
         }
 
@@ -173,7 +182,13 @@ public class TelegramActions implements ThingActions {
             Integer messageId = localHandler.removeMessageId(chatId, replyId);
             logger.debug("remove messageId {} for chatId {} and replyId {}", messageId, chatId, replyId);
 
-            return sendTelegramAnswer(chatId, callbackId, messageId != null ? Long.valueOf(messageId) : null, message);
+            boolean result = sendTelegramAnswer(chatId, callbackId, messageId != null ? Long.valueOf(messageId) : null,
+                    message);
+            if (callbackId != null) {
+                localHandler.removeCallbackId(chatId, replyId);
+                logger.debug("remove callbackId for chatId {} and replyId {}", chatId, replyId);
+            }
+            return result;
         }
         return false;
     }
@@ -417,7 +432,7 @@ public class TelegramActions implements ThingActions {
             logger.warn("chatId not defined; action skipped.");
             return false;
         }
-        String lowercasePhotoUrl = photoURL.toLowerCase();
+        String lowercasePhotoUrl = photoURL.toLowerCase(Locale.ROOT);
         TelegramHandler localHandler = handler;
         if (localHandler != null) {
             final SendPhoto sendPhoto;
@@ -437,21 +452,33 @@ public class TelegramActions implements ThingActions {
                 }
                 try {
                     // API has 10mb limit to jpg file size, without this it can only accept 2mb
-                    FutureResponseListener listener = new FutureResponseListener(request, 10 * 1024 * 1024);
-                    request.send(listener);
-                    ContentResponse contentResponse = listener.get();
-                    if (contentResponse.getStatus() == 200) {
-                        byte[] fileContent = contentResponse.getContent();
+                    CompletableFuture<Result> futureResult = new CompletableFuture<>();
+                    BufferingResponseListener bufListener = new BufferingResponseListener(10 * 1024 * 1024) {
+                        @Override
+                        public void onComplete(@Nullable Result r) {
+                            if (r != null && r.isSucceeded()) {
+                                futureResult.complete(r);
+                            } else if (r != null) {
+                                futureResult.completeExceptionally(r.getFailure());
+                            }
+                        }
+                    };
+                    request.send(bufListener);
+                    Result jettyResult = futureResult.get();
+                    if (jettyResult.getResponse().getStatus() == 200) {
+                        byte[] fileContent = bufListener.getContent();
                         sendPhoto = new SendPhoto(chatId, fileContent);
                     } else {
-                        if (contentResponse.getStatus() == 401
-                                && contentResponse.getHeaders().get(HttpHeader.WWW_AUTHENTICATE).contains("igest")) {
+                        String wwwAuth = jettyResult.getResponse().getHeaders().get(HttpHeader.WWW_AUTHENTICATE);
+                        if (jettyResult.getResponse().getStatus() == 401 && wwwAuth != null
+                                && wwwAuth.contains("igest")) {
                             logger.warn("Download from {} failed due to no BASIC http auth support.", photoURL);
                         } else {
                             logger.warn("Download from {} failed with status: {}", photoURL,
-                                    contentResponse.getStatus());
+                                    jettyResult.getResponse().getStatus());
                         }
-                        sendTelegram(chatId, caption + ":Download failed with status " + contentResponse.getStatus());
+                        sendTelegram(chatId,
+                                caption + ":Download failed with status " + jettyResult.getResponse().getStatus());
                         return false;
                     }
                 } catch (InterruptedException | ExecutionException e) {
@@ -466,7 +493,7 @@ public class TelegramActions implements ThingActions {
                     temp = "file://" + photoURL;
                 }
                 try {
-                    sendPhoto = new SendPhoto(chatId, Path.of(new URL(temp).getPath()).toFile());
+                    sendPhoto = new SendPhoto(chatId, Path.of(URI.create(temp).toURL().getPath()).toFile());
                 } catch (MalformedURLException e) {
                     logger.warn("Malformed URL: {}", photoURL);
                     return false;
@@ -530,6 +557,103 @@ public class TelegramActions implements ThingActions {
         return sendTelegramPhoto(photoURL, caption, null, null);
     }
 
+    @RuleAction(label = "send a media group", description = "Send a Telegram media group using the Telegram API.")
+    public @ActionOutput(label = "Success", type = "java.lang.Boolean") boolean sendTelegramMediaGroup(
+            @ActionInput(name = "chatId") @Nullable Long chatId,
+            @ActionInput(name = "mediaUrls") @Nullable List<String> mediaUrls,
+            @ActionInput(name = "mediaTypes") @Nullable List<String> mediaTypes) {
+        return sendTelegramMediaGroup(chatId, mediaUrls, mediaTypes, null, null, null);
+    }
+
+    @RuleAction(label = "send a media group", description = "Send a Telegram media group using the Telegram API.")
+    public @ActionOutput(label = "Success", type = "java.lang.Boolean") boolean sendTelegramMediaGroup(
+            @ActionInput(name = "mediaUrls") @Nullable List<String> mediaUrls,
+            @ActionInput(name = "mediaTypes") @Nullable List<String> mediaTypes) {
+        return sendTelegramMediaGroup(null, mediaUrls, mediaTypes, null, null, null);
+    }
+
+    @RuleAction(label = "send a media group", description = "Send a Telegram media group using the Telegram API.")
+    public @ActionOutput(label = "Success", type = "java.lang.Boolean") boolean sendTelegramMediaGroup(
+            @ActionInput(name = "chatId") @Nullable Long chatId,
+            @ActionInput(name = "mediaUrls") @Nullable List<String> mediaUrls,
+            @ActionInput(name = "mediaTypes") @Nullable List<String> mediaTypes,
+            @ActionInput(name = "replyToMessageId") @Nullable Integer replyToMessageId,
+            @ActionInput(name = "disableNotification") @Nullable Boolean disableNotification,
+            @ActionInput(name = "messageThreadId") @Nullable Integer messageThreadId) {
+        TelegramHandler localHandler = handler;
+        if (localHandler == null) {
+            logger.warn("TelegramActions: Action service ThingHandler is null");
+            return false;
+        }
+
+        if (mediaUrls == null || mediaUrls.isEmpty()) {
+            logger.warn("mediaUrls cannot be null or empty");
+            return false;
+        }
+
+        if (mediaTypes == null || mediaTypes.size() != mediaUrls.size()) {
+            logger.warn("mediaTypes must have the same size as mediaUrls");
+            return false;
+        }
+
+        List<Long> chatIdentifiers = (chatId != null) ? List.of(chatId) : localHandler.getReceiverChatIds();
+
+        boolean successful = true;
+        for (Long chat : chatIdentifiers) {
+            InputMedia<?>[] mediaArray = new InputMedia<?>[mediaUrls.size()];
+
+            for (int i = 0; i < mediaUrls.size(); i++) {
+                String url = mediaUrls.get(i);
+                String type = mediaTypes.get(i).toLowerCase(Locale.ROOT);
+
+                try {
+                    InputMedia<?> media = switch (type) {
+                        case "photo" -> new InputMediaPhoto(url);
+                        case "video" -> new InputMediaVideo(url);
+                        case "animation" -> new InputMediaAnimation(url);
+                        case "audio" -> new InputMediaAudio(url);
+                        case "document" -> new InputMediaDocument(url);
+                        default -> {
+                            logger.warn("Unknown media type: {}", type);
+                            yield null;
+                        }
+                    };
+
+                    if (media == null) {
+                        successful = false;
+                        break;
+                    }
+
+                    mediaArray[i] = media;
+                } catch (IllegalArgumentException e) {
+                    logger.warn("Failed to create media object for URL {}: {}", url, e.getMessage());
+                    successful = false;
+                    break;
+                }
+            }
+
+            if (!successful) {
+                continue;
+            }
+
+            SendMediaGroup request = new SendMediaGroup(chat, mediaArray);
+
+            if (replyToMessageId != null) {
+                request.replyToMessageId(replyToMessageId);
+            }
+            if (disableNotification != null) {
+                request.disableNotification(disableNotification);
+            }
+            if (messageThreadId != null) {
+                request.messageThreadId(messageThreadId);
+            }
+
+            successful &= evaluateResponse(localHandler.execute(request));
+        }
+
+        return successful;
+    }
+
     @RuleAction(label = "send animation", description = "Send an Animation using the Telegram API.")
     public @ActionOutput(label = "Success", type = "java.lang.Boolean") boolean sendTelegramAnimation(
             @ActionInput(name = "animationURL") @Nullable String animationURL,
@@ -561,7 +685,7 @@ public class TelegramActions implements ThingActions {
         TelegramHandler localHandler = handler;
         if (localHandler != null) {
             final SendAnimation sendAnimation;
-            if (animationURL.toLowerCase().startsWith("http")) {
+            if (animationURL.toLowerCase(Locale.ROOT).startsWith("http")) {
                 // load image from url
                 logger.debug("Animation URL provided.");
                 HttpClient client = localHandler.getClient();
@@ -571,16 +695,27 @@ public class TelegramActions implements ThingActions {
                 Request request = client.newRequest(animationURL).method(HttpMethod.GET).timeout(30, TimeUnit.SECONDS);
                 try {
                     // 50mb limit to file size
-                    FutureResponseListener listener = new FutureResponseListener(request, 50 * 1024 * 1024);
-                    request.send(listener);
-                    ContentResponse contentResponse = listener.get();
-                    if (contentResponse.getStatus() == 200) {
-                        byte[] fileContent = contentResponse.getContent();
+                    CompletableFuture<Result> futureResult = new CompletableFuture<>();
+                    BufferingResponseListener bufListener = new BufferingResponseListener(50 * 1024 * 1024) {
+                        @Override
+                        public void onComplete(@Nullable Result r) {
+                            if (r != null && r.isSucceeded()) {
+                                futureResult.complete(r);
+                            } else if (r != null) {
+                                futureResult.completeExceptionally(r.getFailure());
+                            }
+                        }
+                    };
+                    request.send(bufListener);
+                    Result jettyResult = futureResult.get();
+                    if (jettyResult.getResponse().getStatus() == 200) {
+                        byte[] fileContent = bufListener.getContent();
                         sendAnimation = new SendAnimation(chatId, fileContent);
                     } else {
                         logger.warn("Download from {} failed with status: {}", animationURL,
-                                contentResponse.getStatus());
-                        sendTelegram(chatId, caption + ":Download failed with status " + contentResponse.getStatus());
+                                jettyResult.getResponse().getStatus());
+                        sendTelegram(chatId,
+                                caption + ":Download failed with status " + jettyResult.getResponse().getStatus());
                         return false;
                     }
                 } catch (InterruptedException | ExecutionException e) {
@@ -589,13 +724,13 @@ public class TelegramActions implements ThingActions {
                 }
             } else {
                 String temp = animationURL;
-                if (!animationURL.toLowerCase().startsWith("file:")) {
+                if (!animationURL.toLowerCase(Locale.ROOT).startsWith("file:")) {
                     temp = "file://" + animationURL;
                 }
                 // Load video from local file system
                 logger.debug("Read file from local file system: {}", animationURL);
                 try {
-                    sendAnimation = new SendAnimation(chatId, Path.of(new URL(temp).getPath()).toFile());
+                    sendAnimation = new SendAnimation(chatId, Path.of(URI.create(temp).toURL().getPath()).toFile());
                 } catch (MalformedURLException e) {
                     logger.warn("Malformed URL, should start with http or file: {}", animationURL);
                     return false;
@@ -643,7 +778,7 @@ public class TelegramActions implements ThingActions {
         }
         TelegramHandler localHandler = handler;
         if (localHandler != null) {
-            if (videoURL.toLowerCase().startsWith("http")) {
+            if (videoURL.toLowerCase(Locale.ROOT).startsWith("http")) {
                 logger.debug("Video http://URL provided.");
                 HttpClient client = localHandler.getClient();
                 if (client == null) {
@@ -652,21 +787,33 @@ public class TelegramActions implements ThingActions {
                 Request request = client.newRequest(videoURL).method(HttpMethod.GET).timeout(30, TimeUnit.SECONDS);
                 try {
                     // 50mb limit to file size
-                    FutureResponseListener listener = new FutureResponseListener(request, 50 * 1024 * 1024);
-                    request.send(listener);
-                    ContentResponse contentResponse = listener.get();
-                    if (contentResponse.getStatus() == 200) {
-                        byte[] fileContent = contentResponse.getContent();
+                    CompletableFuture<Result> futureResult = new CompletableFuture<>();
+                    BufferingResponseListener bufListener = new BufferingResponseListener(50 * 1024 * 1024) {
+                        @Override
+                        public void onComplete(@Nullable Result r) {
+                            if (r != null && r.isSucceeded()) {
+                                futureResult.complete(r);
+                            } else if (r != null) {
+                                futureResult.completeExceptionally(r.getFailure());
+                            }
+                        }
+                    };
+                    request.send(bufListener);
+                    Result jettyResult = futureResult.get();
+                    if (jettyResult.getResponse().getStatus() == 200) {
+                        byte[] fileContent = bufListener.getContent();
                         sendVideo = new SendVideo(chatId, fileContent);
                     } else {
-                        if (contentResponse.getStatus() == 401
-                                && contentResponse.getHeaders().get(HttpHeader.WWW_AUTHENTICATE).contains("igest")) {
+                        String wwwAuth = jettyResult.getResponse().getHeaders().get(HttpHeader.WWW_AUTHENTICATE);
+                        if (jettyResult.getResponse().getStatus() == 401 && wwwAuth != null
+                                && wwwAuth.contains("igest")) {
                             logger.warn("Download from {} failed due to no BASIC http auth support.", videoURL);
                         } else {
                             logger.warn("Download from {} failed with status: {}", videoURL,
-                                    contentResponse.getStatus());
+                                    jettyResult.getResponse().getStatus());
                         }
-                        sendTelegram(chatId, caption + ":Download failed with status " + contentResponse.getStatus());
+                        sendTelegram(chatId,
+                                caption + ":Download failed with status " + jettyResult.getResponse().getStatus());
                         return false;
                     }
                 } catch (InterruptedException | ExecutionException e) {
@@ -675,13 +822,13 @@ public class TelegramActions implements ThingActions {
                 }
             } else {
                 String temp = videoURL;
-                if (!videoURL.toLowerCase().startsWith("file:")) {
+                if (!videoURL.toLowerCase(Locale.ROOT).startsWith("file:")) {
                     temp = "file://" + videoURL;
                 }
                 // Load video from local file system with file://path
                 logger.debug("Read file from local file: {}", videoURL);
                 try {
-                    sendVideo = new SendVideo(chatId, Path.of(new URL(temp).getPath()).toFile());
+                    sendVideo = new SendVideo(chatId, Path.of(URI.create(temp).toURL().getPath()).toFile());
                 } catch (MalformedURLException e) {
                     logger.warn("Malformed URL, should start with http or file: {}", videoURL);
                     return false;
@@ -781,6 +928,23 @@ public class TelegramActions implements ThingActions {
     public static boolean sendTelegramAnswer(ThingActions actions, @Nullable Long chatId, @Nullable String replyId,
             @Nullable String message) {
         return ((TelegramActions) actions).sendTelegramAnswer(chatId, replyId, message);
+    }
+
+    public static boolean sendTelegramMediaGroup(ThingActions actions, @Nullable Long chatId,
+            @Nullable List<String> mediaUrls, @Nullable List<String> mediaTypes) {
+        return ((TelegramActions) actions).sendTelegramMediaGroup(chatId, mediaUrls, mediaTypes);
+    }
+
+    public static boolean sendTelegramMediaGroup(ThingActions actions, @Nullable List<String> mediaUrls,
+            @Nullable List<String> mediaTypes) {
+        return ((TelegramActions) actions).sendTelegramMediaGroup(mediaUrls, mediaTypes);
+    }
+
+    public static boolean sendTelegramMediaGroup(ThingActions actions, @Nullable Long chatId,
+            @Nullable List<String> mediaUrls, @Nullable List<String> mediaTypes, @Nullable Integer replyToMessageId,
+            @Nullable Boolean disableNotification, @Nullable Integer messageThreadId) {
+        return ((TelegramActions) actions).sendTelegramMediaGroup(chatId, mediaUrls, mediaTypes, replyToMessageId,
+                disableNotification, messageThreadId);
     }
 
     public static boolean sendTelegramAnswer(ThingActions actions, @Nullable String chatId, @Nullable String replyId,

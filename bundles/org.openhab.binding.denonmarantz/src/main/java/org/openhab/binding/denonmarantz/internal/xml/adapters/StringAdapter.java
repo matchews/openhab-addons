@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,10 +12,10 @@
  */
 package org.openhab.binding.denonmarantz.internal.xml.adapters;
 
-import javax.xml.bind.annotation.adapters.XmlAdapter;
-
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+
+import jakarta.xml.bind.annotation.adapters.XmlAdapter;
 
 /**
  * Adapter to clean up string values

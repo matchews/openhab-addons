@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -15,12 +15,15 @@ package org.openhab.binding.knx.internal.dpt;
 import static org.openhab.binding.knx.internal.KNXBindingConstants.disableUoM;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TimeZone;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -43,19 +46,19 @@ import org.openhab.core.util.ColorUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import tuwien.auto.calimero.KNXException;
-import tuwien.auto.calimero.KNXFormatException;
-import tuwien.auto.calimero.KNXIllegalArgumentException;
-import tuwien.auto.calimero.dptxlator.DPTXlator;
-import tuwien.auto.calimero.dptxlator.DPTXlator1BitControlled;
-import tuwien.auto.calimero.dptxlator.DPTXlator2ByteUnsigned;
-import tuwien.auto.calimero.dptxlator.DPTXlator3BitControlled;
-import tuwien.auto.calimero.dptxlator.DPTXlator64BitSigned;
-import tuwien.auto.calimero.dptxlator.DPTXlator8BitUnsigned;
-import tuwien.auto.calimero.dptxlator.DPTXlatorBoolean;
-import tuwien.auto.calimero.dptxlator.DPTXlatorDateTime;
-import tuwien.auto.calimero.dptxlator.DPTXlatorSceneControl;
-import tuwien.auto.calimero.dptxlator.TranslatorTypes;
+import io.calimero.KNXException;
+import io.calimero.KNXFormatException;
+import io.calimero.KNXIllegalArgumentException;
+import io.calimero.dptxlator.DPTXlator;
+import io.calimero.dptxlator.DPTXlator1BitControlled;
+import io.calimero.dptxlator.DPTXlator2ByteUnsigned;
+import io.calimero.dptxlator.DPTXlator3BitControlled;
+import io.calimero.dptxlator.DPTXlator64BitSigned;
+import io.calimero.dptxlator.DPTXlator8BitUnsigned;
+import io.calimero.dptxlator.DPTXlatorBoolean;
+import io.calimero.dptxlator.DPTXlatorDateTime;
+import io.calimero.dptxlator.DPTXlatorSceneControl;
+import io.calimero.dptxlator.TranslatorTypes;
 
 /**
  * This class decodes raw data received from the KNX bus to an openHAB datatype
@@ -142,6 +145,11 @@ public class ValueDecoder {
                     value = translator.getValue();
                     dptId = "5.006";
                     translatorDptId = dptId;
+                } else if ("0.000".equals(dptId)) {
+                    // DPT 0.000 is used as a placeholder for unknown DPTs, output raw frame data as hex string
+                    String hexString = HexFormat.of().withLowerCase().formatHex(data);
+                    LOGGER.trace("Raw ASDU '{}'", hexString);
+                    return new StringType(hexString);
                 } else {
                     // no known special case, handle unknown translator outer try block
                     throw e;
@@ -191,8 +199,8 @@ public class ValueDecoder {
                 case "10":
                     return handleDpt10(value);
                 case "11":
-                    return DateTimeType.valueOf(new SimpleDateFormat(DateTimeType.DATE_PATTERN)
-                            .format(new SimpleDateFormat(DATE_FORMAT).parse(value)));
+                    return DateTimeType.valueOf(new SimpleDateFormat(DateTimeType.DATE_PATTERN, Locale.ROOT)
+                            .format(new SimpleDateFormat(DATE_FORMAT, Locale.ROOT).parse(value)));
                 case "18":
                     DPTXlatorSceneControl translatorSceneControl = (DPTXlatorSceneControl) translator;
                     int decimalValue = translatorSceneControl.getSceneNumber();
@@ -304,7 +312,7 @@ public class ValueDecoder {
         } catch (ParseException pe) {
             date = new SimpleDateFormat(TIME_FORMAT, Locale.US).parse(value);
         }
-        return DateTimeType.valueOf(new SimpleDateFormat(DateTimeType.DATE_PATTERN).format(date));
+        return DateTimeType.valueOf(new SimpleDateFormat(DateTimeType.DATE_PATTERN, Locale.ROOT).format(date));
     }
 
     private static @Nullable Type handleDpt19(DPTXlator translator, byte[] data) throws KNXFormatException {
@@ -331,7 +339,7 @@ public class ValueDecoder {
             return null;
         }
 
-        Calendar cal = Calendar.getInstance();
+        Calendar cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"), Locale.ROOT);
         if (translatorDateTime.isValidField(DPTXlatorDateTime.YEAR)
                 && !translatorDateTime.isValidField(DPTXlatorDateTime.TIME)) {
             // Pure date format, no time information
@@ -341,7 +349,7 @@ public class ValueDecoder {
                 LOGGER.debug("KNX clock msg ignored: {}", e.getMessage());
                 throw e;
             }
-            String value = new SimpleDateFormat(DateTimeType.DATE_PATTERN).format(cal.getTime());
+            String value = new SimpleDateFormat(DateTimeType.DATE_PATTERN, Locale.ROOT).format(cal.getTime());
             return DateTimeType.valueOf(value);
         } else if (!translatorDateTime.isValidField(DPTXlatorDateTime.YEAR)
                 && translatorDateTime.isValidField(DPTXlatorDateTime.TIME)) {
@@ -350,7 +358,7 @@ public class ValueDecoder {
             cal.set(Calendar.HOUR_OF_DAY, translatorDateTime.getHour());
             cal.set(Calendar.MINUTE, translatorDateTime.getMinute());
             cal.set(Calendar.SECOND, translatorDateTime.getSecond());
-            String value = new SimpleDateFormat(DateTimeType.DATE_PATTERN).format(cal.getTime());
+            String value = new SimpleDateFormat(DateTimeType.DATE_PATTERN, Locale.ROOT).format(cal.getTime());
             return DateTimeType.valueOf(value);
         } else if (translatorDateTime.isValidField(DPTXlatorDateTime.YEAR)
                 && translatorDateTime.isValidField(DPTXlatorDateTime.TIME)) {
@@ -367,7 +375,7 @@ public class ValueDecoder {
                 translator.setData(data, 0);
                 cal.setTimeInMillis(translatorDateTime.getValueMilliseconds());
             }
-            String value = new SimpleDateFormat(DateTimeType.DATE_PATTERN).format(cal.getTime());
+            String value = new SimpleDateFormat(DateTimeType.DATE_PATTERN, Locale.ROOT).format(cal.getTime());
             return DateTimeType.valueOf(value);
         } else {
             LOGGER.warn("Failed to convert '{}'", translator.getValue());
@@ -434,12 +442,14 @@ public class ValueDecoder {
             if (stringx != null && stringy != null) {
                 double x = Double.parseDouble(stringx.replace(",", "."));
                 double y = Double.parseDouble(stringy.replace(",", "."));
+                HSBType color = ColorUtil.xyToHsb(new double[] { x, y });
                 if (stringY == null) {
-                    return ColorUtil.xyToHsb(new double[] { x, y });
-                } else {
-                    double pY = Double.parseDouble(stringY.replace(",", "."));
-                    return ColorUtil.xyToHsb(new double[] { x, y, pY / 100.0 });
+                    return color;
                 }
+                // Y is the brightness in percent like DPT 5.001, not the CIE luminance ColorUtil expects
+                double brightness = Double.parseDouble(stringY.replace(",", "."));
+                return new HSBType(color.getHue(), color.getSaturation(),
+                        new PercentType(scalingToPercent(brightness)));
             }
         }
         LOGGER.warn("Failed to convert '{}' (DPT 242): Pattern does not match", value);
@@ -458,16 +468,14 @@ public class ValueDecoder {
                 case "600":
                     if (rString != null && gString != null && bString != null && HSBType.class.equals(preferredType)) {
                         // does not support PercentType and r,g,b valid -> HSBType
-                        int r = coerceToRange((int) (Double.parseDouble(rString.replace(",", ".")) * 2.55), 0, 255);
-                        int g = coerceToRange((int) (Double.parseDouble(gString.replace(",", ".")) * 2.55), 0, 255);
-                        int b = coerceToRange((int) (Double.parseDouble(bString.replace(",", ".")) * 2.55), 0, 255);
+                        int r = percentToStep(rString);
+                        int g = percentToStep(gString);
+                        int b = percentToStep(bString);
 
                         return HSBType.fromRGB(r, g, b);
                     } else if (wString != null && PercentType.class.equals(preferredType)) {
                         // does support PercentType and w valid -> PercentType
-                        BigDecimal w = new BigDecimal(wString.replace(",", "."));
-
-                        return new PercentType(w);
+                        return new PercentType(scalingToPercent(Double.parseDouble(wString.replace(",", "."))));
                     }
                 case "60600":
                     // special type used by OH for .600 indicating that RGBW should be handled with a single HSBType,
@@ -475,10 +483,10 @@ public class ValueDecoder {
                     if (rString != null && gString != null && bString != null && wString != null
                             && HSBType.class.equals(preferredType)) {
                         // does support PercentType and w valid -> PercentType
-                        int r = coerceToRange((int) (Double.parseDouble(rString.replace(",", ".")) * 2.55), 0, 255);
-                        int g = coerceToRange((int) (Double.parseDouble(gString.replace(",", ".")) * 2.55), 0, 255);
-                        int b = coerceToRange((int) (Double.parseDouble(bString.replace(",", ".")) * 2.55), 0, 255);
-                        int w = coerceToRange((int) (Double.parseDouble(wString.replace(",", ".")) * 2.55), 0, 255);
+                        int r = percentToStep(rString);
+                        int g = percentToStep(gString);
+                        int b = percentToStep(bString);
+                        int w = percentToStep(wString);
 
                         return ColorUtil.rgbToHsb(new int[] { r, g, b, w });
                     }
@@ -492,6 +500,24 @@ public class ValueDecoder {
         return null;
     }
 
+    // Calimero gives one decimal, rounding (not truncating) gets the step back
+    private static int percentToStep(String percent) {
+        return coerceToRange((int) Math.round(Double.parseDouble(percent.replace(",", ".")) * 2.55), 0, 255);
+    }
+
+    /**
+     * Whole percent when it encodes to the same step, so a value sent from openHAB comes back unchanged. Otherwise
+     * one decimal, which tells all 256 steps apart and keeps the lowest step above 0.
+     */
+    private static BigDecimal scalingToPercent(double value) {
+        long step = Math.round(value * 255 / 100);
+        long whole = Math.round(value);
+        if (Math.round(whole * 255 / 100.0) == step) {
+            return BigDecimal.valueOf(whole);
+        }
+        return BigDecimal.valueOf(value).setScale(1, RoundingMode.HALF_UP);
+    }
+
     private static @Nullable Type handleNumericDpt(String id, DPTXlator translator, Class<? extends Type> preferredType)
             throws KNXFormatException {
         Set<Class<? extends Type>> allowedTypes = DPTUtil.getAllowedTypes(id);
@@ -499,7 +525,7 @@ public class ValueDecoder {
         double value = translator.getNumericValue();
         if (allowedTypes.contains(PercentType.class)
                 && (HSBType.class.equals(preferredType) || PercentType.class.equals(preferredType))) {
-            return new PercentType(BigDecimal.valueOf(Math.round(value)));
+            return new PercentType(scalingToPercent(value));
         }
 
         if (allowedTypes.contains(QuantityType.class) && !disableUoM) {

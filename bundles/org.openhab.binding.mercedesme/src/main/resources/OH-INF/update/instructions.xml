@@ -71,6 +71,13 @@
 				<description>Energy needed to reach maximum state of charge</description>
 			</add-channel>
 		</instruction-set>
+		<instruction-set targetVersion="3">
+			<add-channel id="service-distance" groupIds="service">
+				<type>mercedesme:service-distance</type>
+				<label>Service in Distance</label>
+				<description>Distance until the next service</description>
+			</add-channel>
+		</instruction-set>
 	</thing-type>
 
 	<thing-type uid="mercedesme:hybrid">
@@ -144,6 +151,19 @@
 				<type>mercedesme:energy-to-max-soc</type>
 				<label>Energy to Maximum SoC</label>
 				<description>Energy needed to reach maximum state of charge</description>
+			</add-channel>
+		</instruction-set>
+		<instruction-set targetVersion="4">
+			<update-channel id="radius-hybrid" groupIds="range-hybrid-values">
+				<type>mercedesme:radius-hybrid</type>
+				<label>Hybrid Radius</label>
+			</update-channel>
+		</instruction-set>
+		<instruction-set targetVersion="5">
+			<add-channel id="service-distance" groupIds="service">
+				<type>mercedesme:service-distance</type>
+				<label>Service in Distance</label>
+				<description>Distance until the next service</description>
 			</add-channel>
 		</instruction-set>
 	</thing-type>
@@ -233,6 +253,13 @@
 				<type>mercedesme:adblue-level</type>
 				<label>AdBlue Level</label>
 				<description>AdBlue tank level in percent </description>
+			</add-channel>
+		</instruction-set>
+		<instruction-set targetVersion="4">
+			<add-channel id="service-distance" groupIds="service">
+				<type>mercedesme:service-distance</type>
+				<label>Service in Distance</label>
+				<description>Distance until the next service</description>
 			</add-channel>
 		</instruction-set>
 	</thing-type>

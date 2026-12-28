@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -34,7 +34,6 @@ import org.openhab.core.library.types.PercentType;
 import org.openhab.core.library.types.StringType;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
-import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.ThingTypeUID;
 import org.openhab.core.types.Command;
@@ -49,7 +48,7 @@ import org.openhab.core.types.RefreshType;
 @NonNullByDefault
 public class VelbusNewDimmerHandler extends VelbusSensorWithAlarmClockHandler {
     public static final Set<ThingTypeUID> SUPPORTED_THING_TYPES = new HashSet<>(
-            Arrays.asList(THING_TYPE_VMB4LEDPWM_20, THING_TYPE_VMB8DC_20));
+            Arrays.asList(THING_TYPE_VMB8DC_20, THING_TYPE_VMB2DC_20));
     private @Nullable ScheduledFuture<?> refreshJob;
     private @NonNullByDefault({}) VelbusSensorConfig sensorConfig;
 
@@ -88,13 +87,8 @@ public class VelbusNewDimmerHandler extends VelbusSensorWithAlarmClockHandler {
     }
 
     private void initializeColorChannel() {
-        byte curveType;
-
-        curveType = (this.thing.getThingTypeUID().equals(THING_TYPE_VMB8DC_20)) ? CURVE_TYPE_LINEAR
-                : CURVE_TYPE_EXPONENTIAL;
-
         for (int i = 0; i <= 7; i++) {
-            colorChannels[i] = new VelbusColorChannel(curveType);
+            colorChannels[i] = new VelbusColorChannel(CURVE_TYPE_LINEAR);
         }
     }
 
@@ -107,7 +101,7 @@ public class VelbusNewDimmerHandler extends VelbusSensorWithAlarmClockHandler {
     private void initializeChannelStates() {
         VelbusBridgeHandler velbusBridgeHandler = getVelbusBridgeHandler();
         if (velbusBridgeHandler == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE);
+            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE);
             return;
         }
 
@@ -127,7 +121,7 @@ public class VelbusNewDimmerHandler extends VelbusSensorWithAlarmClockHandler {
     private void startAutomaticRefresh(int refreshInterval) {
         VelbusBridgeHandler velbusBridgeHandler = getVelbusBridgeHandler();
         if (velbusBridgeHandler == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE);
+            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE);
             return;
         }
 
@@ -150,7 +144,7 @@ public class VelbusNewDimmerHandler extends VelbusSensorWithAlarmClockHandler {
 
         VelbusBridgeHandler velbusBridgeHandler = getVelbusBridgeHandler();
         if (velbusBridgeHandler == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE);
+            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE);
             return;
         }
 

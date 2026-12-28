@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -247,30 +247,6 @@ public class RFXComLighting4Message extends RFXComDeviceMessageImpl<RFXComLighti
                 } else {
                     throw new RFXComInvalidStateException(channelId, type.toString(),
                             "Channel only supports OnOffType");
-                }
-                break;
-
-            case CHANNEL_CONTACT:
-                if (type instanceof OpenClosedType) {
-                    if (type == OpenClosedType.OPEN) {
-                        if (config.openCommandId != null) {
-                            commandId = config.openCommandId;
-                        } else {
-                            throw new RFXComInvalidStateException(channelId, type.toString(),
-                                    "openCommandId not configured for this device");
-                        }
-                    }
-                    if (type == OpenClosedType.CLOSED) {
-                        if (config.closedCommandId != null) {
-                            commandId = config.closedCommandId;
-                        } else {
-                            throw new RFXComInvalidStateException(channelId, type.toString(),
-                                    "closedCommandId not configured for this device");
-                        }
-                    }
-                } else {
-                    throw new RFXComInvalidStateException(channelId, type.toString(),
-                            "Channel only supports OpenClosedType");
                 }
                 break;
 

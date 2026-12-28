@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -49,6 +49,14 @@ public class ModuleTypeTest {
                 URI confDesc = mt.configDescription;
                 assertEquals(getConfigDescription(mt), confDesc);
             }
+        });
+    }
+
+    @Test
+    public void checkPushModeChannelIsUngrouped() {
+        ModuleType.AS_SET.forEach(moduleType -> {
+            boolean supportsPushMode = EventType.DEVICE_EVENT.validFor(moduleType);
+            assertEquals(supportsPushMode, moduleType.supportsPushMode(), moduleType.name());
         });
     }
 }

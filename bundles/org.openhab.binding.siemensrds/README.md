@@ -2,15 +2,17 @@
 
 The Siemens RDS binding provides the infrastructure for connecting openHAB to the Siemens Climatix IC cloud server and integrate connected [Siemens RDS Smart thermostats](https://new.siemens.com/global/en/products/buildings/hvac/room-thermostats/smart-thermostat.html) onto the openHAB bus.
 
+Note: the RDS110 and RDS120 ranges have been discontinued since February 2022 and reach end of service in December 2030.
+
 ![Siemens RDS](doc/rds110-family.jpg)
 
 ## Supported Things
 
-The binding supports two types of Thing as follows..
+The binding supports two types of Thing as follows:
 
 | Thing Type           | Description                                                                                                              |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Climatix IC Account  | User account on the Siemens Climatix IC cloud server (bridge) to connect with respective Smart Thermostat Things below.. |
+| Climatix IC Account  | User account on the Siemens Climatix IC cloud server (bridge) to connect with respective Smart Thermostat Things below.  |
 | RDS Smart Thermostat | Siemens RDS model Smart Thermostat devices                                                                               |
 
 ## Discovery
@@ -34,14 +36,9 @@ Before it can connect to the server, the following Configuration Parameters must
 | userEmail               | The e-mail address of the user account on the cloud server; as entered in the Siemens App when first registering a thermostat.                                                   |
 | userPassword            | The password of the user account on the cloud server; as entered in the Siemens App.                                                                                             |
 | pollingInterval         | Time interval in seconds between polling requests to the cloud server; the value must be between 8..60 seconds; the Default value (recommended) is 60 seconds.                   |
-| apiKey                  | The key code needed to access the application program interface on the Siemens Climatix IC cloud server; you can request a key code from Siemens customer support <sup>1)</sup>. |
+| apiKey                  | The key code needed to access the application program interface on the Siemens Climatix IC cloud server. <sup>1)</sup>. |
 
 <sup>1)</sup> The Siemens Climatix IC cloud server exists primarily for supporting Original Equipment Manufacturing (OEM) customers who use the Climatix range of HVACR control products.
-However the Climatix IC cloud server is also used for supporting private customers using the RDS range of residential smart thermostats.
-But Siemens customer support people are often unaware of the latter fact, so when you ask them for the API key for the RDS smart thermostat range, their first reaction might often be to say you are talking nonsense!
-Do not accept that answer!
-You need to insist that you are requesting the Climatix IC cloud server API key _**for the RDS smart thermostat range**_ – it is a <u>different</u> key than those for OEM commercial customers.
-You can also get the API key by observing the traffic between your RDS App and the server, as explained [below](#observing-the-api-key).
 
 Note: You must create ONLY ONE Thing of the type Climatix IC Account; duplicate Climatix IC Account Things risk causing communication errors with the cloud server.
 
@@ -108,10 +105,10 @@ Number:Dimensionless Upstairs_RoomHumidity "Room Humidity" { channel="siemensrds
 String Upstairs_RoomAirQuality "Room Air Quality" { channel="siemensrds:rds:mybridgename:myupstairs:roomAirQuality" }
 Number:Temperature Upstairs_OutsideTemperature "Outside Temperature" { channel="siemensrds:rds:mybridgename:myupstairs:outsideTemperature" }
 String Upstairs_EnergySavingsLevel "Energy Savings Level" { channel="siemensrds:rds:mybridgename:myupstairs:energySavingsLevel" }
-Switch Upstairs_OccupancModePresent "Occupancy Mode Present" { channel="siemensrds:rds:mybridgename:myupstairs:occupancyModePresent" }
+Switch Upstairs_OccupancyModePresent "Occupancy Mode Present" { channel="siemensrds:rds:mybridgename:myupstairs:occupancyModePresent" }
 Switch Upstairs_ThermostatAutoMode "Thermostat Auto Mode" { channel="siemensrds:rds:mybridgename:myupstairs:thermostatAutoMode" }
-Switch Upstairs_HotWaterAutoMode "Hotwater Auto Mode" { channel="siemensrds:rds:mybridgename:myupstairs:hotWaterAutoMode" }
-Switch Upstairs_HotWaterOutputState "Hotwater Output State" { channel="siemensrds:rds:mybridgename:myupstairs:hotWaterOutputState" }
+Switch Upstairs_HotWaterAutoMode "Hot Water Auto Mode" { channel="siemensrds:rds:mybridgename:myupstairs:hotWaterAutoMode" }
+Switch Upstairs_HotWaterOutputState "Hot Water Output State" { channel="siemensrds:rds:mybridgename:myupstairs:hotWaterOutputState" }
 ```
 
 ### `demo.sitemap` File

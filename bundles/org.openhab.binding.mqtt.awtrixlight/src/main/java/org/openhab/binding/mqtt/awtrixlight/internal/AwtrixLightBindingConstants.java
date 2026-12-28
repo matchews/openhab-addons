@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -10,7 +10,6 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-
 package org.openhab.binding.mqtt.awtrixlight.internal;
 
 import static org.openhab.binding.mqtt.MqttBindingConstants.BINDING_ID;
@@ -59,6 +58,7 @@ public class AwtrixLightBindingConstants {
     public static final String TOPIC_INDICATOR3 = "/indicator3";
     public static final String TOPIC_LWT = "/stats/device";
     public static final String TOPIC_NOTIFY = "/notify";
+    public static final String TOPIC_NOTIFY_DISMISS = "/notify/dismiss";
     public static final String TOPIC_POWER = "/power";
     public static final String TOPIC_REBOOT = "/reboot";
     public static final String TOPIC_RTTTL = "/rtttl";

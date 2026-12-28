@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -13,6 +13,7 @@
 package org.openhab.binding.hue.internal.api.dto.clip2;
 
 import java.time.Instant;
+import java.util.Locale;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.binding.hue.internal.api.dto.clip2.enums.TamperStateType;
@@ -33,7 +34,7 @@ public class TamperReport {
     }
 
     public TamperStateType getTamperState() throws IllegalArgumentException {
-        return TamperStateType.valueOf(state.toUpperCase());
+        return TamperStateType.valueOf(state.toUpperCase(Locale.ROOT));
     }
 
     public TamperReport setLastChanged(Instant changed) {

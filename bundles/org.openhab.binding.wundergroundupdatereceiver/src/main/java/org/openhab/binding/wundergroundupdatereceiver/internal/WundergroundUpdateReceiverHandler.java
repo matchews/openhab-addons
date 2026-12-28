@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -131,8 +131,7 @@ public class WundergroundUpdateReceiverHandler extends BaseThingHandler {
             logger.debug("Wunderground update receiver listening for updates to station id {}", config.stationId);
             return;
         }
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.HANDLER_INITIALIZING_ERROR,
-                wundergroundUpdateReceiverServlet.getErrorDetail());
+        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, wundergroundUpdateReceiverServlet.getErrorDetail());
     }
 
     private void migrateChannels() {

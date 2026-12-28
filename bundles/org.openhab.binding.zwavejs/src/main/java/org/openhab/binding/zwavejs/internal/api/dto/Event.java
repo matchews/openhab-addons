@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -21,8 +21,10 @@ public class Event {
     public int nodeId;
     public Args args;
     public Node node;
+    public Node nodeState;
     public int ccId;
     public int endpointIndex;
+    public Statistics statistics;
 
     enum Source {
         driver,

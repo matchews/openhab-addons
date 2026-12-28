@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -42,7 +42,6 @@ import org.openhab.core.library.types.StringType;
 import org.openhab.core.thing.Channel;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
-import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.binding.builder.ChannelBuilder;
 import org.openhab.core.thing.binding.builder.ThingBuilder;
@@ -200,7 +199,7 @@ public class GenericBluetoothHandler extends ConnectedBluetoothHandler {
                     List<BluetoothCharacteristic> broadcastCharacteristics = service.getCharacteristics().stream()
                             .filter((characteristic) -> characteristic
                                     .hasPropertyEnabled(BluetoothCharacteristic.PROPERTY_BROADCAST))
-                            .collect(Collectors.toUnmodifiableList());
+                            .toList();
 
                     if (broadcastCharacteristics.isEmpty()) {
                         logger.info(
@@ -233,14 +232,14 @@ public class GenericBluetoothHandler extends ConnectedBluetoothHandler {
                     logger.trace("{} processing characteristic {}", address, characteristic.getUuid());
                     CharacteristicHandler handler = getCharacteristicHandler(characteristic);
                     List<Channel> chans = handler.buildChannels();
-                    List<ChannelUID> chanUids = chans.stream().map(Channel::getUID).collect(Collectors.toList());
+                    List<ChannelUID> chanUids = chans.stream().map(Channel::getUID).toList();
                     for (ChannelUID channel : chanUids) {
                         channelHandlers.put(channel, handler);
                     }
                     handlerToChannels.put(handler, chanUids);
                     return chans.stream();
                 })//
-                .collect(Collectors.toList());
+                .toList();
 
         ThingBuilder builder = editThing();
         boolean changed = false;
@@ -278,9 +277,8 @@ public class GenericBluetoothHandler extends ConnectedBluetoothHandler {
         writeCharacteristic(characteristic.getService().getUuid(), characteristic.getUuid(), data, false)
                 .whenComplete((r, th) -> {
                     if (th != null) {
-                        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                                "Could not write data to characteristic " + characteristic.getUuid() + ": "
-                                        + th.getMessage());
+                        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Could not write data to characteristic "
+                                + characteristic.getUuid() + ": " + th.getMessage());
                     }
                 });
     }
@@ -324,7 +322,7 @@ public class GenericBluetoothHandler extends ConnectedBluetoothHandler {
                         writeCharacteristic(characteristic, data);
                     }
                 } catch (RuntimeException ex) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR,
                             "Could not update bluetooth device. Error: " + ex.getMessage());
                 }
             }
@@ -343,7 +341,7 @@ public class GenericBluetoothHandler extends ConnectedBluetoothHandler {
                     writeCharacteristic(characteristic, data);
                 } catch (NumberFormatException ex) {
                     logger.warn("Could not parse characteristic value: {} : {}", characteristicUUID, state, ex);
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR,
                             "Could not parse characteristic value: " + characteristicUUID + " : " + state);
                 }
             }

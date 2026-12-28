@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -63,6 +63,8 @@ public class ChargeState {
     public float idealBatteryRange;
     @SerializedName("time_to_full_charge")
     public float timeToFullCharge;
+    @SerializedName("minutes_to_full_charge")
+    public Integer minutesToFullCharge;
     @SerializedName("battery_level")
     public int batteryLevel;
     @SerializedName("charge_amps")

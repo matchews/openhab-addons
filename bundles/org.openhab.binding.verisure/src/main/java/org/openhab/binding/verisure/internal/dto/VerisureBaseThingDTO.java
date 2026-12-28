@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -15,11 +15,13 @@ package org.openhab.binding.verisure.internal.dto;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.verisure.internal.VerisureThingConfiguration;
 import org.openhab.binding.verisure.internal.dto.VerisureAlarmsDTO.ArmState;
+import org.openhab.binding.verisure.internal.dto.VerisureBatteryStatusDTO.Battery;
 import org.openhab.binding.verisure.internal.dto.VerisureBroadbandConnectionsDTO.Broadband;
 import org.openhab.binding.verisure.internal.dto.VerisureClimatesDTO.Climate;
 import org.openhab.binding.verisure.internal.dto.VerisureDoorWindowsDTO.DoorWindow;
@@ -49,6 +51,21 @@ public abstract class VerisureBaseThingDTO implements VerisureThingDTO {
     protected @Nullable String siteName;
     protected BigDecimal siteId = BigDecimal.ZERO;
     protected Data data = new Data();
+    protected @Nullable String batteryStatus;
+    protected @Nullable Integer batteryLevel;
+
+    public @Nullable String getBatteryStatus() {
+        return batteryStatus;
+    }
+
+    public @Nullable Integer getBatteryLevel() {
+        return batteryLevel;
+    }
+
+    public void setBattery(@Nullable Battery battery) {
+        batteryStatus = battery != null ? battery.status() : null;
+        batteryLevel = battery != null ? battery.level() : null;
+    }
 
     public @Nullable String getStatus() {
         return status;
@@ -132,6 +149,7 @@ public abstract class VerisureBaseThingDTO implements VerisureThingDTO {
         result = prime * result + ((localSiteName == null) ? 0 : localSiteName.hashCode());
         String localStatus = status;
         result = prime * result + ((localStatus == null) ? 0 : localStatus.hashCode());
+        result = prime * result + Objects.hash(batteryStatus, batteryLevel);
         return result;
     }
 
@@ -147,6 +165,9 @@ public abstract class VerisureBaseThingDTO implements VerisureThingDTO {
             return false;
         }
         VerisureBaseThingDTO other = (VerisureBaseThingDTO) obj;
+        if (!Objects.equals(batteryStatus, other.batteryStatus) || !Objects.equals(batteryLevel, other.batteryLevel)) {
+            return false;
+        }
         if (!data.equals(other.data)) {
             return false;
         }
@@ -411,7 +432,7 @@ public abstract class VerisureBaseThingDTO implements VerisureThingDTO {
 
         private @Nullable String deviceLabel;
         private @Nullable String area;
-        private Gui gui = new Gui();
+        private @Nullable Gui gui = new Gui();
         @SerializedName("__typename")
         private @Nullable String typename;
 
@@ -423,7 +444,7 @@ public abstract class VerisureBaseThingDTO implements VerisureThingDTO {
             return area;
         }
 
-        public Gui getGui() {
+        public @Nullable Gui getGui() {
             return gui;
         }
 
@@ -439,7 +460,8 @@ public abstract class VerisureBaseThingDTO implements VerisureThingDTO {
             result = prime * result + ((localArea == null) ? 0 : localArea.hashCode());
             String localDeviceLabel = deviceLabel;
             result = prime * result + ((localDeviceLabel == null) ? 0 : localDeviceLabel.hashCode());
-            result = prime * result + gui.hashCode();
+            Gui localGui = gui;
+            result = prime * result + ((localGui == null) ? 0 : localGui.hashCode());
             String localTypeName = typename;
             result = prime * result + ((localTypeName == null) ? 0 : localTypeName.hashCode());
             return result;
@@ -473,7 +495,12 @@ public abstract class VerisureBaseThingDTO implements VerisureThingDTO {
             } else if (!localDeviceLabel.equals(other.deviceLabel)) {
                 return false;
             }
-            if (!gui.equals(other.gui)) {
+            Gui localGui = gui;
+            if (localGui == null) {
+                if (other.gui != null) {
+                    return false;
+                }
+            } else if (!localGui.equals(other.gui)) {
                 return false;
             }
             String localTypeName = typename;

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -17,6 +17,7 @@ import static org.eclipse.jetty.http.HttpMethod.*;
 
 import java.io.StringReader;
 import java.net.MalformedURLException;
+import java.net.URI;
 import java.net.URL;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -31,9 +32,9 @@ import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
+import org.eclipse.jetty.client.Request;
 import org.openhab.binding.folderwatcher.internal.api.auth.Azure4SignerForAuthorizationHeader;
 import org.openhab.binding.folderwatcher.internal.api.exception.AuthException;
 import org.openhab.binding.folderwatcher.internal.api.util.HttpUtilException;
@@ -65,7 +66,8 @@ public class AzureActions {
             String azureAccessKey) {
         this.httpClient = httpClientFactory.getCommonHttpClient();
         try {
-            this.containerUri = new URL("https://" + accountName + ".blob.core.windows.net/" + containerName);
+            this.containerUri = URI.create("https://" + accountName + ".blob.core.windows.net/" + containerName)
+                    .toURL();
         } catch (MalformedURLException e) {
             throw new RuntimeException("Unable to parse service endpoint: " + e.getMessage());
         }
@@ -106,7 +108,7 @@ public class AzureActions {
                 .timeout(REQUEST_TIMEOUT.toNanos(), TimeUnit.NANOSECONDS); //
 
         for (String headerKey : headers.keySet()) {
-            request.header(headerKey, headers.get(headerKey));
+            request.headers(h -> h.add(headerKey, headers.get(headerKey)));
         }
         for (String paramKey : params.keySet()) {
             request.param(paramKey, params.get(paramKey));

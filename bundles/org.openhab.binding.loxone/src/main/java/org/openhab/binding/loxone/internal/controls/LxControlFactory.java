@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -32,6 +32,7 @@ class LxControlFactory {
         add(new LxControlColorPickerV2.Factory());
         add(new LxControlDimmer.Factory());
         add(new LxControlEIBDimmer.Factory());
+        add(new LxControlGate.Factory());
         add(new LxControlInfoOnlyAnalog.Factory());
         add(new LxControlInfoOnlyDigital.Factory());
         add(new LxControlIRoomControllerV2.Factory());
@@ -53,6 +54,7 @@ class LxControlFactory {
         add(new LxControlUpDownDigital.Factory());
         add(new LxControlValueSelector.Factory());
         add(new LxControlWebPage.Factory());
+        add(new LxControlWindow.Factory());
     }
 
     private static final Map<String, LxControlInstance> CONTROLS;

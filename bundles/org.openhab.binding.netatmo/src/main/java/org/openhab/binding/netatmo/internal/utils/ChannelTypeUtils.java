@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -24,6 +24,7 @@ import org.openhab.binding.netatmo.internal.api.data.NetatmoConstants.Measure;
 import org.openhab.binding.netatmo.internal.api.data.NetatmoConstants.MeasureClass;
 import org.openhab.core.io.net.http.HttpUtil;
 import org.openhab.core.library.types.DateTimeType;
+import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.types.RawType;
 import org.openhab.core.library.types.StringType;
@@ -56,6 +57,10 @@ public class ChannelTypeUtils {
 
     public static State toStringType(String pattern, Object... parms) {
         return toStringType(String.format(pattern, parms));
+    }
+
+    public static State toSwitchType(@Nullable Boolean value) {
+        return (value == null) ? UnDefType.NULL : OnOffType.from(value);
     }
 
     public static State toStringType(@Nullable Enum<?> value) {

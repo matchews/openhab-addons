@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -161,7 +161,7 @@ abstract class NikobusModuleHandler extends NikobusBaseThingHandler {
             }
         } catch (Exception e) {
             logger.warn("Processing response for '{}'-{} failed with {}", getAddress(), group, e.getMessage(), e);
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
         } finally {
             synchronized (pendingRefresh) {
                 pendingRefresh.remove(group);
@@ -229,7 +229,7 @@ abstract class NikobusModuleHandler extends NikobusBaseThingHandler {
             }
         } catch (Exception e) {
             logger.warn("Processing write confirmation failed with {}", e.getMessage());
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
         }
     }
 

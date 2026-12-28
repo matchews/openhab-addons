@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -16,6 +16,7 @@ import static org.openhab.binding.hue.internal.HueBindingConstants.*;
 
 import java.io.IOException;
 import java.util.Dictionary;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -24,7 +25,9 @@ import javax.jmdns.ServiceInfo;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.binding.hue.internal.HueBridgeModel;
 import org.openhab.binding.hue.internal.connection.Clip2Bridge;
+import org.openhab.core.config.core.ConfigParser;
 import org.openhab.core.config.discovery.DiscoveryResult;
 import org.openhab.core.config.discovery.DiscoveryResultBuilder;
 import org.openhab.core.config.discovery.DiscoveryService;
@@ -62,7 +65,7 @@ public class HueBridgeMDNSDiscoveryParticipant implements MDNSDiscoveryParticipa
     protected final ThingRegistry thingRegistry;
 
     private long removalGracePeriod = 0L;
-    private boolean isAutoDiscoveryEnabled = true;
+    private volatile boolean isAutoDiscoveryEnabled = true;
 
     @Activate
     public HueBridgeMDNSDiscoveryParticipant(final @Reference ThingRegistry thingRegistry) {
@@ -81,11 +84,9 @@ public class HueBridgeMDNSDiscoveryParticipant implements MDNSDiscoveryParticipa
 
     private void activateOrModifyService(ComponentContext componentContext) {
         Dictionary<String, @Nullable Object> properties = componentContext.getProperties();
-        String autoDiscoveryPropertyValue = (String) properties
-                .get(DiscoveryService.CONFIG_PROPERTY_BACKGROUND_DISCOVERY);
-        if (autoDiscoveryPropertyValue != null && !autoDiscoveryPropertyValue.isBlank()) {
-            isAutoDiscoveryEnabled = Boolean.valueOf(autoDiscoveryPropertyValue);
-        }
+        isAutoDiscoveryEnabled = ConfigParser.valueAsOrElse(
+                properties.get(DiscoveryService.CONFIG_PROPERTY_BACKGROUND_DISCOVERY), Boolean.class,
+                isAutoDiscoveryEnabled);
         String removalGracePeriodPropertyValue = (String) properties.get(REMOVAL_GRACE_PERIOD);
         if (removalGracePeriodPropertyValue != null && !removalGracePeriodPropertyValue.isBlank()) {
             try {
@@ -109,6 +110,7 @@ public class HueBridgeMDNSDiscoveryParticipant implements MDNSDiscoveryParticipa
 
     @Override
     public @Nullable DiscoveryResult createResult(ServiceInfo service) {
+        logger.debug("Discovered mDNS service: {}", service.getNiceTextString());
         if (isAutoDiscoveryEnabled) {
             ThingUID uid = getThingUID(service);
             if (Objects.nonNull(uid)) {
@@ -131,9 +133,8 @@ public class HueBridgeMDNSDiscoveryParticipant implements MDNSDiscoveryParticipa
                         .withLabel(label) //
                         .withProperty(HOST, host) //
                         .withProperty(Thing.PROPERTY_MODEL_ID, service.getPropertyString(MDNS_PROPERTY_MODEL_ID)) //
-                        .withProperty(Thing.PROPERTY_SERIAL_NUMBER, serial.toLowerCase()) //
-                        .withRepresentationProperty(Thing.PROPERTY_SERIAL_NUMBER) //
-                        .withTTL(120L);
+                        .withProperty(Thing.PROPERTY_SERIAL_NUMBER, serial.toLowerCase(Locale.ROOT)) //
+                        .withRepresentationProperty(Thing.PROPERTY_SERIAL_NUMBER);
 
                 if (Objects.nonNull(legacyThingUID)) {
                     builder = builder.withProperty(PROPERTY_LEGACY_THING_UID, legacyThingUID);
@@ -159,8 +160,20 @@ public class HueBridgeMDNSDiscoveryParticipant implements MDNSDiscoveryParticipa
     public @Nullable ThingUID getThingUID(ServiceInfo service) {
         String id = service.getPropertyString(MDNS_PROPERTY_BRIDGE_ID);
         if (id != null && !id.isBlank()) {
-            id = id.toLowerCase();
+            id = id.toLowerCase(Locale.ROOT);
+            String modelId = service.getPropertyString(MDNS_PROPERTY_MODEL_ID);
+            int generation = modelId != null ? HueBridgeModel.getGeneration(modelId) : 0;
+            if (generation >= 3) {
+                return new ThingUID(THING_TYPE_BRIDGE_API2, id);
+            } else if (generation == 1) {
+                // The original Hue Bridge (round white) does not support CLIP 2,
+                // so we can directly return the ThingUID for the original bridge without further checks.
+                return new ThingUID(THING_TYPE_BRIDGE, id);
+            }
             try {
+                // For square white bridges of generation 2, we need to check if CLIP 2 is supported
+                // to determine the correct ThingTypeUID. This is because some bridges could still
+                // be running older firmware without CLIP 2 support.
                 return Clip2Bridge.isClip2Supported(service.getHostAddresses()[0])
                         ? new ThingUID(THING_TYPE_BRIDGE_API2, id)
                         : new ThingUID(THING_TYPE_BRIDGE, id);

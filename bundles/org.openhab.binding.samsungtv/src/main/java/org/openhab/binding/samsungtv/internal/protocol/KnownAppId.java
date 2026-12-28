@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -363,7 +363,12 @@ public enum KnownAppId {
     $3202106024097,
     $3202107024412,
     $3202004020674,
-    $3202004020626;
+    $3202004020626,
+    $3202010022079,
+    $3202205027543,
+    $3201505002645,
+    $3202009021877,
+    $20222100001;
 
     private final String value;
 

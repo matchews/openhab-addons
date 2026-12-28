@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -19,7 +19,6 @@ import java.util.stream.Stream;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.binding.freeboxos.internal.api.rest.HomeManager.Category;
 import org.openhab.core.library.types.OnOffType;
-import org.openhab.core.library.types.OpenClosedType;
 import org.openhab.core.library.types.UpDownType;
 import org.openhab.core.thing.ThingTypeUID;
 import org.openhab.core.types.Command;
@@ -155,6 +154,13 @@ public class FreeboxOsBindingConstants {
     // Virtual machine channels
     public static final String STATUS = "status";
 
+    // VPN Server channel groups
+    public static final String PPTP = "pptp";
+    public static final String OPENVPN_ROUTED = "openvpn-routed";
+    public static final String OPENVPN_BRIDGE = "openvpn-bridge";
+    public static final String WIREGUARD = "wireguard";
+    public static final String IPSEC = "ipsec";
+
     // Repeater channels
     public static final String LED = "led";
     public static final String HOST_COUNT = "host-count";
@@ -176,6 +182,11 @@ public class FreeboxOsBindingConstants {
 
     // Home channels
     public static final String TIMESTAMP_POSTFIX = "-timestamp";
+
+    // VPN Server channels
+    public static final String VPN_STATE = "state";
+    public static final String VPN_CONNECTIONS = "connections";
+    public static final String VPN_AUTHENTICATED = "auth-connections";
 
     public static final String KEYFOB_ENABLE = "enable";
     public static final String KEYFOB_PUSHED = "pushed";
@@ -200,6 +211,6 @@ public class FreeboxOsBindingConstants {
     public static final String PIR_TAMPER_UPDATE = PIR_TAMPER + TIMESTAMP_POSTFIX;
     public static final String PIR_TRIGGER_UPDATE = PIR_TRIGGER + TIMESTAMP_POSTFIX;
 
-    public static final Set<Command> TRUE_COMMANDS = Set.of(OnOffType.ON, UpDownType.UP, OpenClosedType.OPEN);
-    public static final Set<Class<?>> ON_OFF_CLASSES = Set.of(OnOffType.class, UpDownType.class, OpenClosedType.class);
+    public static final Set<Command> TRUE_COMMANDS = Set.of(OnOffType.ON, UpDownType.UP);
+    public static final Set<Class<?>> ON_OFF_CLASSES = Set.of(OnOffType.class, UpDownType.class);
 }

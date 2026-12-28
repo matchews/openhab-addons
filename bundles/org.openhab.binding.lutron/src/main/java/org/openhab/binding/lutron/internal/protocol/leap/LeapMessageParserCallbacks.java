@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -37,6 +37,11 @@ public interface LeapMessageParserCallbacks {
     void handleDeviceDefinition(Device device);
 
     void validMessageReceived(String communiqueType);
+
+    /**
+     * Sends a request on behalf of the parser, for example to read the next page of a paged response.
+     */
+    void sendRequest(String request);
 
     void handleEmptyButtonGroupDefinition();
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -76,8 +76,7 @@ public class CBusCGateHandler extends BaseBridgeHandler {
         try {
             this.ipAddress = InetAddress.getByName(configuration.ipAddress);
         } catch (UnknownHostException e1) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
-                    "IP Address not resolvable");
+            updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, "IP Address not resolvable");
             return;
         }
 
@@ -138,7 +137,7 @@ public class CBusCGateHandler extends BaseBridgeHandler {
             updateStatus(ThingStatus.ONLINE);
         } else {
             if (lastStatus != ThingStatus.OFFLINE) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR);
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR);
             }
         }
         if (!getThing().getStatus().equals(lastStatus)) {

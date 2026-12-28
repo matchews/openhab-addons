@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -14,7 +14,6 @@ package org.openhab.binding.benqprojector.internal.handler;
 
 import static org.openhab.binding.benqprojector.internal.BenqProjectorBindingConstants.*;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -22,11 +21,9 @@ import java.util.concurrent.TimeUnit;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.benqprojector.internal.BenqProjectorCommandException;
-import org.openhab.binding.benqprojector.internal.BenqProjectorCommandType;
 import org.openhab.binding.benqprojector.internal.BenqProjectorDevice;
 import org.openhab.binding.benqprojector.internal.BenqProjectorException;
 import org.openhab.binding.benqprojector.internal.configuration.BenqProjectorConfiguration;
-import org.openhab.binding.benqprojector.internal.enums.Switch;
 import org.openhab.core.io.transport.serial.SerialPortManager;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.OnOffType;
@@ -36,7 +33,6 @@ import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
-import org.openhab.core.thing.ThingTypeUID;
 import org.openhab.core.thing.binding.BaseThingHandler;
 import org.openhab.core.types.Command;
 import org.openhab.core.types.RefreshType;
@@ -59,6 +55,7 @@ public class BenqProjectorHandler extends BaseThingHandler {
 
     private final Logger logger = LoggerFactory.getLogger(BenqProjectorHandler.class);
     private final SerialPortManager serialPortManager;
+    private final Object sequenceLock = new Object();
 
     private @Nullable ScheduledFuture<?> pollingJob;
     private Optional<BenqProjectorDevice> device = Optional.empty();
@@ -73,29 +70,28 @@ public class BenqProjectorHandler extends BaseThingHandler {
 
     @Override
     public void handleCommand(ChannelUID channelUID, Command command) {
-        String channelId = channelUID.getId();
-        if (command instanceof RefreshType) {
-            Channel channel = this.thing.getChannel(channelUID);
-            if (channel != null && getThing().getStatus() == ThingStatus.ONLINE) {
-                updateChannelState(channel);
+        synchronized (sequenceLock) {
+            if (command instanceof RefreshType) {
+                final Channel channel = this.thing.getChannel(channelUID);
+                if (channel != null && getThing().getStatus() == ThingStatus.ONLINE) {
+                    updateChannelState(channel);
+                }
+            } else {
+                sendDataToDevice(channelUID.getId(), command);
             }
-        } else {
-            BenqProjectorCommandType benqCommand = BenqProjectorCommandType.getCommandType(channelId);
-            sendDataToDevice(benqCommand, command);
         }
     }
 
     @Override
     public void initialize() {
-        BenqProjectorConfiguration config = getConfigAs(BenqProjectorConfiguration.class);
-        ThingTypeUID thingTypeUID = thing.getThingTypeUID();
+        final BenqProjectorConfiguration config = getConfigAs(BenqProjectorConfiguration.class);
 
-        if (THING_TYPE_PROJECTOR_SERIAL.equals(thingTypeUID)) {
+        if (THING_TYPE_PROJECTOR_SERIAL.equals(thing.getThingTypeUID())) {
             device = Optional.of(new BenqProjectorDevice(serialPortManager, config));
-        } else if (THING_TYPE_PROJECTOR_TCP.equals(thingTypeUID)) {
+        } else if (THING_TYPE_PROJECTOR_TCP.equals(thing.getThingTypeUID())) {
             device = Optional.of(new BenqProjectorDevice(config));
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR);
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR);
             return;
         }
 
@@ -111,11 +107,12 @@ public class BenqProjectorHandler extends BaseThingHandler {
         cancelPollingJob();
 
         pollingJob = scheduler.scheduleWithFixedDelay(() -> {
-            List<Channel> channels = this.thing.getChannels();
-            for (Channel channel : channels) {
-                // only query power when projector is off
-                if (isPowerOn || channel.getUID().getId().equals(CHANNEL_TYPE_POWER)) {
-                    updateChannelState(channel);
+            synchronized (sequenceLock) {
+                for (Channel channel : this.thing.getChannels()) {
+                    // only query power when projector is off
+                    if (isPowerOn || CHANNEL_TYPE_POWER.equals(channel.getUID().getId())) {
+                        updateChannelState(channel);
+                    }
                 }
             }
         }, 0, (pollingInterval > 0) ? pollingInterval : DEFAULT_POLLING_INTERVAL_SEC, TimeUnit.SECONDS);
@@ -125,7 +122,7 @@ public class BenqProjectorHandler extends BaseThingHandler {
      * Cancel the polling job
      */
     private void cancelPollingJob() {
-        ScheduledFuture<?> pollingJob = this.pollingJob;
+        final ScheduledFuture<?> pollingJob = this.pollingJob;
         if (pollingJob != null) {
             pollingJob.cancel(true);
             this.pollingJob = null;
@@ -141,13 +138,11 @@ public class BenqProjectorHandler extends BaseThingHandler {
 
     private void updateChannelState(Channel channel) {
         try {
-            if (!isLinked(channel.getUID()) && !channel.getUID().getId().equals(CHANNEL_TYPE_POWER)) {
+            if (!isLinked(channel.getUID()) && !CHANNEL_TYPE_POWER.equals(channel.getUID().getId())) {
                 return;
             }
 
-            BenqProjectorCommandType benqCommand = BenqProjectorCommandType.getCommandType(channel.getUID().getId());
-
-            State state = queryDataFromDevice(benqCommand);
+            final State state = queryDataFromDevice(channel.getUID().getId());
 
             if (state != null) {
                 if (isLinked(channel.getUID())) {
@@ -164,8 +159,8 @@ public class BenqProjectorHandler extends BaseThingHandler {
     }
 
     @Nullable
-    private State queryDataFromDevice(BenqProjectorCommandType commandType) {
-        BenqProjectorDevice remoteController = device.get();
+    private State queryDataFromDevice(String commandType) {
+        final BenqProjectorDevice remoteController = device.get();
 
         try {
             if (!remoteController.isConnected()) {
@@ -173,47 +168,24 @@ public class BenqProjectorHandler extends BaseThingHandler {
             }
 
             switch (commandType) {
-                case POWER:
-                    Switch powerStatus = remoteController.getPowerStatus();
-                    if (powerStatus == Switch.ON) {
-                        isPowerOn = true;
-                        return OnOffType.ON;
-                    } else {
-                        isPowerOn = false;
-                        return OnOffType.OFF;
-                    }
-                case SOURCE:
-                    String source = remoteController.getSource();
-                    if (source != null) {
-                        return new StringType(source);
-                    } else {
-                        return UnDefType.UNDEF;
-                    }
-                case PICTURE_MODE:
-                    String picturemode = remoteController.getPictureMode();
-                    if (picturemode != null) {
-                        return new StringType(picturemode);
-                    } else {
-                        return UnDefType.UNDEF;
-                    }
-                case ASPECT_RATIO:
-                    String aspectratio = remoteController.getAspectRatio();
-                    if (aspectratio != null) {
-                        return new StringType(aspectratio);
-                    } else {
-                        return UnDefType.UNDEF;
-                    }
-                case FREEZE:
-                    Switch freeze = remoteController.getFreeze();
-                    return OnOffType.from(freeze == Switch.ON);
-                case BLANK:
-                    Switch blank = remoteController.getBlank();
-                    return OnOffType.from(blank == Switch.ON);
-                case DIRECTCMD:
+                case CHANNEL_TYPE_POWER:
+                    final OnOffType powerState = remoteController.getPower();
+                    isPowerOn = powerState == OnOffType.ON;
+                    return powerState;
+                case CHANNEL_TYPE_SOURCE:
+                    return new StringType(remoteController.getSource());
+                case CHANNEL_TYPE_PICTUREMODE:
+                    return new StringType(remoteController.getPictureMode());
+                case CHANNEL_TYPE_ASPECTRATIO:
+                    return new StringType(remoteController.getAspectRatio());
+                case CHANNEL_TYPE_FREEZE:
+                    return remoteController.getFreeze();
+                case CHANNEL_TYPE_BLANK:
+                    return remoteController.getBlank();
+                case CHANNEL_TYPE_DIRECTCMD:
                     break;
-                case LAMP_TIME:
-                    int lampTime = remoteController.getLampTime();
-                    return new DecimalType(lampTime);
+                case CHANNEL_TYPE_LAMPTIME:
+                    return new DecimalType(remoteController.getLampTime());
                 default:
                     logger.warn("Unknown '{}' command!", commandType);
                     return UnDefType.UNDEF;
@@ -230,8 +202,8 @@ public class BenqProjectorHandler extends BaseThingHandler {
         return UnDefType.UNDEF;
     }
 
-    private void sendDataToDevice(BenqProjectorCommandType commandType, Command command) {
-        BenqProjectorDevice remoteController = device.get();
+    private void sendDataToDevice(String commandType, Command command) {
+        final BenqProjectorDevice remoteController = device.get();
 
         try {
             if (!remoteController.isConnected()) {
@@ -239,38 +211,43 @@ public class BenqProjectorHandler extends BaseThingHandler {
             }
 
             switch (commandType) {
-                case POWER:
-                    if (command == OnOffType.ON) {
-                        remoteController.setPower(Switch.ON);
-                        isPowerOn = true;
-                    } else {
-                        remoteController.setPower(Switch.OFF);
-                        isPowerOn = false;
+                case CHANNEL_TYPE_POWER:
+                    remoteController.setPower((OnOffType) command);
+                    isPowerOn = (OnOffType) command == OnOffType.ON;
+
+                    // Set Freeze and Blank states to Off when power switched Off
+                    if ((OnOffType) command == OnOffType.OFF) {
+                        if (isLinked(CHANNEL_TYPE_FREEZE)) {
+                            updateState(CHANNEL_TYPE_FREEZE, OnOffType.OFF);
+                        }
+                        if (isLinked(CHANNEL_TYPE_BLANK)) {
+                            updateState(CHANNEL_TYPE_BLANK, OnOffType.OFF);
+                        }
                     }
                     break;
-                case SOURCE:
+                case CHANNEL_TYPE_SOURCE:
                     remoteController.setSource(command.toString());
                     break;
-                case PICTURE_MODE:
+                case CHANNEL_TYPE_PICTUREMODE:
                     remoteController.setPictureMode(command.toString());
                     break;
-                case ASPECT_RATIO:
+                case CHANNEL_TYPE_ASPECTRATIO:
                     remoteController.setAspectRatio(command.toString());
                     break;
-                case FREEZE:
-                    remoteController.setFreeze(command == OnOffType.ON ? Switch.ON : Switch.OFF);
+                case CHANNEL_TYPE_FREEZE:
+                    remoteController.setFreeze((OnOffType) command);
                     break;
-                case BLANK:
-                    remoteController.setBlank(command == OnOffType.ON ? Switch.ON : Switch.OFF);
+                case CHANNEL_TYPE_BLANK:
+                    remoteController.setBlank((OnOffType) command);
                     break;
-                case DIRECTCMD:
+                case CHANNEL_TYPE_DIRECTCMD:
                     remoteController.sendDirectCommand(command.toString());
                     break;
                 default:
-                    logger.warn("Unknown '{}' command!", commandType);
+                    logger.warn("Unknown channel: '{}'!", commandType);
                     break;
             }
-        } catch (BenqProjectorCommandException e) {
+        } catch (BenqProjectorCommandException | ClassCastException e) {
             logger.debug("Error executing command '{}', {}", commandType, e.getMessage());
         } catch (BenqProjectorException e) {
             logger.warn("Couldn't execute command '{}', {}", commandType, e.getMessage());

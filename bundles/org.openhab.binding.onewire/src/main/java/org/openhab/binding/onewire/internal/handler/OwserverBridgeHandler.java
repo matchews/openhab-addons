@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -138,7 +138,7 @@ public class OwserverBridgeHandler extends BaseBridgeHandler {
             long now = System.currentTimeMillis();
             if (!refreshable) {
                 logger.trace("refresh requested by thread ID {} denied, as not refresheable",
-                        Thread.currentThread().getId());
+                        Thread.currentThread().threadId());
                 return;
             }
 
@@ -146,8 +146,8 @@ public class OwserverBridgeHandler extends BaseBridgeHandler {
             List<Thing> thingList = getThing().getThings();
             int thingCount = thingList.size();
             Iterator<Thing> childListIterator = thingList.iterator();
-            logger.trace("refreshTask with thread ID {} starts at {}, {} childs", Thread.currentThread().getId(), now,
-                    thingCount);
+            logger.trace("refreshTask with thread ID {} starts at {}, {} childs", Thread.currentThread().threadId(),
+                    now, thingCount);
             while (childListIterator.hasNext() && refreshable) {
                 Thing owThing = childListIterator.next();
 
@@ -375,7 +375,7 @@ public class OwserverBridgeHandler extends BaseBridgeHandler {
         switch (connectionState) {
             case FAILED:
                 refreshable = false;
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR);
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR);
                 scheduler.schedule(() -> {
                     synchronized (owserverConnection) {
                         owserverConnection.start();
@@ -388,7 +388,7 @@ public class OwserverBridgeHandler extends BaseBridgeHandler {
             case OPENED:
             case CLOSED:
                 refreshable = true;
-                updateStatus(ThingStatus.ONLINE, ThingStatusDetail.NONE);
+                updateStatus(ThingStatus.ONLINE);
                 break;
         }
     }

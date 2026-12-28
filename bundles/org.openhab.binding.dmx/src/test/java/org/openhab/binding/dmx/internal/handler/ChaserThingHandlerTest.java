@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -79,7 +79,6 @@ public class ChaserThingHandlerTest extends AbstractDmxThingTestParent {
     public void testThingStatusNoBridge() {
         thingProperties.put(CONFIG_CHASER_STEPS, TEST_STEPS_INFINITE);
         initialize();
-        // check that thing is offline if no bridge found
         ChaserThingHandler chaserHandlerWithoutBridge = new ChaserThingHandler(chaserThing) {
             @Override
             protected @Nullable Bridge getBridge() {

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -17,6 +17,8 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -27,13 +29,13 @@ import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
+import org.eclipse.jetty.websocket.api.Callback;
 import org.eclipse.jetty.websocket.api.Session;
 import org.eclipse.jetty.websocket.api.StatusCode;
-import org.eclipse.jetty.websocket.api.WebSocketPolicy;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketClose;
-import org.eclipse.jetty.websocket.api.annotations.OnWebSocketConnect;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketError;
 import org.eclipse.jetty.websocket.api.annotations.OnWebSocketMessage;
+import org.eclipse.jetty.websocket.api.annotations.OnWebSocketOpen;
 import org.eclipse.jetty.websocket.api.annotations.WebSocket;
 import org.openhab.binding.loxone.internal.security.LxWsSecurity;
 import org.openhab.binding.loxone.internal.types.LxConfig;
@@ -133,18 +135,17 @@ public class LxWebSocket {
      * Jetty websocket methods
      */
 
-    @OnWebSocketConnect
+    @OnWebSocketOpen
     public void onConnect(Session session) {
         webSocketLock.lock();
         try {
             offlineCode = null;
             offlineReason = null;
-            WebSocketPolicy policy = session.getPolicy();
-            policy.setMaxBinaryMessageSize(maxBinMsgSize * 1024);
-            policy.setMaxTextMessageSize(maxTextMsgSize * 1024);
+            session.setMaxBinaryMessageSize(maxBinMsgSize * 1024L);
+            session.setMaxTextMessageSize(maxTextMsgSize * 1024L);
 
-            logger.debug("[{}] Websocket connected (maxBinMsgSize={}, maxTextMsgSize={})", debugId,
-                    policy.getMaxBinaryMessageSize(), policy.getMaxTextMessageSize());
+            logger.debug("[{}] Websocket connected (maxBinMsgSize={}, maxTextMsgSize={})", debugId, maxBinMsgSize,
+                    maxTextMsgSize);
             this.session = session;
 
             security = LxWsSecurity.create(securityType, fwVersion, debugId, thingHandler, this, user, password);
@@ -207,7 +208,14 @@ public class LxWebSocket {
     }
 
     @OnWebSocketMessage
-    public void onBinaryMessage(byte[] data, int msgOffset, int msgLength) {
+    public void onBinaryMessage(ByteBuffer payload, Callback callback) {
+        byte[] data = new byte[payload.remaining()];
+        payload.get(data);
+        callback.succeed();
+        onBinaryMessage(data, 0, data.length);
+    }
+
+    void onBinaryMessage(byte[] data, int msgOffset, int msgLength) {
         int offset = msgOffset;
         int length = msgLength;
         if (logger.isTraceEnabled()) {
@@ -393,7 +401,8 @@ public class LxWebSocket {
     public String httpGet(String request) {
         HttpURLConnection con = null;
         try {
-            URL url = new URL("http", host.getHostAddress(), port, request.startsWith("/") ? request : "/" + request);
+            URL url = new URI("http", null, host.getHostAddress(), port,
+                    request.startsWith("/") ? request : "/" + request, null, null).toURL();
             con = (HttpURLConnection) url.openConnection();
             con.setRequestMethod("GET");
             StringBuilder result = new StringBuilder();
@@ -404,7 +413,8 @@ public class LxWebSocket {
                 }
                 return result.toString();
             }
-        } catch (IOException e) {
+        } catch (URISyntaxException | IOException e) {
+            logger.debug("Error sending HTTP request: {}", e.getMessage());
             return null;
         } finally {
             if (con != null) {
@@ -503,7 +513,7 @@ public class LxWebSocket {
         stopResponseTimeout();
         if (session != null) {
             logger.debug("[{}] Closing session", debugId);
-            session.close(StatusCode.NORMAL, reason);
+            session.close(StatusCode.NORMAL, reason, Callback.NOOP);
             logger.debug("[{}] Session closed", debugId);
         } else {
             logger.debug("[{}] Disconnecting websocket, but no session, reason : {}", debugId, reason);
@@ -556,13 +566,9 @@ public class LxWebSocket {
                     logger.debug("[{}] Sending unencrypted string: {}", debugId, command);
                     encrypted = command;
                 }
-                try {
-                    session.getRemote().sendString(encrypted);
-                    return true;
-                } catch (IOException e) {
-                    logger.debug("[{}] Error sending command: {}, {}", debugId, command, e.getMessage());
-                    return false;
-                }
+                session.sendText(encrypted, Callback.from(() -> {
+                }, e -> logger.debug("[{}] Error sending command: {}, {}", debugId, command, e.getMessage())));
+                return true;
             } else {
                 logger.debug("[{}] NOT sending command: {}", debugId, command);
                 return false;

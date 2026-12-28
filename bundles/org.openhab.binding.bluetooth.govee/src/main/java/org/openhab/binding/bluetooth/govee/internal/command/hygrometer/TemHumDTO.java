@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -25,4 +25,9 @@ import org.openhab.core.library.types.QuantityType;
 public class TemHumDTO {
     public QuantityType<@NonNull Temperature> temperature;
     public QuantityType<@NonNull Dimensionless> humidity;
+
+    @Override
+    public String toString() {
+        return "TemHumDTO{" + "temperature=" + temperature + ", humidity=" + humidity + '}';
+    }
 }

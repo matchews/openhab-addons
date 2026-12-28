@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -65,7 +65,7 @@ public class Device {
     private @Nullable String idName;
     private @Nullable String idFirmware;
     private @Nullable String idManufacturer;
-    private ThingStatus stateDevice = ThingStatus.UNINITIALIZED;
+    private ThingStatus stateDevice = ThingStatus.UNKNOWN;
     protected final Map<String, State> stateValues;
     protected final Map<String, SolarwattChannel> solarwattChannelSet;
 

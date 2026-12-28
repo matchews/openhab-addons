@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -20,7 +20,6 @@ import org.openhab.core.library.types.PercentType;
 import org.openhab.core.thing.Channel;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
-import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.types.Command;
 import org.openhab.core.types.RefreshType;
@@ -62,7 +61,7 @@ public class CBusLightHandler extends CBusGroupHandler {
                 }
             } catch (CGateException e) {
                 logger.debug("Failed to getLevel for group {}", groupId, e);
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "Communication Error");
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Communication Error");
             }
         } else {
             if (channelUID.getId().equals(CBusBindingConstants.CHANNEL_STATE)) {
@@ -76,7 +75,7 @@ public class CBusLightHandler extends CBusGroupHandler {
                         }
                     } catch (CGateException e) {
                         logger.debug("Failed to send command {} to {}", command, group, e);
-                        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "Communication Error");
+                        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Communication Error");
                     }
                 }
             } else if (channelUID.getId().equals(CBusBindingConstants.CHANNEL_LEVEL)) {
@@ -102,7 +101,7 @@ public class CBusLightHandler extends CBusGroupHandler {
                     }
                 } catch (CGateException e) {
                     logger.debug("Failed to send command {} to {}", command, group, e);
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "Communication Error");
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "Communication Error");
                 }
             }
         }

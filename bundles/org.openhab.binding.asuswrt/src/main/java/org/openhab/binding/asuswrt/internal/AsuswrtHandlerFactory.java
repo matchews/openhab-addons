@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -53,13 +53,13 @@ public class AsuswrtHandlerFactory extends BaseThingHandlerFactory {
 
     public AsuswrtHandlerFactory() {
         // Set SslContextfactory
-        SslContextFactory sslContextFactory = new SslContextFactory.Client();
+        httpClient = new HttpClient();
+        SslContextFactory.Client sslContextFactory = new SslContextFactory.Client();
+        httpClient.setSslContextFactory(sslContextFactory);
         if (HTTP_SSL_TRUST_ALL) {
             sslContextFactory.setTrustAll(true);
             sslContextFactory.setEndpointIdentificationAlgorithm(null);
         }
-        // Create new httpClient
-        httpClient = new HttpClient(sslContextFactory);
         httpClient.setFollowRedirects(false);
         httpClient.setMaxConnectionsPerDestination(HTTP_MAX_CONNECTIONS);
         httpClient.setMaxRequestsQueuedPerDestination(HTTP_MAX_QUEUED_REQUESTS);

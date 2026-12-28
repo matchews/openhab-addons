@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -11,6 +11,8 @@
  * SPDX-License-Identifier: EPL-2.0
  */
 package org.openhab.binding.lgthinq.internal;
+
+import java.util.Locale;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
@@ -55,10 +57,14 @@ public class LGThinQBridgeConfiguration {
     }
 
     public String getCountry() {
-        if ("--".equals(country)) {
-            return manualCountry;
+        String selectedCountry = "--".equals(country) ? manualCountry.toUpperCase(Locale.ROOT) : country;
+        // LG's API expects an ISO 3166-1 alpha-2 country code. "UK" is a common mistake for the United Kingdom,
+        // whose correct code is "GB". A mismatched country is accepted during gateway discovery and pre-login but
+        // rejected with an HTTP 412 (Precondition Failed) at the EMP session login endpoint, so normalize it here.
+        if ("UK".equalsIgnoreCase(selectedCountry)) {
+            return "GB";
         }
-        return country;
+        return selectedCountry;
     }
 
     public String getLanguage() {

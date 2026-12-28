@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -80,7 +80,7 @@ public class ListenerHandler extends BeaconBluetoothHandler {
     private void heartbeat() {
         ListenerConfiguration config = this.config;
         if (!receivedStatus.getAndSet(false) && getThing().getStatus() == ThingStatus.ONLINE) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
+            updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
                     "@text/offline.communication-error [\"" + (config != null ? config.dataTimeout : "null") + "\"]");
             scanTime = 0;
         }

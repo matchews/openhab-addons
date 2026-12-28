@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -77,15 +77,14 @@ import org.openhab.core.types.UnDefType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import net.wimpi.modbus.Modbus;
-
 /**
- * The {@link Modbus.StiebelEltronHandlerAllWpm} is responsible for handling commands,
+ * The {@link StiebelEltronHandlerAllWpm} is responsible for handling commands,
  * which are sent to one of the channels and for polling the modbus.
  * It supports a WPM compatible heat pump and provides more channels and information than the first implementation.
  *
  * @author Paul Frank - Initial contribution of first handler implementation
  * @author Thomas Burri - Extended the thing handler for a WPM compatible heat pump with more channels.
+ * @author Gerd Zanker - Fixed 'hotwater-*-temperature' handleCommands, improved comments and a nullable check.
  */
 @NonNullByDefault
 public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
@@ -236,7 +235,6 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
      * Instances of this handler should get a reference to the modbus manager
      *
      * @param thing the thing to handle
-     * @param modbusManager the modbus manager
      */
     public StiebelEltronHandlerAllWpm(Thing thing) {
         super(thing);
@@ -249,6 +247,8 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
     protected void writeInt16(int address, short shortValue) {
         StiebelEltronHpV2Configuration myconfig = StiebelEltronHandlerAllWpm.this.config;
         ModbusCommunicationInterface mycomms = StiebelEltronHandlerAllWpm.this.comms;
+
+        logger.trace("Modbus writing to address {}, Int16 value = {}", address, shortValue);
 
         if (myconfig == null || mycomms == null) {
             throw new IllegalStateException("writeInt16 called without proper configuration");
@@ -309,6 +309,7 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
      */
     @Override
     public void handleCommand(ChannelUID channelUID, Command command) {
+        logger.trace("handleCommand({}, {})", channelUID, command);
         if (RefreshType.REFRESH == command) {
             String groupId = channelUID.getGroupId();
             if (groupId != null) {
@@ -344,7 +345,7 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
             try {
                 if (GROUP_SYSTEM_PARAMETER_ALLWPM.equals(channelUID.getGroupId())) {
                     switch (channelUID.getIdWithoutGroup()) {
-                        case CHANNEL_OPERATION_MODE:
+                        case CHANNEL_OPERATING_MODE:
                             writeInt16(1500, getInt16Value(command));
                             break;
                         case CHANNEL_HC1_COMFORT_TEMPERATURE:
@@ -368,10 +369,10 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
                         case CHANNEL_FIXED_TEMPERATURE_SETPOINT:
                             writeInt16(1507, getScaledInt16Value(command, 10));
                             break;
-                        case CHANNEL_COMFORT_TEMPERATURE_WATER:
+                        case CHANNEL_HOTWATER_COMFORT_TEMPERATURE:
                             writeInt16(1509, getScaledInt16Value(command, 10));
                             break;
-                        case CHANNEL_ECO_TEMPERATURE_WATER:
+                        case CHANNEL_HOTWATER_ECO_TEMPERATURE:
                             writeInt16(1510, getScaledInt16Value(command, 10));
                             break;
                         case CHANNEL_HOTWATER_STAGES:
@@ -437,6 +438,10 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
                                 logger.warn("Command 'Service Key' ignored!");
                             }
                             break;
+                        default:
+                            logger.debug("Incomplete implementation - Unhandled channel: {}",
+                                    channelUID.getIdWithoutGroup());
+                            break;
                     }
                 } else if (GROUP_SG_READY_ENERGY_MANAGEMENT_SETTINGS.equals(channelUID.getGroupId())) {
                     switch (channelUID.getIdWithoutGroup()) {
@@ -460,6 +465,8 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
                             writeInt16(4002, input2);
                             break;
                     }
+                } else {
+                    logger.debug("Incomplete implementation - Unsupported channel UID {}", channelUID);
                 }
 
             } catch (StiebelEltronException error) {
@@ -468,7 +475,7 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
                 }
                 String statusMsg = String.format("@text/offline.com-error [ \"%s\", \"%s\" ]",
                         error.getClass().getName(), error.getMessage());
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, statusMsg);
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, statusMsg);
             }
         }
     }
@@ -496,7 +503,7 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
 
         ModbusEndpointThingHandler slaveEndpointThingHandler = getEndpointThingHandler();
         if (slaveEndpointThingHandler == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE, "@text/offline.bridge-offline");
+            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE, "@text/offline.bridge-offline");
             return;
         }
 
@@ -509,7 +516,7 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
 
         if (comms == null) {
             String label = Optional.ofNullable(getBridge()).map(b -> b.getLabel()).orElse("<null>");
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE,
+            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE,
                     String.format("@text/offline.bridge-not-initialized [ \"%s\" ]", label));
             return;
         }
@@ -518,13 +525,13 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
         if (debug) {
             String statusMsg = String.format("@text/offline.com-error [ \"%s\", \"%s\" ]", "com-error",
                     StiebelEltronHandlerAllWpm.class.getName());
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, statusMsg);
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, statusMsg);
             statusMsg = String.format("@text/offline.com-error-read [ \"%s\", \"%s\" ]", "read-error",
                     StiebelEltronHandlerAllWpm.class.getName());
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, statusMsg);
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, statusMsg);
             statusMsg = String.format("@text/offline.com-error-write [ \"%s\", \"%s\" ]", "write-error",
                     StiebelEltronHandlerAllWpm.class.getName());
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, statusMsg);
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, statusMsg);
         }
 
         StiebelEltronHpV2Configuration myconfig = StiebelEltronHandlerAllWpm.this.config;
@@ -826,7 +833,6 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
             updateState(channelUID(GROUP_SYSTEM_INFORMATION_ALLWPM, CHANNEL_RETURN_TEMPERATURE),
                     getScaled(block.temperatureReturn, 10, CELSIUS));
         } else if (!mySysInfoCtrl.featureReported(SysInfoFeatureKeys.TEMP_RETURN)) {
-
             logger.trace("HP Return temperature not available");
             updateState(channelUID(GROUP_SYSTEM_INFORMATION_ALLWPM, CHANNEL_RETURN_TEMPERATURE), UnDefType.UNDEF);
             mySysInfoCtrl.setFeatureReported(SysInfoFeatureKeys.TEMP_RETURN, true);
@@ -1282,6 +1288,7 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
             throw new IllegalStateException("handlePolledEnergyRuntimeData called without proper configuration");
         }
 
+        @Nullable
         EnergyRuntimeControlAllWpm localErRtCtr = energyRuntimeControl;
         if (localErRtCtr == null) {
             logger.error("handlePolledEnergyRuntimeData - energyRuntimeControl not set; should not happen!");
@@ -1291,7 +1298,7 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
                 myconfig.getHeatpumpCount());
 
         logger.trace("\n {}", energyRuntimeBlock);
-        logger.trace("\n {}", energyRuntimeControl);
+        logger.trace("\n {}", localErRtCtr);
 
         // Energy and runtime information group
         updateState(channelUID(GROUP_ENERGY_RUNTIME_INFO_ALLWPM, CHANNEL_PRODUCTION_HEAT_TODAY),
@@ -1317,7 +1324,7 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
         updateState(channelUID(GROUP_ENERGY_RUNTIME_INFO_ALLWPM, CHANNEL_CONSUMPTION_WATER_TOTAL), getEnergyQuantity(
                 energyRuntimeBlock.consumptionWaterTotalHigh, energyRuntimeBlock.consumptionWaterTotalLow));
 
-        if (energyRuntimeControl.featureAvailable(EnergyRuntimeFeatureKeys.COMMON_RUNTIMES)) {
+        if (localErRtCtr.featureAvailable(EnergyRuntimeFeatureKeys.COMMON_RUNTIMES)) {
             logger.trace("runtimeCompressorHeating = {}", energyRuntimeBlock.runtimeCompressorHeating);
             updateState(channelUID(GROUP_ENERGY_RUNTIME_INFO_ALLWPM, CHANNEL_HEATING_RUNTIME),
                     new QuantityType<>(energyRuntimeBlock.runtimeCompressorHeating, HOUR));
@@ -1334,24 +1341,24 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
             logger.trace("runtimeNhz12 = {}", energyRuntimeBlock.runtimeNhz12);
             updateState(channelUID(GROUP_ENERGY_RUNTIME_INFO_ALLWPM, CHANNEL_NHZ12_RUNTIME),
                     new QuantityType<>(energyRuntimeBlock.runtimeNhz12, HOUR));
-        } else if (!energyRuntimeControl.featureReported(EnergyRuntimeFeatureKeys.COMMON_RUNTIMES)) {
+        } else if (!localErRtCtr.featureReported(EnergyRuntimeFeatureKeys.COMMON_RUNTIMES)) {
             logger.trace("Common compressor runtimes not available");
             updateState(channelUID(GROUP_ENERGY_RUNTIME_INFO_ALLWPM, CHANNEL_HEATING_RUNTIME), UnDefType.NULL);
             updateState(channelUID(GROUP_ENERGY_RUNTIME_INFO_ALLWPM, CHANNEL_HOTWATER_RUNTIME), UnDefType.NULL);
             updateState(channelUID(GROUP_ENERGY_RUNTIME_INFO_ALLWPM, CHANNEL_NHZ1_RUNTIME), UnDefType.NULL);
             updateState(channelUID(GROUP_ENERGY_RUNTIME_INFO_ALLWPM, CHANNEL_NHZ2_RUNTIME), UnDefType.NULL);
             updateState(channelUID(GROUP_ENERGY_RUNTIME_INFO_ALLWPM, CHANNEL_NHZ12_RUNTIME), UnDefType.NULL);
-            energyRuntimeControl.setFeatureReported(EnergyRuntimeFeatureKeys.COMMON_RUNTIMES, true);
+            localErRtCtr.setFeatureReported(EnergyRuntimeFeatureKeys.COMMON_RUNTIMES, true);
         }
 
-        if (energyRuntimeControl.featureAvailable(EnergyRuntimeFeatureKeys.COMMON_COOLING_RUNTIME)) {
+        if (localErRtCtr.featureAvailable(EnergyRuntimeFeatureKeys.COMMON_COOLING_RUNTIME)) {
             logger.trace("runtimeCooling = {}", energyRuntimeBlock.runtimeCompressorCooling);
             updateState(channelUID(GROUP_ENERGY_RUNTIME_INFO_ALLWPM, CHANNEL_COOLING_RUNTIME),
                     new QuantityType<>(energyRuntimeBlock.runtimeCompressorCooling, HOUR));
-        } else if (!energyRuntimeControl.featureReported(EnergyRuntimeFeatureKeys.COMMON_COOLING_RUNTIME)) {
+        } else if (!localErRtCtr.featureReported(EnergyRuntimeFeatureKeys.COMMON_COOLING_RUNTIME)) {
             logger.trace("Common cooling runtime not available");
             updateState(channelUID(GROUP_ENERGY_RUNTIME_INFO_ALLWPM, CHANNEL_COOLING_RUNTIME), UnDefType.NULL);
-            energyRuntimeControl.setFeatureReported(EnergyRuntimeFeatureKeys.COMMON_COOLING_RUNTIME, true);
+            localErRtCtr.setFeatureReported(EnergyRuntimeFeatureKeys.COMMON_COOLING_RUNTIME, true);
         }
 
         for (int idx = 0; idx < myconfig.getHeatpumpCount(); idx++) {
@@ -1402,7 +1409,7 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
                     getEnergyQuantity(energyRuntimeBlock.heatPumps[idx].consumptionWaterTotalHigh,
                             energyRuntimeBlock.heatPumps[idx].consumptionWaterTotalLow));
 
-            EnergyRuntimeHpFeature hpFeaturesObj = energyRuntimeControl.hpEgRtList[idx];
+            EnergyRuntimeHpFeature hpFeaturesObj = localErRtCtr.hpEgRtList[idx];
             if (hpFeaturesObj.featureAvailable(EnergyRuntimeHpFeatureKeys.RUNTIMES)) {
                 updateState(
                         channelUID(GROUP_ENERGY_RUNTIME_INFO_ALLWPM,
@@ -1560,7 +1567,7 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
     }
 
     /**
-     * @param bridgeStatusInfo
+     * Notifies the handler that the bridge's status has changed.
      */
     @Override
     public void bridgeStatusChanged(ThingStatusInfo bridgeStatusInfo) {
@@ -1583,7 +1590,7 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
         }
         String statusMsg = String.format("@text/offline.com-error-read [ \"%s\", \"%s\" ]",
                 failure.getCause().getMessage(), failure.getCause().getClass().getName());
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, statusMsg);
+        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, statusMsg);
     }
 
     /**
@@ -1596,13 +1603,11 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
         }
         String statusMsg = String.format("@text/offline.com-error-write [ \"%s\", \"%s\" ]",
                 failure.getCause().getMessage(), failure.getCause().getClass().getName());
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, statusMsg);
+        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, statusMsg);
     }
 
     /**
      * Returns true, if we're in a CONFIGURATION_ERROR state
-     *
-     * @return
      */
     protected boolean hasConfigurationError() {
         ThingStatusInfo statusInfo = getThing().getStatusInfo();
@@ -1624,8 +1629,8 @@ public class StiebelEltronHandlerAllWpm extends BaseThingHandler {
     /**
      * Returns the channel UID for the specified group and channel id
      *
-     * @param string the channel group
-     * @param string the channel id in that group
+     * @param group the channel group
+     * @param id the channel id in that group
      * @return the globally unique channel uid
      */
     ChannelUID channelUID(String group, String id) {

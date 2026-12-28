@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -14,16 +14,15 @@ package org.openhab.binding.mspa.internal.handler;
 
 import static org.openhab.binding.mspa.internal.MSpaConstants.*;
 
-import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.StringContentProvider;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.StringRequestContent;
 import org.eclipse.jetty.http.HttpMethod;
 import org.json.JSONObject;
 import org.openhab.binding.mspa.internal.MSpaConstants.ServiceRegion;
@@ -56,11 +55,11 @@ public class MSpaOwnerAccount extends MSpaBaseAccount {
     public void initialize() {
         MSpaOwnerAccountConfiguration config = getConfigAs(MSpaOwnerAccountConfiguration.class);
         if (config.email.isBlank() || config.password.isBlank() || config.region.isBlank()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
                     "@text/status.mspa.owner-account.config-parameter-missing");
             return;
         }
-        ownerConfig = Optional.of(config);
+        ownerConfig = config;
         // restore token from storage
         JSONObject storage = getStorage(config.email);
         if (storage.has(TOKEN)) {
@@ -74,14 +73,18 @@ public class MSpaOwnerAccount extends MSpaBaseAccount {
 
     @Override
     public void requestToken() {
+        MSpaOwnerAccountConfiguration cfg = ownerConfig;
+        if (cfg == null) {
+            return;
+        }
         Request tokenRequest = getRequest(HttpMethod.POST, ENDPOINT_TOKEN);
         JSONObject body = new JSONObject();
-        body.put("account", ownerConfig.get().email);
-        body.put("password", MSpaUtils.getPasswordHash(ownerConfig.get().password));
-        body.put("app_id", APP_IDS.get(ServiceRegion.valueOf(ownerConfig.get().region)));
+        body.put("account", cfg.email);
+        body.put("password", MSpaUtils.getPasswordHash(cfg.password));
+        body.put("app_id", APP_IDS.get(ServiceRegion.valueOf(cfg.region)));
         body.put("registration_id", EMPTY);
         body.put("push_type", "android");
-        tokenRequest.content(new StringContentProvider(body.toString(), "utf-8"));
+        tokenRequest.body(new StringRequestContent(body.toString()));
         String failReason = null;
         try {
             ContentResponse cr = tokenRequest.timeout(10000, TimeUnit.MILLISECONDS).send();
@@ -91,7 +94,7 @@ public class MSpaOwnerAccount extends MSpaBaseAccount {
                 token = MSpaUtils.decodeNewToken(response);
                 if (MSpaUtils.isTokenValid(token)) {
                     JSONObject tokenStore = MSpaUtils.token2Json(token);
-                    String persistenceId = ownerConfig.get().email;
+                    String persistenceId = cfg.email;
                     JSONObject persistence = getStorage(persistenceId);
                     persistence.put(TOKEN, tokenStore);
                     persist(persistenceId, persistence);
@@ -109,10 +112,22 @@ public class MSpaOwnerAccount extends MSpaBaseAccount {
             handlePossibleInterrupt(e);
         }
         if (failReason != null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR,
                     "@text/status.mspa.token-request-error [\"" + failReason + "\"]");
         } else {
             updateStatus(ThingStatus.ONLINE);
         }
+    }
+
+    @Override
+    public void clearToken() {
+        MSpaOwnerAccountConfiguration cfg = ownerConfig;
+        if (cfg == null) {
+            return;
+        }
+        String persistenceId = cfg.email;
+        JSONObject persistence = getStorage(persistenceId);
+        persistence.remove(TOKEN);
+        persist(persistenceId, persistence);
     }
 }

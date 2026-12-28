@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -28,10 +28,6 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.jupnp.UpnpService;
-import org.jupnp.model.message.discovery.OutgoingSearchRequest;
-import org.jupnp.transport.Router;
-import org.jupnp.transport.RouterException;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -41,6 +37,8 @@ import org.openhab.binding.upnpcontrol.internal.UpnpDynamicStateDescriptionProvi
 import org.openhab.binding.upnpcontrol.internal.config.UpnpControlBindingConfiguration;
 import org.openhab.binding.upnpcontrol.internal.config.UpnpControlConfiguration;
 import org.openhab.core.config.core.Configuration;
+import org.openhab.core.i18n.LocaleProvider;
+import org.openhab.core.i18n.TranslationProvider;
 import org.openhab.core.io.transport.upnp.UpnpIOService;
 import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingStatus;
@@ -72,13 +70,16 @@ public class UpnpHandlerTest {
     protected @Nullable UpnpIOService upnpIOService;
 
     @Mock
-    protected @Nullable UpnpService upnpService;
-
-    @Mock
     protected @Nullable UpnpDynamicStateDescriptionProvider upnpStateDescriptionProvider;
 
     @Mock
     protected @Nullable UpnpDynamicCommandDescriptionProvider upnpCommandDescriptionProvider;
+
+    @Mock
+    protected @Nullable TranslationProvider translationProvider;
+
+    @Mock
+    protected @Nullable LocaleProvider localeProvider;
 
     protected UpnpControlBindingConfiguration configuration = new UpnpControlBindingConfiguration();
 
@@ -122,16 +123,6 @@ public class UpnpHandlerTest {
 
         // stub config for initialize
         when(config.as(UpnpControlConfiguration.class)).thenReturn(new UpnpControlConfiguration());
-
-        upnpService = mock(UpnpService.class);
-        Router router = mock(Router.class);
-        when(upnpService.getRouter()).thenReturn(router);
-        try {
-            doNothing().when(router).send(any(OutgoingSearchRequest.class));
-        } catch (RouterException e) {
-            // This will never happen in the test since doNothing doesn't trigger behavior
-            throw new RuntimeException("Unexpected exception in test setup", e);
-        }
     }
 
     protected void initHandler(UpnpHandler handler) {

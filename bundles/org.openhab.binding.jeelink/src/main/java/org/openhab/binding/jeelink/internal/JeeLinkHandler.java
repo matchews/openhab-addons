@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -72,8 +72,7 @@ public class JeeLinkHandler extends BaseBridgeHandler implements BridgeHandler, 
         if (cfg.serialPort != null && cfg.baudRate != null) {
             SerialPortIdentifier serialPortIdentifier = serialPortManager.getIdentifier(cfg.serialPort);
             if (serialPortIdentifier == null) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                        "Port not found: " + cfg.serialPort);
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Port not found: " + cfg.serialPort);
                 return;
             }
             connection = new JeeLinkSerialConnection(serialPortIdentifier, cfg.baudRate, this);
@@ -82,8 +81,7 @@ public class JeeLinkHandler extends BaseBridgeHandler implements BridgeHandler, 
             connection = new JeeLinkTcpConnection(cfg.ipAddress + ":" + cfg.port, scheduler, this);
             connection.openConnection();
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "Connection configuration incomplete");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Connection configuration incomplete");
         }
     }
 
@@ -145,7 +143,7 @@ public class JeeLinkHandler extends BaseBridgeHandler implements BridgeHandler, 
 
     @Override
     public void connectionAborted(String cause) {
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, cause);
+        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, cause);
 
         if (monitorJob != null) {
             monitorJob.cancel(true);

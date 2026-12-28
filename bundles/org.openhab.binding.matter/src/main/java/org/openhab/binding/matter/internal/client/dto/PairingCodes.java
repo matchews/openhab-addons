@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -20,4 +20,5 @@ package org.openhab.binding.matter.internal.client.dto;
 public class PairingCodes {
     public String manualPairingCode;
     public String qrPairingCode;
+    public int commissioningTimeout;
 }

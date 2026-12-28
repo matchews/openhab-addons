@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -35,11 +35,11 @@ import org.openhab.core.library.types.StringType;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingStatus;
-import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.ThingTypeUID;
 import org.openhab.core.thing.binding.BaseThingHandler;
 import org.openhab.core.types.Command;
 import org.openhab.core.types.RefreshType;
+import org.openhab.core.util.ColorUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -118,7 +118,7 @@ public abstract class YeelightHandlerBase extends BaseThingHandler
     public void updateStatusHelper(ConnectState connectState) {
         switch (connectState) {
             case DISCONNECTED:
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.NONE, "Device is offline!");
+                updateStatus(ThingStatus.OFFLINE, "Device is offline!");
                 if (mDevice.isAutoConnect()) {
                     DeviceManager.sInstance.startDiscovery(5 * 1000);
                     logger.debug("Thing OFFLINE. Initiated discovery");
@@ -288,7 +288,7 @@ public abstract class YeelightHandlerBase extends BaseThingHandler
 
     void handleHSBCommand(HSBType color) {
         DeviceAction cAction = DeviceAction.color;
-        cAction.putValue(color.getRGB() & 0xFFFFFF);
+        cAction.putValue(ColorUtil.hsbTosRgb(color) & 0xFFFFFF);
         cAction.putDuration(getDuration());
         DeviceManager.getInstance().doAction(deviceId, cAction);
     }

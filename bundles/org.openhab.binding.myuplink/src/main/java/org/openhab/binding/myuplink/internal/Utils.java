@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -199,7 +199,12 @@ public final class Utils {
             throw new ConfigurationException(
                     "channel (" + channel.getUID().getId() + ") does not have a validation expression configured");
         }
-        return expr;
+        // channels created by earlier versions carry expressions which reject negative values, migrate them on the fly
+        return switch (expr) {
+            case LEGACY_DEFAULT_VALIDATION_EXPRESSION -> DEFAULT_VALIDATION_EXPRESSION;
+            case LEGACY_DECIMAL_VALIDATION_EXPRESSION -> DECIMAL_VALIDATION_EXPRESSION;
+            default -> expr;
+        };
     }
 
     /**

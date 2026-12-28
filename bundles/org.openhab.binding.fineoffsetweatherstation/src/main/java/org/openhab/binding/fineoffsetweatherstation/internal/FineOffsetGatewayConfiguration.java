@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -33,6 +33,10 @@ public class FineOffsetGatewayConfiguration {
     public int port = 45000;
     public int pollingInterval = 16;
     public int discoverInterval = 900;
+    /** seconds to wait for the gateway to accept a connection or answer a request */
+    public int timeout = 10;
+    /** consecutive failed polls after which the gateway is reported OFFLINE */
+    public int failedPollsUntilOffline = 3;
 
     public Protocol protocol = Protocol.DEFAULT;
 }
