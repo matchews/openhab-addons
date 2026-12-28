@@ -245,7 +245,7 @@ public class BridgeHandler extends BaseBridgeHandler {
         String xmlResponse = sendRequest(xmlRequest, MessageType.REQUEST_CONFIGURATION);
 
         if (xmlResponse.isEmpty()) {
-            logger.debug("Hayward Connection thing: RequestConfiguration XML response was null");
+            logger.debug("Hayward Connection thing: RequestConfiguration failed");
             throw new HaywardException("MSP configuration response empty");
         }
 
@@ -259,7 +259,7 @@ public class BridgeHandler extends BaseBridgeHandler {
         String xmlResponse = sendRequest(xmlRequest, MessageType.GET_TELEMETRY);
 
         if (xmlResponse.isEmpty()) {
-            logger.debug("Hayward Connection thing: RequestTelemetryData XML response was null");
+            logger.debug("Hayward Connection thing: RequestTelemetryData failed");
             return false;
         }
 
@@ -281,7 +281,7 @@ public class BridgeHandler extends BaseBridgeHandler {
         String xmlResponse = sendRequest(xmlRequest, MessageType.GET_ALARM_LIST);
 
         if (xmlResponse.isEmpty()) {
-            logger.debug("Hayward Connection thing: getAlarmList XML response was null");
+            logger.debug("Hayward Connection thing: getAlarmList failed");
             throw new HaywardException("getAlarmList response empty");
         }
 
@@ -408,6 +408,7 @@ public class BridgeHandler extends BaseBridgeHandler {
         } catch (IOException e) {
             updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
                     "UDP communication error: " + e.getMessage());
+            logger.error("UDP communication error: {}", e.getMessage());
             return "";
         }
     }
